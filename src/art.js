@@ -3,9 +3,18 @@
 // 캐릭터는 전투 PNG를 모든 화면에서 공유하고, 표시·효과는 캔버스로 그린다.
 const TAU = Math.PI * 2;
 const COLORS = {
-  ink: '#0a0c14', ink2: '#0c0814', gold: '#ffd34d', goldTrim: '#d4a73a', goldSel: '#ffe9a0',
-  silver: '#cfd3e6', silver2: '#aab3c8', dim: '#8a90a6', danger: '#ff5a4a', ally: '#4fb0ff', heal: '#7dff9a',
+  ink: '#171e20', ink2: '#151a1a', gold: '#dfbe80', goldTrim: '#a38458', goldSel: '#fae2ac',
+  silver: '#e0dfd0', silver2: '#babfb1', dim: '#9aab9e', danger: '#ff5a4a', ally: '#4fb0ff', heal: '#7dff9a',
   dusk1: '#1a1228', dusk2: '#8c3a48', dusk3: '#e58a4a', moon: '#f6edcf', field: '#7a6a47',
+};
+
+// 로비 풍경의 먹색·청동·상아색을 모든 화면의 UI 재질로 사용한다.
+const UI_STYLE = {
+  panel: 'rgba(31,44,41,.97)', glass: 'rgba(27,39,37,.84)', scrim: 'rgba(14,20,20,.72)',
+  button: '#31443e', selected: '#53513a', hover: '#40544a', pressed: '#262f2c',
+  border: '#768375', bevelLight: 'rgba(250,226,172,.26)', bevelDark: 'rgba(12,20,20,.56)',
+  disabled: 'rgba(21,29,28,.55)', track: '#222c29', row: 'rgba(223,225,194,.055)',
+  font: '"Malgun Gothic", "Apple SD Gothic Neo", sans-serif'
 };
 
 // 영웅 6명(TKC HEROES.style 그대로) + 적 병종(TKC ENEMY 스타일) + 이 프로젝트용 병종
@@ -244,8 +253,7 @@ const BATTLE_ATLASES = [{"file":"units-0.png","view":"front","keys":["guan","lub
 STYLES.zhangliao={...STYLES.jang};
 STYLES.lubu_sword={...STYLES.ally_sword};STYLES.lubu_spear={...STYLES.ally_spear};STYLES.lubu_archer={...STYLES.ally_archer};STYLES.lubu_mage={...STYLES.mage};
 for(const [key,style] of Object.entries(STYLES)) style.battleStyle=key;
-const BATTLE_TERRAIN_OBJECTS=[{"x":12,"y":378,"w":338,"h":330,"sx":191,"sy":378},{"x":376,"y":379,"w":336,"h":326,"sx":529,"sy":379},{"x":757,"y":449,"w":303,"h":223,"sx":832,"sy":449},{"x":1127,"y":473,"w":288,"h":176,"sx":1208,"sy":473}];
-const BATTLE_ART={ready:typeof Image==='undefined',loading:false,error:'',models:new Map(),installedBy:new Map(),job:null,want(){},terrain:null,reference:null,titleWeapons:[],attempt:0};
+const BATTLE_ART={ready:typeof Image==='undefined',loading:false,error:'',models:new Map(),installedBy:new Map(),job:null,want(){},groundTiles:null,terrainObjects:null,titleWeapons:[],attempt:0};
 const HERO_REWORK_KEYS=['gao','yuan','cao','xia','dian','yan','wen','xiahouyuan','xuchu','guo','sima','liubei','guan','kong','zhao','diao','huang','captain','jang','gong','zhangfei','machao','xuhuang','dong','xun','hua'];
 const SHU_STYLE_KEYS=['liubei','guan','zhangfei'];
 const LUBU_STYLE_KEYS=['gao','yuan','cao','xia','dian','yan'];
@@ -300,7 +308,6 @@ function extractBattleSprite(image,b,tint=false,cutoff=128) {   // tint: true �
 function loadBattleArt() {
   if(typeof Image==='undefined')return Promise.resolve();if(BATTLE_ART.loading)return BATTLE_ART.promise;
   BATTLE_ART.ready=false;BATTLE_ART.loading=true;BATTLE_ART.error='';BATTLE_ART.models.clear();BATTLE_ART.installedBy.clear();BATTLE_ART.terrainObjects=null;BATTLE_ART.titleWeapons=[];const attempt=++BATTLE_ART.attempt;
-  const names=['terrain.png','approved-reference.png'];
   const fetchImage=(path,version)=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(new Error(path));image.src=path+'?v='+version+'&try='+attempt;});
   // 작업 목록(v0.1.406): 시트 한 장 = 작업 하나. 이번 전투에 필요한 모델(BATTLE_ART.want)을 만드는 작업을 먼저, 나머지는 기본 순서로 처리한다.
   // 미리 받기: 처리할 순서대로 앞의 AHEAD 장을 동시에 받아 둔다. 창을 두는 것은 해독된 시트(장당 약 6MB)가 한꺼번에 메모리에 쌓이지 않게 하려는 것.
@@ -312,10 +319,10 @@ function loadBattleArt() {
   const add=(folder,version,list,keysOf,run)=>{for(const h of list)jobs.push({name:h.key||h.file,path:'src/assets/'+folder+'/'+h.file,enemyPath:h.enemyFile?'src/assets/'+folder+'/'+h.enemyFile:null,version,extraPaths:(h.extraFiles||[]).map(file=>'src/assets/'+folder+'/'+file),keys:keysOf(h),run:images=>run(h,images[0],images[1],images.slice(2)),index:jobs.length});};
   const manifest=(folder,version)=>fetch('src/assets/'+folder+'/layout.json?v='+version+'&try='+attempt).then(r=>{if(!r.ok)throw new Error(folder+' 아트 목록 로드 실패');return r.json();});
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
-  const base=Promise.all(names.map(name=>fetchImage('src/assets/battle-v274/'+name,274)));
+  const base=fetchImage('src/assets/landscape-v434/terrain.png',434);
   const FOLDERS=[['heroes-v335',335],['heroes-v314',314],['lubu-v401',401],['heroes-v318',318],['lulingqi-v362',362],['troops-v323',323],['troops-v325',325],['heroes-v339',342],['troops-v339',342],['lubu-faction-v387',387],['lubu-faction-v405',405],['a-heroes-v396',396],['a-heroes-v398',398],['a-heroes-v400',400],['zhangliao-v287',287],['lubu-v426',426]];
   const manifests=()=>Promise.all(FOLDERS.map(([folder,version])=>manifest(folder,version)));
-  BATTLE_ART.promise=Promise.all([base,manifests()]).then(([images,parts])=>[images,...parts]).then(async ([images,shuStyle,lubuStyle,strongLubu,strongGao,lulingqiStyle,lubuFaceTroops,lubuCommonTroops,finalHeroes,finalTroops,lubuFactionHeroes,lubuPolishedHeroes,aUniqueHeroes,aCaoHeroes,aLiuHeroes,zhangliaoSheets,newLubuSheets])=>{
+  BATTLE_ART.promise=Promise.all([base,manifests()]).then(([atlas,parts])=>[atlas,...parts]).then(async ([atlas,shuStyle,lubuStyle,strongLubu,strongGao,lulingqiStyle,lubuFaceTroops,lubuCommonTroops,finalHeroes,finalTroops,lubuFactionHeroes,lubuPolishedHeroes,aUniqueHeroes,aCaoHeroes,aLiuHeroes,zhangliaoSheets,newLubuSheets])=>{
     const complete=(list,bindings)=>list.length===Object.keys(bindings).length&&new Set(list.map(h=>h.key)).size===list.length&&Object.keys(bindings).every(k=>list.some(h=>h.key===k));
     if(shuStyle.length!==SHU_STYLE_KEYS.length||SHU_STYLE_KEYS.some(k=>!shuStyle.some(h=>h.key===k)))throw new Error('유비·관우·장비 외형 누락');
     if(lubuStyle.length!==LUBU_STYLE_KEYS.length||LUBU_STYLE_KEYS.some(k=>!lubuStyle.some(h=>h.key===k)))throw new Error('여포 기준 장수 외형 누락');
@@ -328,7 +335,9 @@ function loadBattleArt() {
     if(!complete(lubuCommonTroops,LUBU_COMMON_REWORK_BINDINGS)||!complete(finalHeroes,Object.fromEntries(FINAL_HERO_REWORK_KEYS.map(k=>[k,[k]])))||!complete(finalTroops,FINAL_REWORK_BINDINGS)||!complete(lubuFactionHeroes,LUBU_FACTION_HERO_BINDINGS)||!complete(lubuPolishedHeroes,LUBU_POLISHED_HERO_BINDINGS))throw new Error('전체 리워크 외형 누락');
     for(const key of new Set([...Object.keys(STYLES),...Object.values(TROOP_REWORK_BINDINGS).flat(),...Object.values(REMAINING_REWORK_BINDINGS).flat(),...Object.values(LUBU_COMMON_REWORK_BINDINGS).flat(),...Object.values(LUBU_FACTION_HERO_BINDINGS).flat(),...Object.values(LUBU_POLISHED_HERO_BINDINGS).flat()]))BATTLE_ART.models.set(key,{frames:[],back:[]});
     // 모든 캐릭터가 교체되어 옛 앞뒤/방향 시트는 내려받거나 추출하지 않는다.
-    BATTLE_ART.terrain=images[0];BATTLE_ART.reference=images[1];BATTLE_ART.terrainObjects=BATTLE_TERRAIN_OBJECTS.map(b=>extractBattleSprite(images[0],b));
+    // 윗줄은 풀·흙·강·여울, 아랫줄은 투명한 숲·바위 도트다.
+    const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*64,y,w:64,h:64,clean:true}));
+    BATTLE_ART.groundTiles=row(0); BATTLE_ART.terrainObjects=row(64);
     const heroFrames=(h,image)=>h.frames.map(b=>extractBattleSprite(image,b,false,200)),need=(ok,msg)=>{if(!ok)throw new Error(msg);};
     // 아래 add 순서가 기본 처리 순서다. 같은 모델을 여러 작업이 만들면 이 순서상 나중 작업의 그림이 남는다(installAtlasRework 의 installedBy 확인).
     add('heroes-v335',335,shuStyle,h=>[h.key],(h,image)=>{need(h.frames.length===56&&h.actions?.join(',')==='thrust,slash','유비·관우·장비 동작 누락: '+h.key);const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,[h.key]);});
@@ -595,16 +604,27 @@ function buildTerrain(map,MW,MH,TILE) {
   const c=document.createElement('canvas');c.width=MW*TILE;c.height=MH*TILE;c.battleAtlasReady=!!BATTLE_ART.terrainObjects;
   if(!BATTLE_ART.terrainObjects)return c;
   const g=c.getContext('2d');g.imageSmoothingEnabled=false;
-  // 승인 원본의 빈 잔디 구역을 그대로 반복해 바탕 색·픽셀 밀도를 유지한다.
-  const grass=document.createElement('canvas');grass.width=grass.height=128;const gg=grass.getContext('2d');gg.imageSmoothingEnabled=false;gg.drawImage(BATTLE_ART.reference,490,25,256,256,0,0,128,128);g.fillStyle=g.createPattern(grass,'repeat');g.fillRect(0,0,c.width,c.height);
-  let seed=12345;const rnd=()=>((seed=seed*16807%2147483647)/2147483647),atlas=BATTLE_ART.terrain;
-  const earth=document.createElement('canvas');earth.width=earth.height=128;const eg=earth.getContext('2d');eg.imageSmoothingEnabled=false;eg.drawImage(BATTLE_ART.reference,650,580,128,128,0,0,128,128);g.fillStyle=g.createPattern(earth,'repeat');
+  const patterns=BATTLE_ART.groundTiles.map(image=>{
+    const tile=document.createElement('canvas'); tile.width=tile.height=128;
+    const tg=tile.getContext('2d'); tg.imageSmoothingEnabled=false;
+    tg.drawImage(image,0,0,128,128);
+    return g.createPattern(tile,'repeat');
+  });
+  g.fillStyle=patterns[0];g.fillRect(0,0,c.width,c.height);
+  let seed=12345;const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
+  g.fillStyle=patterns[1];
   const cx=c.width*.5,cy=c.height*.5,rx=c.width*.24,ry=c.height*.075;
-  for(let y=Math.floor(cy-ry*1.1);y<cy+ry*1.1;y+=2)for(let x=Math.floor(cx-rx*1.1);x<cx+rx*1.1;x+=2){const d=((x-cx)/rx)**2+((y-cy)/ry)**2;if(rnd()<Math.max(0,Math.min(1,(1.2-d)/.7)))g.fillRect(x,y,2,2);}
-  const tile=(index,x,y)=>{const col=index%4,row=Math.floor(index/4),sx=Math.floor(col*atlas.width/4)+6,sy=Math.floor(row*atlas.height/3)+6,sw=Math.floor((col+1)*atlas.width/4)-sx-6,sh=Math.floor((row+1)*atlas.height/3)-sy-6;g.drawImage(atlas,sx,sy,sw,sh,x,y,TILE,TILE);};
+  for(let y=Math.floor((cy-ry*1.1)/2)*2;y<cy+ry*1.1;y+=2){
+    const dy=((y-cy)/ry)**2, edge=1+.06*Math.sin(y/23);
+    for(let x=Math.floor((cx-rx*1.1)/2)*2;x<cx+rx*1.1;x+=2){
+      const d=((x-cx)/rx)**2+dy+.09*Math.sin(x/41+y/31);
+      if(d<edge-.06 || (d<edge+.06 && rnd()<(edge+.06-d)/.12))g.fillRect(x,y,2,2);
+    }
+  }
+  // 물결 무늬는 월드 좌표에 고정해 인접한 강 타일 사이에서 이어진다.
   for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
-    const t=map[ty*MW+tx],x=tx*TILE,y=ty*TILE,v=rnd();
-    if(t===3)tile(v<.5?8:9,x,y);else if(t===4)tile(v<.5?3:11,x,y);
+    const t=map[ty*MW+tx];
+    if(t===3||t===4){g.fillStyle=patterns[t-1];g.fillRect(tx*TILE,ty*TILE,TILE,TILE);}
   }
   // 수풀·바위는 투명 이미지를 겹쳐 타일의 사각 테두리가 드러나지 않게 한다.
   const covered=new Set();
@@ -615,6 +635,5 @@ function buildTerrain(map,MW,MH,TILE) {
     const object=BATTLE_ART.terrainObjects[(t===1?0:2)+((tx*7+ty*11)%2)],w=TILE*(t===1?(group?2.5:1.4):1.12),h=w*object.height/object.width;
     g.drawImage(object,Math.round((tx+(group?1:.5))*TILE-w/2),Math.round((ty+(group?2:1))*TILE-h),Math.round(w),Math.round(h));
   }
-  g.filter='saturate(55%) brightness(82%)';g.drawImage(c,0,0);g.filter='none';
   return c;
 }
