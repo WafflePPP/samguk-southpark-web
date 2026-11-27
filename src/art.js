@@ -223,11 +223,13 @@ function drawBody(g,x,y,r,face,s,o={}){drawBattleBody(g,x,y,r,face,s,o);}
 function drawBattlePortrait(g,x,y,w,h,s,o={}){
   if(!BATTLE_ART.models.size)return;
   const model=BATTLE_ART.models.get(battleModelKey(s,o.team)),image=model?.idle?.[1]||model?.frames?.[0];if(!image)return;
-  const ref=battleFrameHeight(image),foot=image.footX??image.width/2;
-  const scale=Math.min(battleSpriteHeight(Math.min(w/6,h/5.4),s)/ref,Math.max(0,w/2-2)/Math.max(foot,image.width-foot),Math.max(0,h-4)/image.height);
+  const ref=model.idleHeight||battleFrameHeight(image),foot=image.footX??image.width/2;
+  const scale=Math.min(battleSpriteHeight(Math.min(w/6,h/5.4),s)/ref, (w-4)/image.width, (h-4)/image.height);
+  if(scale<=0)return;
+  const pivotX=Math.max(2+foot*scale,Math.min(w/2,w-2-(image.width-foot)*scale));
+  const belowFoot=image.height-(image.footY??image.height);
   g.save();g.beginPath();g.rect(x,y,w,h);g.clip();
-  const belowAnchor=s.lubuSprite?Math.max(0,image.height-1-image.footY):0;
-  drawBattleBody(g,x+w/2,y+h-2-belowAnchor*scale,scale*ref/battleSpriteHeight(1,s),Math.PI/4,s,{...o,pose:{state:'idle'}});
+  drawBattleBody(g,x+pivotX,y+h-2-belowFoot*scale,scale*ref/battleSpriteHeight(1,s),Math.PI/4,s,{...o,pose:{state:'idle'}});
   g.restore();
 }
 
@@ -320,9 +322,9 @@ function loadBattleArt() {
   const manifest=(folder,version)=>fetch('src/assets/'+folder+'/layout.json?v='+version+'&try='+attempt).then(r=>{if(!r.ok)throw new Error(folder+' 아트 목록 로드 실패');return r.json();});
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
   const base=fetchImage('src/assets/landscape-v434/terrain.png',434);
-  const FOLDERS=[['heroes-v335',335],['heroes-v314',314],['lubu-v401',401],['heroes-v318',318],['lulingqi-v362',362],['troops-v323',323],['troops-v325',325],['heroes-v339',342],['troops-v339',342],['lubu-faction-v387',387],['lubu-faction-v405',405],['a-heroes-v396',396],['a-heroes-v398',398],['a-heroes-v400',400],['zhangliao-v287',287],['lubu-v426',426]];
+  const FOLDERS=[['heroes-v335',335],['heroes-v314',314],['lubu-v401',401],['heroes-v318',318],['lulingqi-v362',362],['troops-v323',323],['troops-v325',325],['heroes-v339',342],['troops-v339',342],['lubu-faction-v387',387],['lubu-faction-v405',405],['a-heroes-v396',396],['a-heroes-v398',398],['a-heroes-v400',400],['zhangliao-v287',287],['lubu-v426',436],['hero-equipment-v437',437]];
   const manifests=()=>Promise.all(FOLDERS.map(([folder,version])=>manifest(folder,version)));
-  BATTLE_ART.promise=Promise.all([base,manifests()]).then(([atlas,parts])=>[atlas,...parts]).then(async ([atlas,shuStyle,lubuStyle,strongLubu,strongGao,lulingqiStyle,lubuFaceTroops,lubuCommonTroops,finalHeroes,finalTroops,lubuFactionHeroes,lubuPolishedHeroes,aUniqueHeroes,aCaoHeroes,aLiuHeroes,zhangliaoSheets,newLubuSheets])=>{
+  BATTLE_ART.promise=Promise.all([base,manifests()]).then(([atlas,parts])=>[atlas,...parts]).then(async ([atlas,shuStyle,lubuStyle,strongLubu,strongGao,lulingqiStyle,lubuFaceTroops,lubuCommonTroops,finalHeroes,finalTroops,lubuFactionHeroes,lubuPolishedHeroes,aUniqueHeroes,aCaoHeroes,aLiuHeroes,zhangliaoSheets,newLubuSheets,equippedHeroes])=>{
     const complete=(list,bindings)=>list.length===Object.keys(bindings).length&&new Set(list.map(h=>h.key)).size===list.length&&Object.keys(bindings).every(k=>list.some(h=>h.key===k));
     if(shuStyle.length!==SHU_STYLE_KEYS.length||SHU_STYLE_KEYS.some(k=>!shuStyle.some(h=>h.key===k)))throw new Error('유비·관우·장비 외형 누락');
     if(lubuStyle.length!==LUBU_STYLE_KEYS.length||LUBU_STYLE_KEYS.some(k=>!lubuStyle.some(h=>h.key===k)))throw new Error('여포 기준 장수 외형 누락');
@@ -340,6 +342,8 @@ function loadBattleArt() {
     BATTLE_ART.groundTiles=row(0); BATTLE_ART.terrainObjects=row(64);
     const heroFrames=(h,image)=>h.frames.map(b=>extractBattleSprite(image,b,false,200)),need=(ok,msg)=>{if(!ok)throw new Error(msg);};
     // 아래 add 순서가 기본 처리 순서다. 같은 모델을 여러 작업이 만들면 이 순서상 나중 작업의 그림이 남는다(installAtlasRework 의 installedBy 확인).
+    // 이 키들의 최종 전투·편성 모델은 병종에 맞춘 전용 무기 시트에서 설치한다.
+    const equipmentKeys={lubu:'lu426_lubu',gao:'lu426_gao',hua:'lu426_hua',caoren:'a_caoren',gong:'gong',xiahouyuan:'a_xiahouyuan',huang:'a_huang'};
     add('heroes-v335',335,shuStyle,h=>[h.key],(h,image)=>{need(h.frames.length===56&&h.actions?.join(',')==='thrust,slash','유비·관우·장비 동작 누락: '+h.key);const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,[h.key]);});
     add('heroes-v314',314,lubuStyle.filter(h=>!LULINGQI_STYLE_KEYS.includes(h.key)),h=>[h.key],(h,image)=>{need(h.frames.length===56&&h.actions?.length===2,'여포 기준 장수 동작 누락: '+h.key);const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,[h.key]);});
     add('lubu-v401',401,strongLubu,()=>['lubu'],(h,image)=>{const frames=mirrorDirectionRows(heroFrames(h,image));installAtlasRework(h,frames,frames,['lubu']);});
@@ -356,21 +360,21 @@ function loadBattleArt() {
       need(h.frames.length===64&&h.actions?.join(',')==='thrust,slash','여령기 동작 누락');
       const scale=troopAtlasScale(h.frames),frames=h.frames.map(b=>extractTroopSprite(image,b,false,scale));installAtlasRework(h,frames,frames,['lulingqi']);
     });
-    add('heroes-v339',342,finalHeroes.filter(h=>h.key!=='zhangliao'),h=>[h.key],(h,image)=>{need(h.frames.length===56&&h.actions?.length===2,'최종 장수 동작 누락: '+h.key);const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,[h.key]);});
+    add('heroes-v339',342,finalHeroes.filter(h=>h.key!=='zhangliao' && h.key!=='gong'),h=>[h.key],(h,image)=>{need(h.frames.length===56&&h.actions?.length===2,'최종 장수 동작 누락: '+h.key);const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,[h.key]);});
     add('troops-v339',342,finalTroops,h=>FINAL_REWORK_BINDINGS[h.key],(h,image,enemyImage)=>{
       need(h.frames.length===56&&h.actions?.length===2,'최종 병사 동작 누락: '+h.key);
       const keys=FINAL_REWORK_BINDINGS[h.key],scale=troopAtlasScale(h.frames),frames=h.frames.map(b=>extractTroopSprite(image,b,false,scale));
       const enemy=keys.length===2?h.frames.map(b=>extractTroopSprite(enemyImage||image,b,!enemyImage,scale)):frames;
       installAtlasRework(h,frames,enemy,keys);
     });
-    const recolored=h=>Object.entries(A_HERO_ART).filter(([,spec])=>spec[0]===h.key);
+    const recolored=h=>Object.entries(A_HERO_ART).filter(([key,spec])=>key!=='caoren' && spec[0]===h.key);
     add('lubu-faction-v387',387,lubuFactionHeroes,h=>[...LUBU_FACTION_HERO_BINDINGS[h.key],...recolored(h).map(([key])=>'a_'+key)],(h,image)=>{
       need(h.frames.length===56&&h.actions?.length===2,'여포 세력 장수 동작 누락: '+h.key);
       const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,LUBU_FACTION_HERO_BINDINGS[h.key]);
       for(const [key,spec]of recolored(h)){const own=h.frames.map(b=>extractBattleSprite(image,b,spec,200));installAtlasRework(h,own,own,['a_'+key]);}
     });
     add('lubu-faction-v405',405,lubuPolishedHeroes,h=>LUBU_POLISHED_HERO_BINDINGS[h.key],(h,image)=>{need(h.frames.length===56&&h.actions?.length===2,'여포 세력 폴리싱 장수 동작 누락: '+h.key);const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,LUBU_POLISHED_HERO_BINDINGS[h.key]);});
-    for(const [folder,version,list]of [['a-heroes-v396',396,aUniqueHeroes],['a-heroes-v398',398,aCaoHeroes],['a-heroes-v400',400,aLiuHeroes]])add(folder,version,list,h=>['a_'+h.key],(h,image)=>{
+    for(const [folder,version,list]of [['a-heroes-v396',396,aUniqueHeroes],['a-heroes-v398',398,aCaoHeroes],['a-heroes-v400',400,aLiuHeroes]])add(folder,version,list.filter(h=>equipmentKeys[h.key]!=='a_'+h.key),h=>['a_'+h.key],(h,image)=>{
       need(h.frames.length===56&&h.actions?.length===2,'A등급 고유 장수 동작 누락: '+h.key);
       const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,['a_'+h.key]);
     });
@@ -378,13 +382,21 @@ function loadBattleArt() {
     need(zhangliaoSheets.length===3&&zhangliaoSheets.map(s=>s.kind).join(',')==='idle,walk,attack','장료 전용 시트 누락');
     add('zhangliao-v287',287,[{key:'zhangliao',file:zhangliaoSheets[0].file,extraFiles:zhangliaoSheets.slice(1).map(s=>s.file)}],()=>['zhangliao'],(h,image,enemyImage,extra)=>{
       const images=[image,...extra],frames=zhangliaoSheets.flatMap((sheet,i)=>heroFrames(sheet,images[i]));
-      installAtlasRework({...h,actions:['thrust','slash']},frames,frames,['zhangliao']);
+      installAtlasRework({...h,actions:['thrust','slash'],separateActionSheets:true},frames,frames,['zhangliao']);
     });
     for(const h of newLubuSheets) BATTLE_ART.models.set('lu426_'+h.key,{frames:[],back:[]});
-    add('lubu-v426',426,newLubuSheets,h=>['lu426_'+h.key],(h,image)=>{
+    for(const key of A_HERO_MODEL_KEYS) BATTLE_ART.models.set('a_'+key,{frames:[],back:[]});
+    add('lubu-v426',426,newLubuSheets.filter(h=>equipmentKeys[h.key]!=='lu426_'+h.key),h=>['lu426_'+h.key],(h,image)=>{
       need(h.frames.length===56&&h.actions?.length===2,'여포군 8방향 동작 누락: '+h.key);
       const frames=heroFrames(h,image);
       installAtlasRework(h,frames,frames,['lu426_'+h.key]);
+    });
+    need(complete(equippedHeroes,equipmentKeys),'상위 장수 무기 시트 누락');
+    add('hero-equipment-v437',437,equippedHeroes,h=>[equipmentKeys[h.key]],(h,image)=>{
+      const expected=h.key==='huang'?'shoot,slash':'thrust,slash';
+      need(h.frames.length===56 && h.actions.join(',')===expected,'무기 동작 누락: '+h.key);
+      const frames=heroFrames(h,image);
+      installAtlasRework(h,frames,frames,[equipmentKeys[h.key]]);
     });
     mark();
     for(let j;(j=queued()[0]);){
@@ -399,13 +411,8 @@ function loadBattleArt() {
 }
 // 시뮬레이션의 판정 반경과 독립된 공통 외형 크기. 기병은 말까지 포함한다.
 const BATTLE_UNIT_RADIUS=8.5;
-// 원본마다 다른 머리/갑옷 비중을 공통 화면 크기에 맞춰 시각 보정한다.
-// 머리(투구·머리카락 포함) 가로폭 배율. 전투 정면 확대 비교에서 눈대중(±8%)으로 정함 — 새 외형을 추가하면 같은 방식으로 다시 맞춘다
-const FACE_SCALE={ally_sword:.8,ally_shield:.8,liubei:.67,guan:.8,lubu:.95,zhao:.95,jang:.95,gong:.95,lulingqi:.95,xiahouyuan:.95,machao:.95,xuhuang:.95,yan:1,wen:.95,zhangliao:.95,diao:.95,dian:1,huang:.95,kong:.95,captain:.95,hua:.95,gao:1,cao:1,xia:1,zhangfei:.9,xun:.95,ally_archer:.8,ally_cav:.8,mage:.8,f_xian:.8,f_bing:.97,f_nu:.8,f_ji:.8,f_qing:.8,f_hubao:.8,f_bai:.8,f_dan:.8,yuan:1,sima:.95,xuchu:.95,dong:.95,guo:.95,soldier:.8,archer:.8,shield:.8,cav:.8,emage:.8,lubu_sword:.8,lubu_spear:.8,lubu_archer:.8,lubu_mage:.8};
-const LULINGQI_SCALE=FACE_SCALE.lulingqi,LUBU_SCALE=FACE_SCALE.lubu;
-// 얼굴 비율은 리소스 내부에서 맞추고, 표시는 기마4.8·보병3.6의 외형 크기 차이를 유지한다.
-const LUBU_FACE_SCALE={lubu:LUBU_SCALE,f_xian:.8,f_bing:.97};
-function battleSpriteHeight(r,s){return r*1.2*(s.horse?4.8:3.6)*(s.sizeScale??FACE_SCALE[String(s.battleStyle).replace(/_enemy$/,"")]??1);}
+// 같은 전투 반경에서 보행 인물과 기마 인물(말 포함)의 기준 높이 비는 3:4다.
+function battleSpriteHeight(r,s){return r*1.2*.95*(s.horse?4.8:3.6);}
 function battleFrameHeight(image){return image.bodyHeight>0?image.bodyHeight/.8:image.height;}
 function animationFrameHeight(frames){const heights=frames.map(battleFrameHeight).sort((a,b)=>a-b);return heights[Math.floor(heights.length/2)];}
 function installDiaoRework(sheets){
@@ -443,7 +450,11 @@ function installAtlasRework(spec,frames,enemyFrames,keys=TROOP_REWORK_BINDINGS[s
     if(walk.length===24)walk.push(...walk.slice(8,16));
     if(walk.length===16)walk.push(...walk);
     installLubuRework([{kind:'idle',frames:all.slice(0,8)},{kind:'walk',frames:walk},{kind:'attack',frames:all.slice(attackStart)}],key,spec.actions);
-    const model=BATTLE_ART.models.get(key);model.idleHeight=model.attackHeight=model.directionHeight;model.bodyRatio=model.directions.flat().map(c=>c.bodyHeight).sort((a,b)=>a-b)[16]/model.directionHeight;model.troop=keys.length===2;
+    const model=BATTLE_ART.models.get(key);
+    // 단일 시트는 자세가 바뀌어도 같은 배율을 쓴다. 해상도가 다른 개별 시트는 동작별 측정값을 쓴다.
+    if(!spec.separateActionSheets)model.directionHeight=model.attackHeight=model.idleHeight;
+    model.bodyRatio=model.directions.flat().map(c=>c.bodyHeight).sort((a,b)=>a-b)[16]/model.directionHeight;
+    model.troop=keys.length===2;
   });
 }
 function battleActionWeight(p){p=Math.max(0,Math.min(1,p||0));const k=p<.2?p/.2:(1-p)/.8;return k*k*(3-2*k);}
@@ -556,10 +567,10 @@ function drawConnectedHero(g,x,y,r,face,s,o,model) {
   const motion={x:0,y:0,turn:0,stretch:0};for(const l of samples)for(const k of Object.keys(motion))motion[k]+=l.m[k]*l.weight;
   const l=samples[0];let image=l.image;
   if(o.flash){if(!image.flash){const c=document.createElement('canvas');c.width=image.width;c.height=image.height;c.footX=image.footX;c.footY=image.footY;const cg=c.getContext('2d');cg.drawImage(image,0,0);cg.globalCompositeOperation='source-in';cg.fillStyle='#fff4db';cg.fillRect(0,0,c.width,c.height);image.flash=c;}image=image.flash;}
-  const scale=battleSpriteHeight(r,s)/l.height,h=image.height*scale*motion.stretch,w=image.width*scale;
+  const scale=battleSpriteHeight(r,s)/l.height*motion.stretch,h=image.height*scale,w=image.width*scale;
   g.save();g.imageSmoothingEnabled=false;if(o.alpha!=null)g.globalAlpha*=o.alpha;
   g.translate(Math.round(x+motion.x),Math.round(y+motion.y));g.rotate(motion.turn);
-  g.drawImage(image,Math.round(-(image.footX??image.width/2)*scale),-Math.round((image.footY??image.height)*scale*motion.stretch),Math.round(w),Math.round(h));
+  g.drawImage(image,Math.round(-(image.footX??image.width/2)*scale),-Math.round((image.footY??image.height)*scale),Math.round(w),Math.round(h));
   g.restore();drawAnimationEffect(g,x,y,r,face,o.pose,!!s.horse,o.effectStyle);
 }
 if(typeof Image==='function')loadBattleArt();

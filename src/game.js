@@ -1854,8 +1854,11 @@ const LIU_ART_KEYS=new Set([...FACTION_HEROES['유비'],'f_bai','f_dan']);
 const factionUnit=(u,faction,keys)=>keys.has(u.key)||u.army?.name?.startsWith(faction+'군')||!Sim.GRADE[u.key]&&u.team==='player'&&playerFaction()===faction&&!u.army?.name?.includes('동맹군')||u.team==='enemy'&&enemyForces.some(f=>f.id===u.forceId&&forceFaction(f)===faction);
 const lubuFactionUnit=u=>factionUnit(u,'여포',LUBU_ART_KEYS),caoFactionUnit=u=>factionUnit(u,'조조',CAO_ART_KEYS),liuFactionUnit=u=>factionUnit(u,'유비',LIU_ART_KEYS);
 const WEAPON_OF = { sword: ['sword', 'twin'], spear: ['spear', 'lance', 'glaive', 'halberd'] };   // 검병·창병 장수의 무기는 병종에 맞는 것만 고정으로 인정한다 (서황의 도끼·대극사의 극 등 안 맞는 고정 무기는 병종 무기로 바꾼다)
-const styleOf = u => { const lubu=lubuFactionUnit(u),cao=caoFactionUnit(u),liu=liuFactionUnit(u),common=(lubu||cao||liu)&&LUBU_COMMON_ART[u.key];let style = STYLES[common||u.style]; if (style.teamBase && u.team === 'enemy') { const b = STYLES[ENEMY_BASE_STYLE[style.teamBase]]; style = { ...style, body: b.body, trim: b.trim, skin: b.skin, ...(b.horse ? { horse: b.horse } : {}), ...(style.enemyHelm ? { helmColor: style.enemyHelm } : {}) }; } if(LUBU_ART_KEYS.has(u.key))style={...style,battleStyle:u.key==='jang'?u.style:u.key,sizeScale:LUBU_FACE_SCALE[u.key]??.95};if(A_HERO_MODEL_KEYS.has(u.key))style={...style,battleStyle:'a_'+u.key,sizeScale:.95};if(cao)style={...style,sizeScale:(u.named||u.key==='f_hubao') ? .95 : .8,caoMotion:true};if(liu)style={...style,sizeScale:(u.named||u.category==='cavalry') ? .95 : .8,liuMotion:true};if(lubu)style={...style,lubuMotion:true,lubuSprite:LUBU_ART_KEYS.has(u.key)?u.key:LUBU_TROOP_SPRITES[u.key]};   // 여포군 장수는 세력 전용 도트, 병사는 병종 공통 도트를 사용
-  return u.key !== 'guan' && !(style.fixedWeapon && WEAPON_OF[u.category]?.includes(style.weapon)) && (u.category === 'sword' || u.category === 'spear') ? { ...style, weapon: u.category === 'spear' ? 'spear' : 'sword' } : style; };
+// 병과 공통 동작과 별개로 장수 원화에 그려진 고유 무기를 표시한다.
+const SIGNATURE_WEAPONS={lubu:'halberd',guan:'glaive',dian:'twin',hua:'axe',zhangfei:'serpentSpear'};
+const styleOf = u => { const lubu=lubuFactionUnit(u),cao=caoFactionUnit(u),liu=liuFactionUnit(u),common=(lubu||cao||liu)&&LUBU_COMMON_ART[u.key];let style = STYLES[common||u.style]; if (style.teamBase && u.team === 'enemy') { const b = STYLES[ENEMY_BASE_STYLE[style.teamBase]]; style = { ...style, body: b.body, trim: b.trim, skin: b.skin, ...(b.horse ? { horse: b.horse } : {}), ...(style.enemyHelm ? { helmColor: style.enemyHelm } : {}) }; } if(LUBU_ART_KEYS.has(u.key))style={...style,battleStyle:u.key==='jang'?u.style:u.key};if(A_HERO_MODEL_KEYS.has(u.key))style={...style,battleStyle:'a_'+u.key};if(cao)style={...style,caoMotion:true};if(liu)style={...style,liuMotion:true};if(lubu)style={...style,lubuMotion:true,lubuSprite:LUBU_ART_KEYS.has(u.key)?u.key:LUBU_TROOP_SPRITES[u.key]};   // 여포군 장수는 세력 전용 도트, 병사는 병종 공통 도트를 사용
+  if(Object.hasOwn(SIGNATURE_WEAPONS,u.key))return {...style,weapon:SIGNATURE_WEAPONS[u.key]};
+  return !(style.fixedWeapon && WEAPON_OF[u.category]?.includes(style.weapon)) && (u.category === 'sword' || u.category === 'spear') ? { ...style, weapon: u.category === 'spear' ? 'spear' : 'sword' } : style; };
 const battleArtOk = () => BATTLE_ART.ready || battleArtReady([...new Set(S.units.map(u => battleModelKey(styleOf(u), u.team)))]);   // v0.1.406: 이번 전투에 나오는 모델만 준비되면 전투를 연다 (나머지는 뒤에서 계속 받는다)
 const stText = u => u.captured ? '포박' : u.dead ? '전사' : u.fled ? '도주' : u.out ? '철수' : u === u.army.ctrl && u.team === 'player' && (!S.auto || u.manual) ? '조작' : (ORDER_NAME[u.order.type] || '자유');
 const mpText = (u, full) => !u.maxMp ? '—' : u.maxMp >= 999 ? '무한' : full ? `${Math.floor(u.mp)}/${u.maxMp}` : Math.floor(u.mp);   // 법사·책사 장수의 기력 999 는 사실상 무한이라 숫자 대신 '무한'
@@ -2089,7 +2092,7 @@ function drawMobileStatus() {   // 전장을 가리지 않도록 조작에 필�
 }
 
 const itemName = u => u.item ? `${Sim.ITEMS[u.item].unique ? '★ ' : ''}${Sim.ITEMS[u.item].name}` : WEAPON_NAME[(styleOf(u) || {}).weapon] || '—';
-const TERRAIN_NAME = ['평지', '숲', '바위', '물', '여울'], WEAPON_NAME = { glaive: '청룡언월도', halberd: '방천화극', lance: '창', twin: '쌍철극', sword: '검', spear: '창', bow: '활', crossbow: '쇠뇌', fan: '부채' };
+const TERRAIN_NAME = ['평지', '숲', '바위', '물', '여울'], WEAPON_NAME = { glaive: '청룡언월도', halberd: '방천화극', lance: '창', twin: '쌍철극', sword: '검', spear: '창', bow: '활', crossbow: '쇠뇌', fan: '부채', axe:'대부', serpentSpear:'장팔사모' };
 function drawStatGrid(u, x, y, w, fs, col = COLORS.gold) {   // 원작 능력치 창과 같은 줄 구성
   const rh = fs + 9, top = rh * 1.5 + 6, c = w / 3, orange = '#ff9a3c', cell = (k, v, i, r, span = 1) => { label(k, x + 8 + i * c, y + top + r * rh, fs, orange); label(String(v), x + 8 + i * c + fs * 2.2, y + top + r * rh, fs, v && v.col ? v.col : COLORS.silver); };
   label(u.name, x + 8, y + 2 + rh * 0.5, fs + 2, hpCol(u.hp / u.maxHp, col)); if (!u.generic) label('레벨 ' + u.lv, x + w - 8, y + 2 + rh * 0.5, fs, orange, 'right');
@@ -2481,7 +2484,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.435', 24, 30, 16, COLORS.silver2);
+  label('v0.1.437', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
