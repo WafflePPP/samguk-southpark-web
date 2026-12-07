@@ -653,7 +653,7 @@ function startCampaign() {
 function resetTransientUi() {
   mapFx = null;
   stratTutStep = -1; stratPractice = null; custodyView = false; custodyPage = 0; turnSummary = null; pendingSummary = null; inTurnFlow = false;   // 남아 있던 팝업·선택 상태가 새 게임·불러오기 뒤 입력을 막지 않게 한다
-  allyChoice = null; allyHelpIds = null; lastHelpIds = []; warnMove = null; diplomacyResult = null; diplomacyQueue = []; diplomacyView = null; scoutView = null; econView = false; heroView = null; trainView = null; recruitView = null; aiRelationsOpen = false; factionStatusOpen = false; mapTap = null; noticeSeen = ''; hoverId = ''; pressId = ''; chipNotice = null; mapTool = null; moveSelectOpen = false; moveMode = 'corps'; saveSlotMode = null; startFactionSelect = false; popupSink = null; aiEntries = null; rosterPick = null; selectMode = false; selTarget = null; menuOpen = false;
+  allyChoice = null; allyHelpIds = null; lastHelpIds = []; warnMove = null; diplomacyResult = null; diplomacyQueue = []; diplomacyView = null; scoutView = null; econView = false; heroView = null; trainView = null; recruitView = null; aiRelationsOpen = false; factionStatusOpen = false; mapTap = null; noticeSeen = ''; hoverId = ''; pressId = ''; chipNotice = null; mapTool = null; moveSelectOpen = false; moveMode = 'corps'; moveFromCity = false; scoutAttack = null; saveSlotMode = null; startFactionSelect = false; popupSink = null; aiEntries = null; rosterPick = null; selectMode = false; selTarget = null; menuOpen = false;
 }
 function startNewGame(faction) { resetCampaignData(faction); resetTransientUi(); titleNotice = ''; startCampaign(); saveCampaign(); savedTurn = campaign.turn; }
 function startNewFromTitle() { activeSaveSlot = Array.from({ length: SAVE_SLOTS }, (_, i) => i + 1).find(slot => !hasCampaign(slot)) || activeSaveSlot; startFactionSelect = true; titleNotice = ''; }
@@ -1128,7 +1128,7 @@ const factionDead = f => !!(campaign.dead && campaign.dead[f]);
 const NEWS_MODES = ['all', 'important', 'off'], NEWS_NAME = { all: '모두', important: '중요만', off: '끄기' };
 function aiNews(level, title, lines, ok, kind) {   // A: 즉시 팝업 / B: 턴 끝 '이번 턴 소식' 한 장 / C: 기록만. 설정(소식: 모두·중요만·끄기)에 따라 달라진다
   const mode = campaign.newsMode || 'important'; campaign.newsLog ||= []; campaign.newsLog.push({ turn: campaign.turn, title }); if (campaign.newsLog.length > 30) campaign.newsLog.shift();
-  if (mode !== 'off') (campaign.digest ||= []).push({ title, line: lines[0] || '' });   // 명세 95: A·B 모두 N턴 요약에 한 줄 ('이번 턴 소식' 팝업은 없앴다)
+  if (mode !== 'off' && level !== 'C') (campaign.digest ||= []).push({ title, line: lines[0] || '' });   // 명세 95: A·B 모두 N턴 요약에 한 줄 (C 는 기록만) ('이번 턴 소식' 팝업은 없앴다)
   if (level === 'A' || (mode === 'all' && level === 'B')) showDiplomacyResult(title, lines, ok, kind);
 }
 const nearPlayer = s => !!s && (s.owner === 'player' || hostsPlayer(s) || roster.some(c => c.units.some(Boolean) && (c.at === s.id || s.links.includes(c.at))));   // 내 도시·내 군단이 있거나 연결된 도시
@@ -2137,7 +2137,7 @@ const STRAT_KEYS = ['campaign:scout', 'campaign:diplomacy', 'campaign:move', 'ca
 const STRAT_TUT = [
   ['목표', ['모든 도시를 점령하면 승리합니다.', `세력은 ${FACTIONS.join('·')} ${FACTIONS.length}곳입니다.`, '다른 세력과는 외교로 휴전·동맹을 맺을 수 있습니다.', ['아래 상자는 세력별 도시 수·관계, 위 버튼은 세력 장수 목록입니다.', '왼쪽 아래 세력 현황 버튼에서 도시 수·관계와 세력 장수를 봅니다.']], [[10, 604, 980, 102]], [[104, 630, 160, 86]]],
   ['지도 읽기', ['도시 색은 세력, 깃발 숫자는 주둔한 내 군단 수입니다.', ['★은 수도, 곡·병·요·교는 곡창·병영·요새·교역입니다.', '★은 수도입니다. 선택한 도시 위에만 유형 글자가 보입니다.'], ['글자가 없는 도시는 군현입니다.', '곡·병·요·교는 곡창·병영·요새·교역, 없으면 군현입니다.'], ['빈 곳 끌기·방향키·미니맵 클릭으로 지도를 움직입니다.', '빈 곳 끌기·왼쪽 위 미니맵 터치로 지도를 움직입니다.']], [[10, 10, 170, 120]], [[10, 10, 170, 120]]],
-  ['이동', ['내 군단 도시를 누르거나 이동 버튼 → 군단 → 행동을 고릅니다.', '이동·포위·공격 모두 지도에서 빛나는 도시를 고릅니다.', `포위는 ${PLAYER_SIEGE.from}턴 머문 뒤부터 턴마다 수비 −${PLAYER_SIEGE.rate}명 (군량 −${PLAYER_SIEGE.cost}).`, '정한 계획은 진행하기를 눌러야 한 턴으로 실행됩니다.'], [[1025, 400, 100, 36], [1025, 564, 210, 48]], [[1012, 308, 121, 86], [1012, 626, 250, 86]]],
+  ['이동', ['내 군단 도시를 두 번 누르거나 이동 버튼 → 군단 → 행동을 고릅니다.', '이동·포위·공격 모두 지도에서 빛나는 도시를 고릅니다.', `포위는 ${PLAYER_SIEGE.from}턴 머문 뒤부터 턴마다 수비 −${PLAYER_SIEGE.rate}명 (군량 −${PLAYER_SIEGE.cost}).`, '정한 계획은 진행하기를 눌러야 한 턴으로 실행됩니다.'], [[1025, 400, 100, 36], [1025, 564, 210, 48]], [[1012, 308, 121, 86], [1012, 626, 250, 86]]],
   ['외교', ['외교 버튼을 누르고 지도에서 세력 수도를 선택합니다.', '휴전·동맹·전쟁 중에서 고르고 성공 확률이 표시됩니다.', '거절당하면 그 세력과 3턴간 쿨다운이 있습니다.', '중립 세력의 도시에 들어가면 전쟁이 시작됩니다.'], [[1135, 338, 100, 36]], [[1141, 214, 121, 86]]],
   ['군량', ['군량 칩에 보유량과 턴당 증감(+N/턴)이 나옵니다.', '기동 군단은 병사 수만큼 유지비가 들고 이동하면 더 듭니다.', '이동하지 않고 아군 도시에 머문 군단은 병력이 보충됩니다.', '군량 0 이면 기근: 보충 중단, 2턴째부터 병사가 탈영합니다.'], [[1025, 220, 210, 44]], [[1012, 120, 250, 86]]],
   ['전투와 포로', ['적 도시를 공격하면 도착한 턴에 교전이 시작됩니다.', '이름 있는 장수는 체력 0 이 되면 전사하거나 포박됩니다.', '포박한 적 장수는 전투 뒤 처형·포로·투항을 고릅니다.', '일반 병사의 전사·투항은 결과 화면에서 정리됩니다.'], [], []],
@@ -2494,7 +2494,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.438', 24, 30, 16, COLORS.silver2);
+  label('v0.1.439', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -2951,6 +2951,7 @@ function drawResponseSelect() {
 }
 const scoutAttackers = st => roster.map((c, i) => i).filter(i => combatReadyCorps(roster[i]) && attackCands(roster[i]).includes(st));   // 명세 95 S4: 정찰한 도시를 바로 공격할 수 있는 군단
 const dropHint = () => { if (/선택하세요|고르세요|외교 선택|정찰 보고|확인합니다|할 수 없습니다|없습니다./.test(campaign.notice || '')) campaign.notice = ''; };   // 명세 95 F10: 창을 닫은 뒤 그 창의 안내·오류 문구가 남지 않게
+let moveFromCity = false;   // 도시 탭으로 바로 연 행동 선택: 뒤로 = 닫기 (목록을 거치지 않았으므로)
 let scoutAttack = null;   // 정찰 보고에서 '이 도시 공격'을 눌렀고 군단이 여럿이면, 목록에서 고른 군단으로 바로 공격을 예약한다
 let moveStep = null;   // 명세 93·95: 이동 창 단계 — null(1. 군단 목록) | { ci, kind: 'act'(2. 행동 선택) }. 3. 도시 선택은 지도에서(moveMode 'city'·'attack'·'siege')
 const planText = c => c.target ? `${friendlyCity(stageById(c.target)) ? '이동 →' : '공격 ⚔'} ${stageById(c.target).name}(${moveTurns(c)}턴)` : siegeInfo(c).slice(3) || '대기';   // 군단의 지금 계획
@@ -2975,7 +2976,7 @@ function drawMoveActs(corps) {   // 명세 93: 2. 행동 선택 — 이동(지�
    ['siege', ns ? `포위 — 맞닿은 적 도시 ${ns}곳 중 선택 (${P.from}턴 머문 뒤 턴마다 수비 −${P.rate}명)` : '포위 — 전쟁 중인 맞닿은 적 도시 없음', !ns],
    ['attack', na ? `공격 — 지도에서 맞닿은 적 도시 ${na}곳 중 선택` : '공격 — 맞닿은 적 도시 없음', !na],
    ['wait', '대기 — 이동·포위 계획 취소', false]].forEach(([k, text, off], i) => button('campaign:move:act:' + k, F.x + 40, F.top + i * F.pitch, F.w - 80, tb(38), text, false, 16, { off }));
-  button('campaign:move:back', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), '뒤로', false, 16);
+  button('campaign:move:back', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), moveFromCity ? '닫기' : '뒤로', false, 16);
 }
 const econNow = f => { const income = Math.round(factionIncome(f).total), upkeep = Math.round(factionUnits(f) * ECON.unit), decay = Math.floor(grainOf(f) * ECON.decay); return { income, upkeep, decay, net: income - upkeep - decay }; };   // net 은 예상 창고 손실 포함
 function drawGrainChip(x, y, w, h) {   // 군량 칩: 순수입 음수면 주황, 기근이면 적색. 누르면 상세 창
@@ -3136,7 +3137,7 @@ function drawScoutView() {
   if (aiRelationsOpen) { drawAiRelations(); return; }
   const stage = stageById(scoutView), forces = enemyForces.filter(f => f.active && f.at === stage.id).sort((a, b) => forcePow(b) - forcePow(a)), x = mb(260, 100), w = mb(760, 1080), h = mobile ? Math.min(708, Math.max(390, 210 + forces.length * 40)) : Math.min(600, Math.max(300, 190 + forces.length * 36)), y = (VH - h) / 2;
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH); panel(x, y, w, h, COLORS.gold, 3, UI_STYLE.panel);
-  label(`${stage.name} 정찰 보고 · 기동 ${forces.length}군단 ⚔${enemyPowerAt(stage)}`, x + w / 2, y + mb(40, 32), 24, COLORS.gold, 'center', w - 40);
+  label(`${stage.name} 정찰 보고 · ${forces.length ? `기동 ${forces.length}군단 ` : ''}⚔${enemyPowerAt(stage)}`, x + w / 2, y + mb(40, 32), 24, COLORS.gold, 'center', w - 40);
   label(`내 군단 ⚔${corpsNear(stage).reduce((n, { c }) => n + corpsPow(c), 0)} (지역·연결 지역)`, x + w / 2, y + mb(72, 66), 16, COLORS.silver, 'center', w - 40);
   if (!mobile) label(enemyRolesAt(stage), x + w / 2, y + 98, 15, COLORS.silver, 'center', w - 40);   // 위 줄(y+72)과 겹치지 않게
   forces.slice(0, mb(12, 12)).forEach((f, i) => label(`${f.army.name} [${f.role === 'garrison' ? '도시수비' : '기동'}] Lv${f.level} · ${f.army.units.length}명 · ⚔${forcePow(f)} · ${Sim.U[f.army.leader].name}`, x + 30, y + mb(124, 100) + i * mb(36, 40), 17, i === 0 ? COLORS.goldSel : COLORS.silver, 'left', w - 60));
@@ -3672,7 +3673,7 @@ function uiClickCore(id) {
     else if (mode === 'load' && loadGame(slot) && state === 'map') campaign.notice = `${slot}번 슬롯의 ${campaign.turn}턴 원정을 불러왔습니다.`;
     return;
   }
-  if (id === 'campaign:roster') { state = 'roster'; rosterMode = 'select'; rosterPick = null; rosterSource = Math.max(0, Math.min(campaign.corps, roster.length - 1)); rosterPage = 0; campaign.notice = '좌측 군단과 교환할 대상 군단을 선택하세요.'; return; }   // 명세 89 R4: 지도에서 고른 군단부터 연다
+  if (id === 'campaign:roster') { moveMode = 'corps'; mapTool = null; state = 'roster'; rosterMode = 'select'; rosterPick = null; rosterSource = Math.max(0, Math.min(campaign.corps, roster.length - 1)); rosterPage = 0; campaign.notice = '좌측 군단과 교환할 대상 군단을 선택하세요.'; return; }   // 명세 89 R4: 지도에서 고른 군단부터 연다
   if (id === 'campaign:heroes') { mapTool = null; moveSelectOpen = false; heroView = { faction: playerFaction(), page: 0 }; campaign.notice = '세력별 전체 장수 정보를 확인합니다.'; return; }
   if (id === 'campaign:heroes:close') { heroView = null; heroCloseT = T; dropHint(); return; }
   if (/^campaign:heroes:faction:/.test(id)) { heroView = { faction: id.split(':').pop(), page: 0 }; return; }
@@ -3723,12 +3724,12 @@ function uiClickCore(id) {
   if (/^campaign:diplomacy:(ally|truce|war)$/.test(id)) { const f = diplomacyView, r = proposeDiplomacy(f, id.split(':')[2]); if (r.blocked) { diplomacyView = null; showDiplomacyResult('외교 실패', [`${f}군과 지금은 그 선택을 할 수 없습니다.`, r.blocked], false); } return; }   // 성립·거절 팝업은 proposeDiplomacy 가 띄운다
   if (id === 'campaign:move:pickback') { const ci = campaign.corps; mapTool = null; moveMode = 'corps'; moveSelectOpen = true; moveStep = roster[ci] ? { ci, kind: 'act' } : null; campaign.notice = ''; return; }   // 명세 95: 지도에서 도시 고르기 → 행동 선택으로
   if (id === 'campaign:move' && moveMode !== 'corps' && !moveSelectOpen) { uiClickCore('campaign:move:pickback'); return; }
-  if (id === 'campaign:move') { scoutAttack = null; moveStep = null; mapTool = null; moveSelectOpen = true; moveMode = 'corps'; movePage = Math.floor(campaign.corps / listN()); campaign.notice = '군단을 선택하세요.'; return; }
-  if (id === 'campaign:move:close') { moveStep = null; moveSelectOpen = false; moveMode = 'corps'; scoutAttack = null; dropHint(); return; }
+  if (id === 'campaign:move') { scoutAttack = null; moveFromCity = false; moveStep = null; mapTool = null; moveSelectOpen = true; moveMode = 'corps'; movePage = Math.floor(campaign.corps / listN()); campaign.notice = '군단을 선택하세요.'; return; }
+  if (id === 'campaign:move:close') { moveStep = null; moveSelectOpen = false; moveMode = 'corps'; scoutAttack = null; moveFromCity = false; dropHint(); return; }
   if (id === 'campaign:move:prev' || id === 'campaign:move:next') { const pages = Math.max(1, Math.ceil(roster.length / listN())), d = id.endsWith('next') ? 1 : -1; movePage = (movePage + d + pages) % pages; return; }
   if (/^campaign:move:\d+$/.test(id) && scoutAttack && roster[+id.slice(14)] && attackCands(roster[+id.slice(14)]).includes(stageById(scoutAttack))) { const ci = +id.slice(14), t = scoutAttack; scoutAttack = null; campaign.corps = ci; moveStep = { ci, kind: 'attack' }; uiClickCore('campaign:move:attack:' + t); return; }
-  if (/^campaign:move:\d+$/.test(id)) { const index = +id.slice(14), corps = roster[index]; if (!corps) return; if (!combatReadyCorps(corps)) { campaign.notice = '군단장이 없는 군단은 편성 전까지 움직일 수 없습니다.'; return; } campaign.corps = index; campaign.at = corps.at; campaign.destination = corps.target; moveStep = { ci: index, kind: 'act' }; campaign.notice = `${corpsName(corps)}: 이동·포위·공격 가운데 고르세요.`; return; }
-  if (id === 'campaign:move:back') { moveStep = null; return; }   // 명세 93·95: 행동 선택 → 군단 목록 (도시 선택 → 행동 선택은 campaign:move:pickback)
+  if (/^campaign:move:\d+$/.test(id)) { const index = +id.slice(14), corps = roster[index]; if (!corps) return; scoutAttack = null; moveFromCity = false; if (!combatReadyCorps(corps)) { campaign.notice = '군단장이 없는 군단은 편성 전까지 움직일 수 없습니다.'; return; } campaign.corps = index; campaign.at = corps.at; campaign.destination = corps.target; moveStep = { ci: index, kind: 'act' }; campaign.notice = `${corpsName(corps)}: 이동·포위·공격 가운데 고르세요.`; return; }
+  if (id === 'campaign:move:back') { if (moveFromCity) { uiClickCore('campaign:move:close'); return; } moveStep = null; return; }   // 명세 93·95: 행동 선택 → 군단 목록 (도시 선택 → 행동 선택은 campaign:move:pickback)
   if (id.startsWith('campaign:move:act:')) {
     const corps = moveStep && roster[moveStep.ci], k = id.slice(18); if (!corps) return;
     if (k === 'go') { if (!canMoveOn(corps)) { campaign.notice = '이어진 아군·동맹 도시가 없어 이동할 수 없습니다. 적 도시는 공격을 고르세요.'; return; } moveStep = null; moveMode = 'city'; moveSelectOpen = false; centerMap(); campaign.notice = `${corpsName(corps)}이 이동할 아군·동맹 도시를 지도에서 고르세요 (빛나는 곳).`; return; }
@@ -3776,12 +3777,15 @@ function uiClickCore(id) {
   }
   if (id === 'roster:page:prev' || id === 'roster:page:next') { const pages = Math.max(1, Math.ceil((roster.length - 1) / rosterTargetN())), d = id.endsWith('next') ? 1 : -1; rosterPage = (rosterPage + d + pages) % pages; return; }
   if (id.startsWith('roster:unit:')) { const [, , side, slot] = id.split(':'); pickRosterUnit(side, +slot); return; }
+  const tapAgain = id.startsWith('stage:') && (mapSel || (roster[campaign.corps] && roster[campaign.corps].at)) === id.slice(6);   // 이미 선택된(화면에 선택 표시된) 도시를 또 누름
   if (id.startsWith('stage:')) mapSel = id.slice(6);
   if (id.startsWith('stage:') && mapTool) { useMapTool(stageById(id.slice(6))); return; }
   if (id.startsWith('stage:') && (moveMode === 'attack' || moveMode === 'siege')) { const k = moveMode, ci = campaign.corps; moveStep = { ci, kind: k }; uiClickCore(`campaign:move:${k}:${id.slice(6)}`); if (!warnMove) { moveSelectOpen = true; movePage = Math.floor(ci / listN()); } return; }   // 명세 95: 지도에서 고른 공격·포위 도시 → 다음 군단 선택으로
   if (id.startsWith('stage:') && moveMode === 'corps' && !stratPractice && stratTutStep < 0) {   // 명세 95 S2: 내 군단이 있는 도시를 누르면 그 군단의 명령 창 (한 군단이면 행동 선택부터)
-    const here = roster.map((c, i) => i).filter(i => roster[i].at === id.slice(6) && combatReadyCorps(roster[i]));
-    if (here.length) { const ci = here.includes(campaign.corps) ? campaign.corps : here[0]; campaign.corps = ci; campaign.at = roster[ci].at; moveSelectOpen = true; movePage = Math.floor(ci / listN()); moveStep = here.length === 1 ? { ci, kind: 'act' } : null; campaign.notice = here.length === 1 ? '' : `${stageById(id.slice(6)).name}에 군단 ${here.length}개 — 명령할 군단을 고르세요.`; }
+    const here = roster.map((c, i) => i).filter(i => roster[i].at === id.slice(6) && combatReadyCorps(roster[i])), hint = '한 번 더 누르면 이 도시 군단에 명령합니다.';   // QA 2026-12-07 O1: 첫 탭은 선택(도시 정보), 두 번째 탭이 명령 창
+    if (!here.length) { if (campaign.notice === hint) campaign.notice = ''; }
+    else if (!tapAgain) campaign.notice = hint;
+    else { const ci = here.includes(campaign.corps) ? campaign.corps : here[0]; campaign.corps = ci; campaign.at = roster[ci].at; moveSelectOpen = true; movePage = Math.floor(ci / listN()); moveStep = here.length === 1 ? { ci, kind: 'act' } : null; moveFromCity = here.length === 1; campaign.notice = here.length === 1 ? '' : `${stageById(id.slice(6)).name}에 군단 ${here.length}개 — 명령할 군단을 고르세요.`; }
     return;
   }
   if (id.startsWith('stage:')) { if (moveMode === 'city') { const mc = roster[campaign.corps], ms = stageById(id.slice(6)); if (mc && ms && ms.id !== mc.at && ms.id !== mc.target && !friendlyCity(ms)) { campaign.notice = `${ms.name}은 적 도시입니다. 이동은 아군·동맹 도시로만 — 적 도시는 [이동 → 군단 → 공격]에서 고르세요.`; return; }   /* 명세 93 */ moveCampaign(id.slice(6), !!stratPractice); /* 도시를 고르면 군단 선택으로 돌아가 다음 군단을 이어서 지정 */ if (!warnMove) { moveMode = 'corps'; moveSelectOpen = true; movePage = Math.floor(campaign.corps / listN()); } } return; }   // 명세 95 F6: 도시 정보만 볼 때는 안내 문구를 띄우지 않는다
