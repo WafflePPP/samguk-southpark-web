@@ -1742,7 +1742,7 @@ function flushMovePopups() {   // 지금 보이는 이동 안내의 팝업을 �
   const m = campaign.movement[campaign.movementPage]; if (!m || !m.popups) return;
   const list = m.popups; m.popups = null; list.forEach(p => showDiplomacyResult(p.title, p.lines, p.ok, p.kind));
 }
-function showDiplomacyResult(title, lines, ok = true, kind = '') { if (popupSink) { popupSink.push({ title, lines, ok, kind }); return; } const r = { title, lines, ok, kind }; if (diplomacyResult) diplomacyQueue.push(r); else diplomacyResult = r; campaign.notice = title; }   // 외교 행위의 결과는 항상 팝업으로 알린다
+function showDiplomacyResult(title, lines, ok = true, kind = '') { if (popupSink) { popupSink.push({ title, lines, ok, kind }); return; } SND.play('news'); const r = { title, lines, ok, kind }; if (diplomacyResult) diplomacyQueue.push(r); else diplomacyResult = r; campaign.notice = title; }   // 외교 행위의 결과는 항상 팝업으로 알린다
 function setDiplomacy(faction, status, silent = false, extra = []) {   // silent: 호출한 쪽이 따로 결과 팝업을 띄울 때
   const before = campaign.relations[faction] ? relationText(faction) : '중립';
   const relation = campaign.relations[faction] || (campaign.relations[faction] = { status: 'neutral', truceUntil: 0 });
@@ -2120,7 +2120,7 @@ function drawSelectUI() {   // 선택 단계: 원작 상태창처럼 능력치 �
   if (!foe) { const solo = !!(u.order && u.order.solo); button('sel:solo', mobile ? VW / 2 + 10 : LEFT_W + VPW / 2 + 120, actionY, mobile ? 210 : 150, mobile ? TOUCH : 44, solo ? '후퇴 취소' : '개인 후퇴', solo, 18); }   // 선택한 이 장수 한 명만 후퇴 (앞에 대상이 있어도 이동)
 }
 function drawMenu() {   // 시스템: PC·모바일 공통 기능을 용도별 두 영역으로 구분한다
-  const display = [['m:pausesel', `캐릭터 선택 일시정지: ${SHOW.pauseSel ? 'ON' : 'OFF'}`, SHOW.pauseSel], ['m:dmg', `피해량 표시: ${SHOW.dmg ? 'ON' : 'OFF'}`, SHOW.dmg]];
+  const display = [['m:sound', SND.label, SND.mode !== 'off'], ['m:pausesel', `캐릭터 선택 일시정지: ${SHOW.pauseSel ? 'ON' : 'OFF'}`, SHOW.pauseSel], ['m:dmg', `피해량 표시: ${SHOW.dmg ? 'ON' : 'OFF'}`, SHOW.dmg]];
   if (mobile) display.push(['m:status', `조작 장수 정보: ${SHOW.status ? 'ON' : 'OFF'}`, SHOW.status]);
   else display.push(['m:compact', tblCompact ? '하단 장수 정보: 축소' : '하단 장수 정보: 확대', !tblCompact], ['m:abil', tblAbility ? '하단 표 내용: 능력치' : '하단 표 내용: 상태']);
   const game = [['m:tutorial', '조작법 다시 보기'], ['m:mode', mobile ? 'PC 화면으로 전환' : '모바일 화면으로 전환'], ['m:restart', '전투 다시 시작'], ['m:close', mobile ? '전투로 돌아가기' : '전투로 돌아가기 (Esc)']];
@@ -2494,7 +2494,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.439', 24, 30, 16, COLORS.silver2);
+  label('v0.1.440', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -2505,6 +2505,7 @@ function drawTitle() {
   label(mobile?'조이스틱 이동 · 오른쪽 행동 · 적 탭 집중 공격':'이동 WASD·QEZC · 행동 Space · 군단 변경 ↑↓ · 시스템 Esc',VW/2,by+bh+36,16,COLORS.silver2,'center',550);
   if(!BATTLE_ART.ready)label(BATTLE_ART.error?'전투 리소스를 불러오지 못했습니다':'전투 리소스를 불러오는 중…',VW/2,py+ph-22,16,BATTLE_ART.error?COLORS.danger:COLORS.silver2,'center');
   if (titleNotice) label(titleNotice, VW / 2, py+ph+28, 18, COLORS.danger, 'center', 1100);
+  if (!startFactionSelect && !saveSlotMode) button('sound', VW - 156, 14, 140, tb(36), SND.label, SND.mode !== 'off', 15);   // 명세 96
   if (saveSlotMode || startFactionSelect) {
     btns.length=0;
     ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH);
@@ -2799,10 +2800,11 @@ function drawStageMap() {
   drawMapMini(sel);
   if (mobile) button('campaign:factions', 104, 630, 160, TOUCH, '세력 현황', false, 17, { off: sprOff('campaign:factions') });   // 명세 78 M1: 모바일은 세력 요약·관계 박스 대신 팝업 (지도 하단을 덮지 않는다)
   const helpBtn = () => button('campaign:help', mobile ? 10 : 1180, mobile ? 630 : 26, mobile ? TOUCH : 66, mobile ? TOUCH : 30, '도움말', false, mobile ? 17 : 14, { primary: true, off: sprOff('campaign:help') });   // 평상시에는 밝은 주 버튼, 단계 실습 중에는 입력 잠금 상태를 그대로 표시한다
-  if (mobile) helpBtn();
+  if (mobile) { helpBtn(); button('sound', 272, 630, 120, TOUCH, SND.short, SND.mode !== 'off', 17); }   // 명세 96
   if (!mobile) { drawRelationPanel(); button('campaign:heroes', 870, 604, 120, 32, '세력 장수', false, 15, { key: 9, off: sprOff('campaign:heroes') }); }   // 명세 80 R1: 세력 관계 상자 윗변에 붙인 탭(도시 판정보다 나중에 push 되어 클릭을 이긴다)
   if (mobile) drawMapPanelMobile(sel, stationedAt); else {
   panel(1005, 20, 250, 696, COLORS.gold, 3, UI_STYLE.panel);
+  button('sound', 1012, 26, 80, 30, SND.short, SND.mode !== 'off', 14);   // 명세 96: 소리 모두 → 효과음만 → 끔 (M)
   helpBtn();   // PC: 반투명 오른쪽 패널보다 나중에 그린다 (먼저 그리면 패널에 덮여 꺼진 버튼처럼 흐려 보였다)
   label('전략', 1130, 46, 27, COLORS.gold, 'center');
   label(`${campaign.turn}턴 · ${campaignDate(campaign.turn)}`, 1025, 78, 15, COLORS.silver, 'left', 210);   // 점령 수는 아래 목표 줄에만 (중복 제거)
@@ -3630,6 +3632,8 @@ function sortCorps(corps) {
   sorted.forEach((x, i) => { corps.units[i + 1] = x.key; corps.growth[i + 1] = x.g; });
 }
 function uiClick(id) {   // 군단 편성 조작 뒤에는 비어 버린 군단을 자동 해제한다
+  if (id === 'sound' || id === 'm:sound') { SND.cycle(); sndShowT = T; return; }   // 명세 96: 로비·지도·전투 메뉴의 소리 버튼 (실습·팝업과 무관하게 언제나)
+  if (state !== 'play' || id.startsWith('m:')) SND.play(id === 'campaign:end' ? 'turn' : /(^|:)(close|back|cancel|abandon|skip|pickback|report-close)$/.test(id) ? 'uiBack' : 'ui');
   const P = stratPractice; if (mobile && state === 'map' && T >= noticeUntil) { campaign.notice = ''; noticeSeen = ''; }   // 지난 토스트 글을 비워 같은 안내가 다시 나와도 띄운다 (QA 명세78 경미2)
   uiClickCore(id); if (state === 'roster' || id.startsWith('roster:')) autoDisbandEmpty();
   if (P && stratPractice === P) practiceAfter(id);
@@ -3852,6 +3856,7 @@ const refreshPad = () => { const v = [...padPtrs.values()]; padDir = stick && st
 function goFullscreen() { try { const d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen; if (f && !document.fullscreenElement && !document.webkitFullscreenElement) { const p = f.call(d); if (p && p.catch) p.catch(() => {}); } const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => {}); } catch (e) { /* 지원하지 않는 브라우저(iOS 사파리 등)는 무시 */ } }
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => {
+  SND.unlock();   // 명세 96: 브라우저는 첫 입력 전에는 소리를 막는다
   e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
   const p = pos(e), b = hitBtn(p.x, p.y); mouse.x = p.x; mouse.y = p.y; mouse.in = true;
   if (state === 'map' && b && b.id.startsWith('campaign:')) { pressId = b.id; pressT = T; }   // 명세 80 R5: 눌림 0.12초 (PC·모바일)
@@ -3859,7 +3864,7 @@ cv.addEventListener('pointerdown', e => {
   if (e.pointerType === 'touch' && !mobile) setMobile(true);   // 터치가 감지되면 모바일 화면으로 전환
   if(state==='play'&&!battleArtOk()){if(BATTLE_ART.error)loadBattleArt();return;}
   if ((state === 'title' || state === 'map' || state === 'roster') && custodyOpen()) { if (b && (b.id.startsWith('custody:') || isTurnOpt(b.id))) uiClick(b.id); return; }
-  if (state === 'title') { if (mobile) goFullscreen(); if (startFactionSelect) { if (b && (b.id.startsWith('start-faction:'))) uiClick(b.id); } else if (saveSlotMode) { if (b && b.id.startsWith('save-slot:')) uiClick(b.id); } else if (b && (b.id === 'title:new' || b.id === 'title:load')) uiClick(b.id); return; }
+  if (state === 'title') { if (mobile) goFullscreen(); if (startFactionSelect) { if (b && (b.id.startsWith('start-faction:'))) uiClick(b.id); } else if (saveSlotMode) { if (b && b.id.startsWith('save-slot:')) uiClick(b.id); } else if (b && (b.id === 'title:new' || b.id === 'title:load' || b.id === 'sound')) uiClick(b.id); return; }
   if ((state === 'map' || state === 'roster') && custodyOpen()) { if (b && (b.id.startsWith('custody:') || isTurnOpt(b.id))) uiClick(b.id); return; }
   if (state === 'map' && stratTutStep >= 0) { if (b && b.id.startsWith('stut:')) uiClick(b.id); return; }   // 전략 튜토리얼 중에는 튜토리얼 버튼만
   if (state === 'map' && recruitView) { const r = trainRect(); if (p.x < r.x || p.x >= r.x + r.w || p.y < r.y || p.y >= r.y + r.h) recruitView = null; else if (b && b.id.startsWith('campaign:recruit:')) uiClick(b.id); return; }
@@ -3910,6 +3915,7 @@ function tapInfo(x, y) {   // 가상패드 영역을 끌지 않고 짧게 터치
   selectMode = true;
 }
 const endPtr = (e, cancel) => {
+  if (!cancel) SND.unlock();   // 모바일 터치는 손을 뗄 때(pointerup)만 브라우저가 소리를 허락한다
   if (mapTap && mapTap.pid === e.pointerId) { const t = mapTap, p = pos(e); mapTap = null; if (!cancel && state === 'map' && !(Math.hypot(p.x - t.x, p.y - t.y) > MAP_TAP_SLOP)) uiClick(t.id); }   // 손을 뗄 때 도시 선택
   if (mapDrag && mapDrag.id === e.pointerId) mapDrag = null;
   if (miniPtr === e.pointerId) miniPtr = -1;
@@ -3919,6 +3925,7 @@ const endPtr = (e, cancel) => {
 };
 addEventListener('pointerup', e => endPtr(e, false)); addEventListener('pointercancel', e => endPtr(e, true));
 addEventListener('keydown', e => {
+  SND.unlock(); if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { SND.cycle(); sndShowT = T; return; }   // 명세 96: M = 소리 모두 → 효과음만 → 끔
   if(state==='play'&&!battleArtOk()){if(BATTLE_ART.error&&e.key==='Enter')loadBattleArt();return;}
   if (e.repeat) return;
   if ([' ', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F10'].includes(e.key)) e.preventDefault();
@@ -3971,6 +3978,23 @@ if (/[?&]m=1\b/.test(location.search) || (window.matchMedia && matchMedia('(poin
 
 // ---------- 루프 ----------
 let last = performance.now();
+// 명세 96: 전투 효과 기록(S.fx·S.proj)을 읽어 소리를 낸다 — sim 은 건드리지 않는다. 화면 중심에서 멀수록 작게(900 밖은 무음)
+let sndShowT = -9, sndBattle = null, sndOver = null; const sndHeard = new WeakSet();
+function battleSounds() {
+  if (sndBattle !== S) { sndBattle = S; sndOver = null; SND.play('start'); }
+  if (S.over && sndOver !== S.over) { sndOver = S.over; SND.play(S.over === 'win' ? 'win' : 'lose'); }
+  const z = wz || 1, cx = cam.x + VW / (2 * z), cy = cam.y + VH / (2 * z), near = o => Math.max(0, 1 - Math.hypot(o.x - cx, o.y - cy) / 900);
+  for (const f of S.fx) { if (sndHeard.has(f)) continue; sndHeard.add(f); SND.play(sndOfFx(f), near(f) * (f.kind === 'fall' ? 0.7 : 0.8)); }
+  for (const p of S.proj) { if (sndHeard.has(p)) continue; sndHeard.add(p); SND.play(p.kind === 'arrow' ? 'arrow' : 'magic', near(p)); }
+}
+function sndOfFx(f) {   // 효과 종류 → 소리 이름 (없으면 무음)
+  if (f.kind === 'spark') return f.count > 6 ? 'hitHeavy' : 'hit';
+  if (f.kind === 'guard') return 'guard';
+  if (f.kind === 'fall') { const u = S.units.find(x => x.id === f.unitId); return u && u.named ? 'heroFall' : 'fall'; }
+  if (f.kind === 'buff') return f.glyph === 'down' ? '' : 'heal';
+  if (f.kind === 'ring') return f.r < 20 ? '' : f.col === '#ffd34d' ? 'levelup' : f.col === '#7fd0ff' ? 'dash' : 'boom';   // 기술 표적 표시(작은 고리)는 무음, 금색 = 레벨업, 하늘색 = 돌진
+  return '';
+}
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now; T += dt;
   if (state === 'map' && !tutorialBattle) checkProvinceWins();
@@ -3989,7 +4013,8 @@ function frame(now) {
     snapCam();   // 조작 캐릭터를 전장 표시 영역의 정확한 중앙에 고정
   }
   stratPracticeTick();
-  draw(); requestAnimationFrame(frame);
+  SND.music(state === 'play' ? 'battle' : state === 'title' || state === 'map' || state === 'roster' ? 'map' : null); if (state === 'play' && S) battleSounds(); SND.tick();   // 명세 96
+  draw(); if (T - sndShowT < 1.4) { panel(VW / 2 - 110, 8, 220, 36, COLORS.gold, 1, UI_STYLE.panel); label(SND.label + ' (M)', VW / 2, 26, 16, COLORS.gold, 'center'); } requestAnimationFrame(frame);
 }
 addEventListener('beforeunload', e => { if ((state === 'play' && S && !S.over) || ((state === 'map' || state === 'roster') && !tutorialBattle && !stratPractice && campaign.turn !== savedTurn)) { e.preventDefault(); e.returnValue = ''; } });   // 전투 중 실수로 탭을 닫거나 새로고침하면 확인을 묻는다 (Ctrl+W 등)
 requestAnimationFrame(frame);
