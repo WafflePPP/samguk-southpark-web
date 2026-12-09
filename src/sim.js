@@ -155,10 +155,25 @@ const classMultiplier = (attacker, defender) => CLASS_DAMAGE[attacker]?.[defende
 const ITEMS = {
   ironsword: { name: '철검', atk: 12 }, armor: { name: '철갑', df: 12 }, bowguard: { name: '궁갑', ad: 12 }, charm: { name: '술법 부적', md: 12 }, seal_ar: { name: '공격율 인장', ar: 10 }, seal_dr: { name: '방어율 인장', dr: 10 },
   green_dragon: { name: '청룡언월도', atk: 18, ar: 5, owner: 'guan', unique: true }, twin_halberd: { name: '쌍철극', atk: 12, df: 8, owner: 'dian', unique: true }, sky_halberd: { name: '방천화극', atk: 18, ar: 5, owner: 'lubu', unique: true },
+  // 명세 97 §10: 피로·군단장 장비 (원작 엑스칼리버·나팔·롱의 창·금갑옷·카라르호름류, 수치는 설계값). fx: 피로 배율 / lead: 군단장일 때 군단원 능력치 %
+  warsword: { name: '보검', atk: 8, fx: { ftGain: 0.5 }, desc: '피로 쌓임 ½' }, wardrum: { name: '전고', fx: { armyFt: 0.7 }, desc: '군단원 피로 쌓임 −30%' },
+  banner: { name: '수기', lead: { atk: 5 }, desc: '군단장일 때 군단원 공격 +5%' }, goldmail: { name: '금갑', df: 6, lead: { df: 5 }, desc: '군단장일 때 군단원 방어 +5%' }, tally: { name: '병부', lead: { ar: 4, dr: 4 }, desc: '군단장일 때 군단원 공격율·방어율 +4%' },
 };
 const ITEM_STATS = ['atk', 'df', 'ad', 'md', 'ar', 'dr'];
 const itemOf = key => ITEMS[key] || {};
 const itemBase = (u, k) => u[k] - (itemOf(u.item)[k] || 0);   // 아이템 보정을 뺀 값 (성장치 저장용)
+const itemText = key => { const it = ITEMS[key]; return it ? [...Object.entries(it).filter(([, v]) => Number.isFinite(v)).map(([k, v]) => `${k.toUpperCase()}+${v}`), it.desc || ''].filter(Boolean).join(' ') : ''; };   // 장비 화면 설명 줄
+// 명세 97 §6 리더쉽(숨은 값): 군단장 리더쉽 × 0.3% 를 군단원 AT·DF·AR·DR 에 곱한다 (원작 레지프 15 → +5 를 기준점으로, 설계값)
+const LEAD_KEYS = { atk: 1, df: 1, ar: 1, dr: 1 }, LEAD_PCT = 0.3, LEAD_BY_GRADE = { SS: 12, S: 10, A: 8, B: 6, C: 4, D: 2 };
+const LEADERSHIP = { cao: 15, liubei: 15, kong: 14, guan: 13, yuan: 13, sima: 13, zhangfei: 9, lubu: 7 };
+const leadOf = key => LEADERSHIP[key] ?? LEAD_BY_GRADE[GRADE[key]] ?? 4;
+const leadPct = (L, key) => leadOf(L.key) * LEAD_PCT + ((itemOf(L.item).lead || {})[key] || 0);
+// 명세 97 §5 장수 성향(숨은 값): 돌진형은 빈사 없이 보이는 적에게 뛰어든다, 신중형은 빈사가 빠르다. 표에 없으면 보통
+const TEMPER = Object.fromEntries([...['lubu', 'zhangfei', 'xuchu', 'dian', 'machao', 'weiyan', 'wen', 'yan', 'hua', 'xia', 'dong', 'lijue', 'gong', 'lulingqi'].map(k => [k, 'rush']), ...['liushan', 'mifang', 'yuan', 'yuanxi', 'yuanshang', 'songxian', 'weixu', 'houcheng'].map(k => [k, 'timid'])]);
+const DYING = { normal: [0.25, 0.5], timid: [0.4, 0.7] }, DYING_REGEN = 3, DYING_FLEE = 4;   // 명세 97 §3 빈사: [진입 HP, 회복 HP] · 빈사 중 HR 회복 배율 · 이 칸 수 안의 적에게서 물러난다
+// 명세 97 §8 병종 전환: 기병 하마(회피 +8, 이동 ×0.75, 상성 검병) · 궁병 근접(사거리 0, 공격 ×0.5)
+const DISMOUNT = { aa: 8, sp: 0.75 }, MELEE_MODE_ATK = 0.5;
+const REDEPLOY_COOL = 15, SHIELD_SIDE = 0.12;   // 명세 97 §1 철수 후 재출진 대기(초) · §7 방패 측후방 화살 방어 확률
 const unitSubclass = key => SUBCLASS[key] || CLS_NAME[U[key].cls];
 const matchup = (attacker, defender) => classMultiplier(attacker, defender) < 1 ? 1 : classMultiplier(attacker, defender) > 1 ? -1 : 0;
 const FORMATION_NAME = { block: '기본', line: '횡대', wedge: '쐐기', guard: '호위' };
@@ -415,7 +430,7 @@ function createBattle(seed = 1, opts = {}) {
       const tx = d.at[0] + (i % 4) - 1, ty = d.at[1] + sgn * Math.floor(i / 4);   // 가로 4행 × 세로 깊이(아군은 아래쪽 뒤), 한 칸에 한 명
       const baseHp = baseMaxHp(key, d.team);
       const u = { id: S.nextId++, key, name: T.name + (T.generic ? cnt[key] : ''), cls: T.cls, category: unitCategory(key), subclass: unitSubclass(key), team: d.team, army: A, tx, ty, x: tcx(tx), y: tcy(ty), mv: null,
-        hp: G.maxHp ?? baseHp, maxHp: G.maxHp ?? baseHp, mp: G.maxMp ?? (T.mp || 0), maxMp: G.maxMp ?? (T.mp || 0), lv: T.generic ? 1 : G.lv || 1, xp: T.generic ? 0 : G.xp || 0, ft: 0, atk: G.atk ?? T.atk, df: G.df ?? T.df, ad: G.ad ?? T.ad, md: G.md ?? T.md, sp: G.sp ?? T.sp, cd: T.cd, cdT: rnd(), range: T.range || 0, r: T.r * SIZE, style: T.style,
+        hp: G.maxHp ?? baseHp, maxHp: G.maxHp ?? baseHp, mp: G.maxMp ?? (T.mp || 0), maxMp: G.maxMp ?? (T.mp || 0), lv: T.generic ? 1 : G.lv || 1, xp: T.generic ? 0 : G.xp || 0, ft: Math.min(FT.max, G.ft || 0), atk: G.atk ?? T.atk, df: G.df ?? T.df, ad: G.ad ?? T.ad, md: G.md ?? T.md, sp: G.sp ?? T.sp, cd: T.cd, cdT: rnd(), range: T.range || 0, r: T.r * SIZE, style: T.style,
         aa: G.aa ?? T.aa, hr: G.hr ?? T.hr, ar: G.ar ?? 100, dr: G.dr ?? 100, item: !T.generic && ITEMS[G.item] && (!ITEMS[G.item].owner || ITEMS[G.item].owner === key) ? G.item : null, named: !T.generic && !T.name.startsWith('적 '), generic: !!T.generic, sg: T.generic ? validGrade(G.sg) : null, rosterSlot, originTeam: d.team, forceId: d.forceId, surrenderChecked: false, lastHurt: -99, shield: !!T.shield, special: T.special || (T.cls === 'cavalry' ? 'dash' : null), spT: 0, spells: T.spells || [], fanatic: !!(T.fanatic || d.commander), isLeader: key === leaderKey,
         face: d.team === 'player' ? -Math.PI / 2 : Math.PI / 2, order: { type: 'idle' }, slot: { dx: tx - d.at[0], dy: ty - d.at[1] }, claim: -1, claimT: 0, repathT: 0, path: null, pathGoal: -1, waitT: 0, stuck: 0, thinkT: rnd() * 0.3, flash: 0, anim: 0, stun: 0, dashQ: null, knockQ: null, passT: 0, attackT: -1e9, atkBuffT: 0, guardBuffT: 0, ftDebuffT: 0, ironwallUsed: false, dead: false, out: reserve, reserve, retreated: false, fled: false, moving: false, autoCharge: false, manual: false };
       if (u.item) for (const k of ITEM_STATS) u[k] += itemOf(u.item)[k] || 0;
@@ -431,8 +446,9 @@ function createBattle(seed = 1, opts = {}) {
 
 // ---------- 전투 계산 ----------
 // 피로도(FT 0~100) 설정 — 한 곳에서 조절한다. 효율(eff) = 쌓이는 속도 1/eff · 회복 속도 eff배 (1 이면 교전 1분에 100 가까이, 10 이면 거의 안 쌓임; 3 이면 격렬한 교전 뒤에만 50~70까지 오르고 쉬면 내려감)
-const FT = { eff: 3, gain: { hit: 1.8, spell: 2, special: 3, step: 0.1 }, recover: 0.04, penalty: 0.004, max: 100 };   // gain: 행동 한 번당 상승량 / recover: 초당 회복 / penalty: FT 1 당 능력 감소 (100 이면 -40%)
-const tire = (u, kind) => { u.ft = Math.min(FT.max, u.ft + FT.gain[kind] / FT.eff); };
+const FT = { eff: 3, gain: { hit: 1.8, spell: 2, special: 3, step: 0.1 }, recover: 0.02, penalty: 0.004, max: 100, rest: 20 };   // gain: 행동 한 번당 상승량 / recover: 초당 회복 / penalty: FT 1 당 능력 감소 (100 이면 -40%) / rest: 진행하기 1턴 휴식 회복 (명세 97: 피로는 전투 사이에 이어진다)
+const ftGainMul = u => { const drum = u.army && u.army.units.find(m => m !== u && live(m) && (itemOf(m.item).fx || {}).armyFt); return ((itemOf(u.item).fx || {}).ftGain ?? 1) * (drum ? itemOf(drum.item).fx.armyFt : 1); };   // 명세 97 §10: 보검(착용자)·전고(같은 군단원)
+const tire = (u, kind) => { u.ft = Math.min(FT.max, u.ft + FT.gain[kind] / FT.eff * ftGainMul(u)); };
 const effectiveFt = u => Math.min(FT.max, u.ft + (u.ftDebuffT > 0 ? (u.ftDebuffAmt || 10) : 0));
 const ftMul = u => 1 - effectiveFt(u) * FT.penalty;   // 공격·이동 속도 배율
 const ftDef = u => 1 - effectiveFt(u) * FT.penalty;   // 방어 배율 (설계값, ftMul 과 별개로 둘 수 있게 분리)
@@ -444,6 +460,9 @@ function combatStat(S, u, key) {
   if (TE && TE.passive && TE.passive[key]) value *= 1 + TE.passive[key] * tm / 100;
   if (tm !== 1 && titleTier(u.subclass) === 0 && (key === 'atk' || key === 'df')) value *= tm;   // 티어 0(무명): 칭호 수치가 없으니 AT·DF 곱
   if (u.buffs) for (const b of u.buffs) if (b.mods[key]) value *= 1 + b.mods[key] / 100 * (key === 'sp' ? b.sc ?? b.mul : b.mul);
+  if (u.dismounted) { if (key === 'aa') value += DISMOUNT.aa; else if (key === 'sp') value *= DISMOUNT.sp; }   // 명세 97 §8 병종 전환
+  if (u.meleeMode && key === 'atk') value *= MELEE_MODE_ATK;
+  const L = LEAD_KEYS[key] && u.army && u.army.leader; if (L && L !== u && live(L)) value *= 1 + leadPct(L, key) / 100;   // 명세 97 §6 리더쉽: 군단장이 전장에 있으면 군단원 AT·DF·AR·DR 가산
   for (const a of S.units) if (a !== u && live(a) && a.team === u.team && dist(a, u) <= AURA_RANGE) { const A = (TITLE_EFFECT[a.subclass] || {}).aura; if (A && A.stats.includes(key) && (!A.cats || A.cats.includes(u.category))) value *= 1 + A.pct * (key === 'sp' ? 1 : titleMul(a)) / 100; }
   return value;
 }
@@ -669,8 +688,8 @@ function aoe(S, from, x, y, r, fn, col, friendly = false) {   // friendly: 시�
 const SHIELD_ARROW_EVADE = { sword: 2.5, spear: 4 };   // 방패병의 화살 회피 배율 (사용자 지정, v0.1.368): 검 방패병 ×2.5 · 창 방패병 ×4
 const ARROW_FALLOFF = 0.4;   // 화살 거리 감쇠 최대 40% (사용자 지정, v0.1.371): 쏜 자리에서 맞은 곳까지 거리 ÷ 사거리 에 비례해 줄어 사거리 끝에서 ×0.6
 const arrowFalloff = (p, t) => !p.rng ? 1 : 1 - ARROW_FALLOFF * Math.min(1, Math.hypot(t.x - p.ox, t.y - p.oy) / p.rng);
-function arrowHit(S, p, t) {   // 방패: 정면 화살은 정지 중 항상, 이동 중 35% 막는다. 회피: 기마는 낮다 (퍼스트퀸4 의 화살 규칙)
-  if (t.shield && Math.cos(t.face - p.a - Math.PI) > 0.2 && (!t.moving || S.rnd() < 0.35)) { text(S, t.x, t.y - t.r * 4, '방어', '#9aa7b8', 'buff'); ring(S, t.x, t.y, 14, '#cfd3e6', 0.2); return; }
+function arrowHit(S, p, t) {   // 방패: 정면 화살은 정지 중 항상, 이동 중 35%, 측후방은 12% 막는다(명세 97 §7). 회피: 기마는 낮다 (퍼스트퀸4 의 화살 규칙)
+  if (t.shield && (Math.cos(t.face - p.a - Math.PI) > 0.2 ? !t.moving || S.rnd() < 0.35 : S.rnd() < SHIELD_SIDE)) { text(S, t.x, t.y - t.r * 4, '방어', '#9aa7b8', 'buff'); ring(S, t.x, t.y, 14, '#cfd3e6', 0.2); return; }
   if (S.rnd() < combatStat(S, t, 'aa') * (t.shield ? SHIELD_ARROW_EVADE[t.category] || 1 : 1) / 100) { text(S, t.x, t.y - t.r * 4, '회피', '#cfd3e6', 'buff'); return; }
   hurt(S, p.from, t, Math.max(1, mitigate(p.atk * (0.85 + S.rnd() * 0.3), combatStat(S, t, 'ad') * DEF_EFF * combatStat(S, t, 'dr') / 100 * ftDef(t))) * DMG * (p.dmgMul || 1) * arrowFalloff(p, t));
 }
@@ -846,11 +865,20 @@ function leave(S, u) {   // 후퇴(아군: 출발 시점에 가까운 위·아�
   const gy = u.team === 'player' ? (side < 0 ? 1 : MH - 2) : 1;
   if (u.team === 'player' ? (side < 0 ? u.ty <= 1 : u.ty >= MH - 2) : u.ty <= 1) {
     release(S, u); u.out = true; u.moving = false;
-    if (u.team === 'player') { u.retreated = true; u.hp = u.maxHp; u.mp = u.maxMp; u.ft = 0; u.order = { type: 'idle' }; text(S, u.x, u.y, u.name + ' 철수', '#cfd3e6'); } else { u.fled = true; S.stats.fled++; }
+    if (u.team === 'player') { u.retreated = true; u.leftT = S.t; u.dying = false; u.hp = u.maxHp; u.mp = u.maxMp; u.order = { type: 'idle' }; text(S, u.x, u.y, u.name + ' 철수', '#cfd3e6'); } else { u.fled = true; S.stats.fled++; }   // 명세 97 §1: HP·MP 만 회복, 피로는 전투 밖(턴 휴식)에서만 푼다
     return;
   }
+  if (u.team === 'enemy' && !u.named && S.surrenderSlots > 0 && touchedByFoe(S, u) && surrender(S, u)) { text(S, u.x, u.y - u.r * 4, '항복', '#7dff9a', 'buff'); return; }   // 명세 97 §4: 도망병은 아군이 붙으면 항복한다
   u.passT = Math.max(u.passT, 0.3);   // 후퇴는 (아군·적군 모든 군단) 앞을 막은 대상이 있어도 넘어 지나가 이동할 수 있다
   stepToward(S, u, u.tx, gy);
+}
+function touchedByFoe(S, u) {   // 인접 8칸에 후퇴 중이 아닌 상대편이 있는가
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dy || !inMap(u.tx + dx, u.ty + dy)) continue;
+    const id = S.occ[ti(u.tx + dx, u.ty + dy)], e = id && S.units[id - 1];
+    if (e && live(e) && e.team !== u.team && !retreating(e)) return true;
+  }
+  return false;
 }
 function unitRetreat(S, u) {   // 개인 후퇴: 이 장수 한 명만 가장자리로 철수한다. 다시 누르면 취소
   if (!u || !live(u) || u.team !== 'player') return false;
@@ -1057,6 +1085,28 @@ function autoAbilities(S, u, aggressive) {   // 성직자 치유 / 법사 광역
   }
   return false;
 }
+function dyingStep(S, u, o) {   // 명세 97 §3 빈사: 이름 있는 장수가 HP 임계 이하면 4칸 안의 적에게서 군단 쪽으로 물러나 멈춰 회복한다 (돌진형·결사·직접 조작·정지/집중/후퇴 명령 제외)
+  const tp = TEMPER[u.key];
+  if (!u.named || tp === 'rush' || u.fanatic || handCtl(S, u) || (o.type !== 'idle' && o.type !== 'charge')) { u.dying = false; return false; }
+  const [lo, hi] = DYING[tp || 'normal'], r = u.hp / u.maxHp;
+  if (!u.dying && r <= lo) { u.dying = true; text(S, u.x, u.y - u.r * 4, '빈사', '#ff9a4a', 'buff'); }
+  else if (u.dying && r >= hi) u.dying = false;
+  if (!u.dying) return false;
+  let foe = null, bd = DYING_FLEE + 0.5; for (const e of S.units) if (live(e) && e.team !== u.team) { const d = cheb(u, e); if (d < bd) { bd = d; foe = e; } }
+  if (foe && !kiteFrom(S, u, foe, armyMates(u)) && bd <= 1) engage(S, u, foe, false);   // 물러날 칸이 없고 붙어 있으면 맞서 싸운다
+  return true;
+}
+function switchClass(S, A) {   // 명세 97 §8 병종 전환 (군단 단위 토글): 기병 하마 ↔ 승마, 궁병 근접 ↔ 활. 전환할 병종이 없으면 false
+  const list = A.units.filter(u => !u.dead && (u.cls === 'cavalry' || (u.cls === 'archer' && (U[u.key].range || 0) > 0))); if (!list.length) return false;
+  A.switched = !A.switched; const on = A.switched;
+  for (const u of list) {
+    const base = U[u.key].special || (u.cls === 'cavalry' ? 'dash' : null);
+    if (u.cls === 'cavalry') { u.dismounted = on; u.category = on ? 'sword' : unitCategory(u.key); u.special = on && base === 'dash' ? null : base; }
+    else { u.meleeMode = on; u.range = on ? 0 : U[u.key].range || 0; u.special = on && (base === 'heavy' || base === 'volley') ? null : base; }
+    u.path = null; if (live(u)) text(S, u.x, u.y - u.r * 4, u.cls === 'cavalry' ? (on ? '하마' : '승마') : (on ? '근접' : '활'), '#cfd3e6', 'buff');
+  }
+  return true;
+}
 function promoteIdle(S, u) {   // 자동·동맹의 idle→charge 승격. 이동 중에도 해야 한다: 맞바꾸기를 반복 당하는 병사는 mv 가 계속 켜져 있어 승격 줄에 닿지 못했다
   const o = u.order;
   if (o.type === 'idle' && ((S.auto && u.team === 'player' && !u.manual) || u.army.state === 'advance' || u.army.ally)) { u.order = { type: 'charge' }; u.autoCharge = u.team === 'player' && !u.army.ally; }
@@ -1064,12 +1114,12 @@ function promoteIdle(S, u) {   // 자동·동맹의 idle→charge 승격. 이동
 function updateUnit(S, u, dt) {
   u.cdT -= dt; u.spT -= dt; u.root -= dt; u.hitT -= dt; u.flash -= dt; u.anim -= dt; u.waitT -= dt; u.repathT -= dt; u.thinkT -= dt; u.passT -= dt; u.kiteT = (u.kiteT || 0) - dt; u.ftDebuffT -= dt; if (u.buffs) { for (const b of u.buffs) b.t -= dt; u.buffs = u.buffs.filter(b => b.t > 0); } u.moving = false;
   const HT = (TITLE_EFFECT[u.subclass] || {}).hp; if (HT) { if (u.hp <= u.maxHp * HT.below && !u.hpTrig) { u.hpTrig = true; addBuff(S, u, 'hp', HT.mods, HT.glyph, HT.col, 1, titleMul(u)); text(S, u.x, u.y - u.r * 5, HT.text, HT.col, 'buff'); ring(S, u.x, u.y, 36, HT.col, 0.5); } else if (u.hp > u.maxHp * HT.below) u.hpTrig = false; }
-  if (!u.mv && !u.dashQ && !u.knockQ && u.anim <= 0 && u.hitT <= 0 && S.t - u.lastHurt > 3 && u.hp < u.maxHp) healTo(u, u, u.maxHp * combatStat(S, u, 'hr') * 0.001 * dt);   // HR: 서 있는 동안 체력이 조금씩 찬다
+  if (!u.mv && !u.dashQ && !u.knockQ && u.anim <= 0 && u.hitT <= 0 && S.t - u.lastHurt > 3 && u.hp < u.maxHp) healTo(u, u, u.maxHp * combatStat(S, u, 'hr') * 0.001 * dt * (u.dying ? DYING_REGEN : 1));   // HR: 서 있는 동안 체력이 조금씩 찬다 (빈사 중 ×3, 명세 97 §3)
   if (u.maxMp && u.mp < u.maxMp) u.mp = Math.min(u.maxMp, u.mp + 0.6 * dt);
   u.ft = Math.max(0, u.ft - FT.recover * FT.eff * dt);
   if (u.stun > 0) { u.stun -= dt; return; }
   promoteIdle(S, u);
-  if (u.mv) { advanceMove(S, u, dt); if (u.mv) { if (U[u.key].movingShot && u.cdT <= 0) { const t = pickTarget(S, u, u.range / TILE, false); if (t) attack(S, u, t); } return; } }   // 기마궁병만 이동 중 사격, 나머지는 도착 후 행동
+  if (u.mv) { advanceMove(S, u, dt); if (u.mv) { if (U[u.key].movingShot && !u.dismounted && u.cdT <= 0) { const t = pickTarget(S, u, u.range / TILE, false); if (t) attack(S, u, t); } return; } }   // 기마궁병만 이동 중 사격, 나머지는 도착 후 행동
   if (u.knockQ) { const n = u.knockQ.shift(); if (n && !S.occ[ti(n.tx, n.ty)]) { beginStep(S, u, n.tx, n.ty, 0.08); advanceMove(S, u, 0); return; } u.knockQ = null; return; }
   if (u.dashQ) {
     const n = u.dashQ[0], o = n && S.units[S.occ[ti(n.tx, n.ty)] - 1];
@@ -1096,6 +1146,7 @@ function updateUnit(S, u, dt) {
   if (o.type === 'charge' && u.autoCharge && !S.auto && !u.army.ally) o = u.order = { type: ctrl ? 'stop' : 'idle' };   // 자동전투를 끄면 자동으로 돌격 중이던 유닛은 평상시로
   if (o.type === 'idle' && ((S.auto && u.team === 'player' && !u.manual) || u.army.state === 'advance' || u.army.ally)) { o = u.order = { type: 'charge' }; u.autoCharge = u.team === 'player' && !u.army.ally; }   // 동맹군은 자동 전투와 무관하게 늘 AI 로 돌격
   const aggressive = u.team === 'enemy' || (S.auto && !u.manual) || o.type === 'charge';
+  if (dyingStep(S, u, o)) return;   // 명세 97 §3 빈사: 물러나 대기하며 회복 (특수기·마법도 쓰지 않는다)
   if (autoAbilities(S, u, aggressive)) return;
   if (isHealer(u) && !(u === u.army.ctrl && u.team === 'player' && (u.manual || !S.auto))) { healerFollow(S, u); return; }   // 치유 장수: 항상 군단 추종 (직접 조작 중일 때만 예외)
   if (u.cls === 'cleric') {   // 치유 스킬이 없는 성직자는 직접 싸우지 않고, 정지·고정이 아니면 조작 캐릭터(없으면 대장) 곁을 따라다닌다
@@ -1103,7 +1154,7 @@ function updateUnit(S, u, dt) {
     return;
   }
   if (u.cls === 'mage' && !handCtl(S, u) && combatKite(S, u)) return;
-  if (S.tactics >= 1 && u.cls === 'archer' && !handCtl(S, u) && combatKite(S, u)) return;   // 원거리: 사격 후 쿨타임 중 위기일 때만 전열 쪽으로 한 칸 이탈 (3초에 한 번) (AI-B-02)
+  if (S.tactics >= 1 && u.cls === 'archer' && !u.meleeMode && !handCtl(S, u) && combatKite(S, u)) return;   // 원거리: 사격 후 쿨타임 중 위기일 때만 전열 쪽으로 한 칸 이탈 (3초에 한 번) (AI-B-02)
   if (o.type === 'attack') { if (!o.target || !live(o.target) || o.target.team === u.team) { u.order = { type: 'idle' }; return; } engage(S, u, o.target, true); return; }
   if (inLine(S, u)) { if (!u.army.org) initOrg(u.army, u.army.units.filter(m => live(m) && inLine(S, m))); return fightAtHome(S, u, lineHome(u.army, u)); }   // 명세 87: 플레이어가 내린 돌격(melee)이 아니면 진형을 지키며 싸운다
   if (o.type === 'charge') {
@@ -1113,6 +1164,7 @@ function updateUnit(S, u, dt) {
     if (o.tgt) engage(S, u, o.tgt, true); return;
   }
   if (o.type === 'stop') { const t = pickTarget(S, u, u.range > 0 ? u.range / TILE : 1.5, false); if (t) engage(S, u, t, false); return; }   // 정지 중에도 사거리 안에서는 병종 우선순위대로 공격한다
+  if (TEMPER[u.key] === 'rush' && !handCtl(S, u)) { const t = pickTarget(S, u, SIGHT / TILE, false); if (t) { engage(S, u, t, true); return; } }   // 명세 97 §5 돌진형: 자유 명령이어도 보이는 적에게 뛰어든다
   formation(S, u, pickTarget(S, u, Math.max(SIGHT, u.range) / TILE, false));   // idle: 시야 안에서는 병종 우선순위대로 싸우고, 적이 없거나 너무 멀어지면 대형 복귀
 }
 
@@ -1262,18 +1314,22 @@ function armyOrder(S, A, type, directCtrl = A.ctrl) {   // 현재 직접 조작 
 }
 function focus(S, A, target) { for (const u of A.units) if (live(u) && u !== A.ctrl && u.cls !== 'cleric' && !retreating(u)) { u.order = { type: 'attack', target }; u.path = null; u.autoCharge = false; } }   // 적을 클릭 = 군단이 그 적에게 집중 공격
 const RECALL_X = [20, 19, 21, 18, 22, 17, 23, 16, 24, 15, 25, 14, 26, 13, 27];
-function recall(S, u, quiet = false, directCtrl = u.army.ctrl) {   // 아직 참전하지 않은 지원군만 출진할 수 있다.
-  if (!u.out || u.retreated || u.fled || u.dead || u.team !== 'player') return false;
+const redeployWait = (S, u) => Math.max(0, (u.leftT ?? 0) + REDEPLOY_COOL - S.t);   // 명세 97 §1: 철수 후 재출진까지 남은 초
+function recall(S, u, quiet = false, directCtrl = u.army.ctrl, redeploy = false) {   // 아직 참전하지 않은 지원군, 또는 (redeploy) 철수 후 15초가 지난 유닛이 출진한다 (와리가리, 명세 97 §1)
+  if (!u.out || u.fled || u.dead || u.team !== 'player') return false;
+  if (u.retreated && (!redeploy || redeployWait(S, u) > 0)) return false;
   for (const txs of [RECALL_X.slice(0, 6), RECALL_X.slice(6)]) for (const ty of [58, 59, 60, 57, 61, 56]) for (const tx of txs) {   // 출진 구역: 중앙에서 좌우로 퍼지며 줄 맞춰 채운다 (본대가 있으면 그 옆으로 비켜 선다)
-    if (okTile(S, tx, ty) && !S.occ[ti(tx, ty)]) { u.tx = tx; u.ty = ty; u.x = tcx(tx); u.y = tcy(ty); S.occ[ti(tx, ty)] = u.id; u.out = false; u.order = u === directCtrl ? { type: 'stop' } : { type: u.army.order, melee: u.army.order === 'charge' }; u.path = null; if (u === (directCtrl || u.army.leader)) text(S, u.x, u.y - 40, u.army.name + ' 출진', '#7dff9a'); if (!quiet) notice(S, 'player', '아군 ' + u.name + ' 참전!'); return true; }
+    if (okTile(S, tx, ty) && !S.occ[ti(tx, ty)]) { u.tx = tx; u.ty = ty; u.x = tcx(tx); u.y = tcy(ty); S.occ[ti(tx, ty)] = u.id; u.out = false; u.retreated = false; u.order = u === directCtrl ? { type: 'stop' } : { type: u.army.order, melee: u.army.order === 'charge' }; u.path = null; if (u === (directCtrl || u.army.leader)) text(S, u.x, u.y - 40, u.army.name + ' 출진', '#7dff9a'); if (!quiet) notice(S, 'player', '아군 ' + u.name + ' 참전!'); return true; }
   }
   return false;
 }
-function deployArmy(S, A, directCtrl = A.ctrl, quiet = false) {
+function deployArmy(S, A, directCtrl = A.ctrl, quiet = false, redeploy = false) {   // redeploy: 철수한 유닛 재출진 — 이미 전장에 있는 군단원의 명령은 건드리지 않는다
   let count = 0;
   if (A.team === 'player') {
-    for (const u of A.units) if (recall(S, u, true, directCtrl)) count++;
-    if (count) {
+    if (redeploy && A.order === 'retreat') A.order = 'idle';   // 후퇴 명령으로 빠진 군단이 다시 나오자마자 또 후퇴하지 않게
+    for (const u of A.units) if (recall(S, u, true, directCtrl, redeploy)) count++;
+    if (count && redeploy) { if (A.state === 'support') A.state = 'player'; if (!A.ctrl || !live(A.ctrl)) setCtrl(S, A, A.leader && live(A.leader) ? A.leader : A.units.find(live)); setFormation(A, A.formation); }
+    else if (count) {
       A.state = A.support ? 'player' : 'advance'; A.order = A.support ? 'idle' : 'charge';
       for (const u of A.units) if (live(u)) { u.order = { type: A.support && !S.auto ? 'idle' : 'charge', melee: !S.auto }; u.autoCharge = A.support && S.auto; }   // 명세 87: 자동 전투면 진형으로, 수동이면 화면의 '돌격'(난전) 그대로
       if (!A.ctrl || !live(A.ctrl)) setCtrl(S, A, A.leader && live(A.leader) ? A.leader : A.units.find(live));   // 조작 대상이 없으면 군단 전환 때 아무도 못 움직인다
@@ -1299,6 +1355,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
