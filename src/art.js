@@ -195,8 +195,9 @@ const CLASS_ANIMATIONS = {
   archer:   { attack:'shoot', melee:'slash' },
   military: { attack:'cast', heal:'heal', bless:'heal' },
 };
-function heroPose(u, _style, t) {
-  const profile = CLASS_ANIMATIONS[u.category] || CLASS_ANIMATIONS.sword;
+function heroPose(u, style, t) {
+  const category=style?.unitPose==='melee'?'sword':u.category;
+  const profile = CLASS_ANIMATIONS[category] || CLASS_ANIMATIONS.sword;
   const action = u.anim > 0 ? u.actionKind || 'attack' : '';
   const duration = action === 'attack' || action === 'melee' ? .28 : .4;
   const progress = Math.max(0, Math.min(1, 1 - u.anim / duration));
@@ -222,7 +223,8 @@ function drawBody(g,x,y,r,face,s,o={}){drawBattleBody(g,x,y,r,face,s,o);}
 // UI에서도 병과별 몸체 높이를 유지하며, 무기·말 전체가 칸 안에 들어가게 한다.
 function drawBattlePortrait(g,x,y,w,h,s,o={}){
   if(!BATTLE_ART.models.size)return;
-  const model=BATTLE_ART.models.get(battleModelKey(s,o.team)),image=model?.idle?.[1]||model?.frames?.[0];if(!image)return;
+  const key=battleModelKey(s,o.team),model=BATTLE_ART.models.get(key),image=model?.idle?.[1]||model?.frames?.[0];
+  if(!image){if(BATTLE_ART.deferred)BATTLE_ART.want([key]);return;}
   const ref=model.idleHeight||battleFrameHeight(image),foot=image.footX??image.width/2;
   const scale=Math.min(battleSpriteHeight(Math.min(w/6,h/5.4),s)/ref, (w-4)/image.width, (h-4)/image.height);
   if(scale<=0)return;
@@ -290,7 +292,133 @@ function recolorHeroPixels(d,[,h,s,la,lm]){   // RGBA 배열을 제자리에서 
 const REMAINING_REWORK_BINDINGS={"huang":["huang"],"captain":["captain"],"hua":["hua"],"jang":["jang"],"gong":["gong"],"lulingqi":["lulingqi"],"zhangfei":["zhangfei"],"machao":["machao"],"xuhuang":["xuhuang"],"dong":["dong"],"xun":["xun"],"troop_archer":["ally_archer","archer"],"troop_cav":["ally_cav","cav"],"troop_mage":["mage","emage"],"f_nu":["f_nu","f_nu_enemy"],"f_ji":["f_ji","f_ji_enemy"],"f_qing":["f_qing","f_qing_enemy"],"f_hubao":["f_hubao","f_hubao_enemy"],"f_bai":["f_bai","f_bai_enemy"],"f_dan":["f_dan","f_dan_enemy"]};
 const FINAL_HERO_REWORK_KEYS=['wen','xiahouyuan','xuchu','guo','sima','kong','zhao','diao','huang','captain','jang','gong','machao','xuhuang','dong','xun','hua','zhangliao'];
 const FINAL_REWORK_BINDINGS={troop_sword:['ally_sword','soldier'],troop_spear:['ally_spear','enemy_spear'],troop_sword_shield:['ally_shield','shield_sword'],troop_spear_shield:['ally_shield_spear','shield'],f_xian:['f_xian','f_xian_enemy'],troop_archer:['ally_archer','archer'],troop_cav:['ally_cav','cav'],troop_mage:['mage','emage'],f_nu:['f_nu','f_nu_enemy'],f_ji:['f_ji','f_ji_enemy'],f_qing:['f_qing','f_qing_enemy'],f_hubao:['f_hubao','f_hubao_enemy'],f_bai:['f_bai','f_bai_enemy'],f_dan:['f_dan','f_dan_enemy']};
+// 먹선·천·피부·금속에 공통으로 쓰는 색 단계.
+const UNIT_COLORS=(
+  '201d23 302b30 443c40 5a5051 74696a 928686 b3a6a2 d3c6bd f2e8da '+
+  '252c36 354250 495c6a 657c88 8199a2 a5bdc2 cbd9d6 e8eee6 '+
+  '382624 55342c 754735 985d42 b87954 d39469 e5b184 f3cda6 f8dfbf '+
+  '422f24 62452a 856034 aa7c3d ca9950 e1b665 f0cf86 f6e3ae '+
+  '42232b 632b32 84353a a64342 c6564c df7260 ed927a f4b7a1 '+
+  '382b42 513553 704467 915881 ad729a ca93af dfb5c7 '+
+  '292c46 39395a 504b78 6a6394 8980ac a89fc1 ccc4d5 '+
+  '243244 2e465f 3d5c80 4b75a2 6593bb 85afcf aacddd d6e5e6 '+
+  '233b3c 2b514a 36685a 448270 679c83 90b69b bbd1ae '+
+  '30372a 444c32 5b6640 74834d 93a365 b1bc82 d2d9ac '+
+  '452a21 663921 894c28 ae6432 d28142 e69e59 f3bd80'
+).split(' ').map(hex=>parseInt(hex,16));
+let unitColorTable;
+const unitShadeBins=Uint8Array.from({length:768},(_,i)=>{
+  const shift=i<256?0:i<512?13:-16;
+  return Math.max(0,Math.min(255,(i&255)+shift))>>3;
+});
+function unitColorLookup(){
+  if(unitColorTable)return unitColorTable;
+  const table=new Uint32Array(32768);
+  const colors=UNIT_COLORS.map(c=>[c,c>>16,(c>>8)&255,c&255]);
+  for(let i=0;i<table.length;i++){
+    const r=(i>>10)*8+4,g=((i>>5)&31)*8+4,b=(i&31)*8+4;
+    let best=Infinity;
+    for(const [color,cr,cg,cb] of colors){
+      const dr=r-cr,dg=g-cg,db=b-cb;
+      const distance=3*dr*dr+5*dg*dg+2*db*db;
+      if(distance<best){best=distance;table[i]=color;}
+    }
+  }
+  unitColorTable=table;return table;
+}
+function polishUnitPixels(data,width){
+  const lookup=unitColorLookup(),light=new Uint8Array(data.length/4);
+  for(let i=0,p=0;i<data.length;i+=4,p++){
+    if(data[i+3]>=128)light[p]=(54*data[i]+183*data[i+1]+19*data[i+2])>>8;
+  }
+  for(let i=0,p=0;i<data.length;i+=4,p++){
+    if(!data[i+3])continue;
+    const l=light[p],above=p>=width?light[p-width]:0,below=p+width<light.length?light[p+width]:0;
+    // Shade broad flat surfaces at horizontal edges; isolated highlights and thin weapon tips keep their value.
+    let shade=0;
+    if(l>50 && l<226){
+      if(l-above>45 && l-below<12 && below-l<12)shade=256;
+      else if(l-below>45 && l-above<12 && above-l<12)shade=512;
+    }
+    const r=unitShadeBins[shade+data[i]],g=unitShadeBins[shade+data[i+1]],b=unitShadeBins[shade+data[i+2]];
+    const color=lookup[(r<<10)|(g<<5)|b];
+    data[i]=color>>16;data[i+1]=(color>>8)&255;data[i+2]=color&255;
+  }
+}
+// 전투 기본 배율로 면적을 먼저 샘플링한 뒤 도트 경계와 명암을 확정한다.
+function finishUnitGrid(data,width){
+  const lights=new Uint8Array(data.length/4);
+  for(let i=0,p=0;i<data.length;i+=4,p++){
+    if(data[i+3]>=72)lights[p]=(54*data[i]+183*data[i+1]+19*data[i+2])>>8;
+  }
+  for(let i=0,p=0;i<data.length;i+=4,p++){
+    const a=data[i+3];
+    if(a<72){
+      // 끊긴 테두리만 메운다. 두꺼운 먹선과 가느다란 장식에는 선을 덧대지 않는다.
+      const above=lights[p-width],left=lights[p-1];
+      const lowerEdge=above>60 && lights[p-2*width]>0;
+      const rightEdge=left>60 && lights[p-2]>0;
+      if(lowerEdge || rightEdge){
+        data[i]=32;data[i+1]=29;data[i+2]=35;data[i+3]=255;
+      }else data[i+3]=0;
+      continue;
+    }
+    data[i+3]=255;
+    const l=lights[p];
+    if(a<165 && l<95){
+      data[i]=32;data[i+1]=29;data[i+2]=35;
+      continue;
+    }
+    const top=lights[p-width],bottom=lights[p+width],left=lights[p-1],right=lights[p+1];
+    const local=((top||l)+(bottom||l)+(left||l)+(right||l))/4;
+    const contrast=Math.max(-26,Math.min(34,(l-local)*.8));
+    const lift=l<42?0:l<145?12:16;
+    const rim=l>42 && (top<35||left<35) && bottom && right ? 24 : 0;
+    for(let channel=i;channel<i+3;channel++){
+      data[channel]+=lift+contrast+rim+(data[channel]-l)*.35;
+    }
+  }
+  polishUnitPixels(data,width);
+}
+function prepareUnitGrid(model,style){
+  // 대기·이동·공격이 같은 프레임을 재사용할 때는 한 칸만 만든다.
+  const refs=new Map();
+  for(const f of model.idle)refs.set(f,model.idleHeight);
+  for(const row of model.directions)for(const f of row)refs.set(f,model.directionHeight);
+  for(const rows of Object.values(model.attacks))for(const row of rows)for(const f of row)refs.set(f,model.attackHeight);
+  const atlas=document.createElement('canvas'),target=battleSpriteHeight(BATTLE_UNIT_RADIUS,style);
+  const cells=new Map();
+  const sheetWidth=512;
+  let x=1,y=1,rowHeight=0;
+  for(const [f,height] of refs){
+    const scale=target/height,w=Math.round(f.width*scale),h=Math.round(f.height*scale);
+    if(x+w>=sheetWidth){x=1;y+=rowHeight+2;rowHeight=0;}
+    cells.set(f,{
+      atlas,x,y,gridWidth:w,gridHeight:h,
+      width:f.width,height:f.height,footX:f.footX,footY:f.footY,bodyHeight:f.bodyHeight
+    });
+    rowHeight=Math.max(rowHeight,h);x+=w+2;
+  }
+  atlas.width=sheetWidth;atlas.height=y+rowHeight+1;
+  const g=atlas.getContext('2d');
+  g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+  for(const [f,cell] of cells)drawBattleFrame(g,f,cell.x,cell.y,cell.gridWidth,cell.gridHeight);
+  const pixels=g.getImageData(0,0,atlas.width,atlas.height);
+  finishUnitGrid(pixels.data,atlas.width);
+  g.putImageData(pixels,0,0);
+  // 몸체·접지 좌표는 원화 단위로 보존하고 새 시트만 참조해 원본 메모리를 놓는다.
+  const packed=frame=>cells.get(frame);
+  model.idle=model.idle.map(packed);
+  model.directions=model.directions.map(row=>row.map(packed));
+  for(const action of Object.keys(model.attacks)){
+    model.attacks[action]=model.attacks[action].map(row=>row.map(packed));
+  }
+}
 function extractBattleSprite(image,b,tint=false,cutoff=128) {   // tint: true 면 적군 색, A_HERO_ART 항목이면 그 장수 색으로 다시 칠한다
+  // 이미 정리된 몸체는 원본 시트의 영역을 바로 그린다. 지형 타일·색상 변환은 실제 캔버스가 필요하다.
+  if(b.clean && !tint && b.bodyHeight>0){
+    return {atlas:image,x:b.x,y:b.y,width:b.w,height:b.h,footX:b.footX,footY:b.footY,bodyHeight:b.bodyHeight};
+  }
   const c=document.createElement('canvas');c.width=b.w;c.height=b.h;const g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingEnabled=false;g.drawImage(image,b.x,b.y,b.w,b.h,0,0,b.w,b.h);
   if(b.clean&&tint!==true){if(Array.isArray(tint)){const pixels=g.getImageData(0,0,b.w,b.h);recolorHeroPixels(pixels.data,tint);g.putImageData(pixels,0,0);}c.footX=b.footX;c.footY=b.footY;c.bodyHeight=b.bodyHeight;return c;}
   const pixels=g.getImageData(0,0,b.w,b.h),d=pixels.data,seen=new Uint8Array(b.w*b.h),queue=new Int32Array(b.w*b.h);let head=0,tail=1;const seed=(b.sy-b.y)*b.w+b.sx-b.x;queue[0]=seed;seen[seed]=1;
@@ -305,26 +433,30 @@ function extractBattleSprite(image,b,tint=false,cutoff=128) {   // tint: true �
   let weight=0;c.footX=b.w/2;for(let x=0;x<b.w;x++){weight+=feet[x];if(weight>=total/2){c.footX=x;break;}}
   let mass=0,top=0;while(top<b.h&&mass<tail*.15){for(let x=0;x<b.w;x++)mass+=seen[top*b.w+x];top++;}c.footY=footY;c.bodyHeight=footY-top+1;
   if(Array.isArray(tint))recolorHeroPixels(d,tint);
+
   g.putImageData(pixels,0,0);return c;
 }
-function loadBattleArt() {
+function loadBattleArt(defer=false) {
   if(typeof Image==='undefined')return Promise.resolve();if(BATTLE_ART.loading)return BATTLE_ART.promise;
-  BATTLE_ART.ready=false;BATTLE_ART.loading=true;BATTLE_ART.error='';BATTLE_ART.models.clear();BATTLE_ART.installedBy.clear();BATTLE_ART.terrainObjects=null;BATTLE_ART.titleWeapons=[];const attempt=++BATTLE_ART.attempt;
+  BATTLE_ART.deferred=false;BATTLE_ART.roster=null;BATTLE_ART.ready=false;BATTLE_ART.loading=true;BATTLE_ART.error='';BATTLE_ART.models.clear();BATTLE_ART.installedBy.clear();BATTLE_ART.terrainObjects=null;BATTLE_ART.titleWeapons=[];const attempt=++BATTLE_ART.attempt;
   const fetchImage=(path,version)=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(new Error(path));image.src=path+'?v='+version+'&try='+attempt;});
   // 작업 목록(v0.1.406): 시트 한 장 = 작업 하나. 이번 전투에 필요한 모델(BATTLE_ART.want)을 만드는 작업을 먼저, 나머지는 기본 순서로 처리한다.
   // 미리 받기: 처리할 순서대로 앞의 AHEAD 장을 동시에 받아 둔다. 창을 두는 것은 해독된 시트(장당 약 6MB)가 한꺼번에 메모리에 쌓이지 않게 하려는 것.
   const AHEAD=6,jobs=[],wanted=new Set();let wantSeq=0;
   const queued=()=>[...jobs.filter(j=>j.want&&!j.done).sort((a,b)=>a.want-b.want),...jobs.filter(j=>!j.want&&!j.done)];
   const fetchJob=j=>{if(!j.image){j.image=Promise.all([fetchImage(j.path,j.version),j.enemyPath?fetchImage(j.enemyPath,j.version):Promise.resolve(null),...(j.extraPaths||[]).map(path=>fetchImage(path,j.version))]);j.image.catch(()=>{});}return j.image;};
-  const mark=()=>{for(const key of wanted){let last=null;for(const j of jobs)if(j.keys.includes(key))last=j;if(last&&!last.done&&!last.want)last.want=++wantSeq;}for(const j of queued().slice(0,AHEAD+1))fetchJob(j);};   // 같은 모델을 여러 작업이 만들면 기본 순서상 마지막 작업이 최종 그림이다
+  const finalJobs=new Map();
+  const mark=()=>{for(const key of wanted){const last=finalJobs.get(key);if(last&&!last.done&&!last.want)last.want=++wantSeq;}for(const j of queued().slice(0,AHEAD+1))fetchJob(j);};   // 같은 모델을 여러 작업이 만들면 기본 순서상 마지막 작업이 최종 그림이다
   BATTLE_ART.want=keys=>{let added=false;for(const k of keys)if(!wanted.has(k)){wanted.add(k);added=true;}if(added&&jobs.length)mark();};
   const add=(folder,version,list,keysOf,run)=>{for(const h of list)jobs.push({name:h.key||h.file,path:'src/assets/'+folder+'/'+h.file,enemyPath:h.enemyFile?'src/assets/'+folder+'/'+h.enemyFile:null,version,extraPaths:(h.extraFiles||[]).map(file=>'src/assets/'+folder+'/'+file),keys:keysOf(h),run:images=>run(h,images[0],images[1],images.slice(2)),index:jobs.length});};
   const manifest=(folder,version)=>fetch('src/assets/'+folder+'/layout.json?v='+version+'&try='+attempt).then(r=>{if(!r.ok)throw new Error(folder+' 아트 목록 로드 실패');return r.json();});
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
   const base=fetchImage('src/assets/landscape-v434/terrain.png',434);
-  const FOLDERS=[['heroes-v335',335],['heroes-v314',314],['lubu-v401',401],['heroes-v318',318],['lulingqi-v362',362],['troops-v323',323],['troops-v325',325],['heroes-v339',342],['troops-v339',342],['lubu-faction-v387',387],['lubu-faction-v405',405],['a-heroes-v396',396],['a-heroes-v398',398],['a-heroes-v400',400],['zhangliao-v287',287],['lubu-v426',436],['hero-equipment-v437',437]];
-  const manifests=()=>Promise.all(FOLDERS.map(([folder,version])=>manifest(folder,version)));
-  BATTLE_ART.promise=Promise.all([base,manifests()]).then(([atlas,parts])=>[atlas,...parts]).then(async ([atlas,shuStyle,lubuStyle,strongLubu,strongGao,lulingqiStyle,lubuFaceTroops,lubuCommonTroops,finalHeroes,finalTroops,lubuFactionHeroes,lubuPolishedHeroes,aUniqueHeroes,aCaoHeroes,aLiuHeroes,zhangliaoSheets,newLubuSheets,equippedHeroes])=>{
+  // 예전 파일 구성만 있는 설치본에서는 해당 버전의 시트 세트를 통째로 사용한다.
+  async function legacyJobs(){
+    const FOLDERS=[['heroes-v335',335],['heroes-v314',314],['lubu-v401',401],['heroes-v318',318],['lulingqi-v362',362],['troops-v323',323],['troops-v325',325],['heroes-v339',342],['troops-v339',342],['lubu-faction-v387',387],['lubu-faction-v405',405],['a-heroes-v396',396],['a-heroes-v398',398],['a-heroes-v400',400],['zhangliao-v287',287],['lubu-v426',436],['hero-equipment-v437',437]];
+    const manifests=()=>Promise.all(FOLDERS.map(([folder,version])=>manifest(folder,version)));
+    const [shuStyle,lubuStyle,strongLubu,strongGao,lulingqiStyle,lubuFaceTroops,lubuCommonTroops,finalHeroes,finalTroops,lubuFactionHeroes,lubuPolishedHeroes,aUniqueHeroes,aCaoHeroes,aLiuHeroes,zhangliaoSheets,newLubuSheets,equippedHeroes]=await manifests();
     const complete=(list,bindings)=>list.length===Object.keys(bindings).length&&new Set(list.map(h=>h.key)).size===list.length&&Object.keys(bindings).every(k=>list.some(h=>h.key===k));
     if(shuStyle.length!==SHU_STYLE_KEYS.length||SHU_STYLE_KEYS.some(k=>!shuStyle.some(h=>h.key===k)))throw new Error('유비·관우·장비 외형 누락');
     if(lubuStyle.length!==LUBU_STYLE_KEYS.length||LUBU_STYLE_KEYS.some(k=>!lubuStyle.some(h=>h.key===k)))throw new Error('여포 기준 장수 외형 누락');
@@ -336,10 +468,6 @@ function loadBattleArt() {
     if(uniqueHeroes.length!==A_UNIQUE_HERO_KEYS.length||A_UNIQUE_HERO_KEYS.some(k=>!uniqueHeroes.some(h=>h.key===k)))throw new Error('A등급 고유 장수 외형 누락');
     if(!complete(lubuCommonTroops,LUBU_COMMON_REWORK_BINDINGS)||!complete(finalHeroes,Object.fromEntries(FINAL_HERO_REWORK_KEYS.map(k=>[k,[k]])))||!complete(finalTroops,FINAL_REWORK_BINDINGS)||!complete(lubuFactionHeroes,LUBU_FACTION_HERO_BINDINGS)||!complete(lubuPolishedHeroes,LUBU_POLISHED_HERO_BINDINGS))throw new Error('전체 리워크 외형 누락');
     for(const key of new Set([...Object.keys(STYLES),...Object.values(TROOP_REWORK_BINDINGS).flat(),...Object.values(REMAINING_REWORK_BINDINGS).flat(),...Object.values(LUBU_COMMON_REWORK_BINDINGS).flat(),...Object.values(LUBU_FACTION_HERO_BINDINGS).flat(),...Object.values(LUBU_POLISHED_HERO_BINDINGS).flat()]))BATTLE_ART.models.set(key,{frames:[],back:[]});
-    // 모든 캐릭터가 교체되어 옛 앞뒤/방향 시트는 내려받거나 추출하지 않는다.
-    // 윗줄은 풀·흙·강·여울, 아랫줄은 투명한 숲·바위 도트다.
-    const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*64,y,w:64,h:64,clean:true}));
-    BATTLE_ART.groundTiles=row(0); BATTLE_ART.terrainObjects=row(64);
     const heroFrames=(h,image)=>h.frames.map(b=>extractBattleSprite(image,b,false,200)),need=(ok,msg)=>{if(!ok)throw new Error(msg);};
     // 아래 add 순서가 기본 처리 순서다. 같은 모델을 여러 작업이 만들면 이 순서상 나중 작업의 그림이 남는다(installAtlasRework 의 installedBy 확인).
     // 이 키들의 최종 전투·편성 모델은 병종에 맞춘 전용 무기 시트에서 설치한다.
@@ -398,6 +526,74 @@ function loadBattleArt() {
       const frames=heroFrames(h,image);
       installAtlasRework(h,frames,frames,[equipmentKeys[h.key]]);
     });
+  }
+  function rosterJobs(list){
+    const roster=new Set(list.map(entry=>entry.key));
+    if(roster.size!==list.length || !roster.has('sword') || !roster.has('esword'))throw Error('통합 도트 목록 오류');
+    if(typeof Sim!=='undefined'){
+      for(const [key,u] of Object.entries(Sim.U)){
+        if(!roster.has(key) || (u.generic&&!roster.has(key+'_alt')))throw Error('도트 누락: '+key);
+      }
+    }
+    for(const entry of list){
+      if(entry.rects.length!==72 || entry.actions.length!==2)throw Error('방향·동작 누락: '+entry.key);
+      entry.file=entry.key+'.png';
+      BATTLE_ART.models.set(entry.key,{});
+    }
+    BATTLE_ART.roster=roster;
+    add('units-v444',449,list,h=>[h.key],(spec,image)=>{
+      // 발을 원점으로 제작한 도트다. 투구·무기 크기가 체격에 영향을 주지 않는다.
+      const bodyHeight=battleSpriteHeight(BATTLE_UNIT_RADIUS,{horse:spec.mounted})*.8;
+      const frames=spec.rects.map(([x,y,w,h,footX,footY,flip])=>{
+        if(w<=0||h<=0||x<0||y<0||x+w>image.width||y+h>image.height)throw Error('도트 경계 오류');
+        const density=spec.density||1;
+        return {atlas:image,x,y,gridWidth:w,gridHeight:h,width:w/density,height:h/density,
+          footX:footX/density,footY:footY/density,bodyHeight,density,flip:!!flip};
+      });
+      installAtlasRework(spec,frames,frames,[spec.key]);
+    });
+  }
+  const roster=fetch('src/assets/units-v444/layout.json?v=449&try='+attempt).then(async response=>{
+    if(response.status===404)return legacyJobs();
+    if(!response.ok)throw Error('통합 도트 목록 로드 실패');
+    rosterJobs(await response.json());
+  });
+  BATTLE_ART.promise=Promise.all([base,roster]).then(async ([atlas])=>{
+    const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*64,y,w:64,h:64,clean:true}));
+    BATTLE_ART.groundTiles=row(0);BATTLE_ART.terrainObjects=row(64);
+    for(const job of jobs)for(const key of job.keys)finalJobs.set(key,job);
+    // 모든 모델이 뒤의 시트로 대체된 작업은 다운로드와 픽셀 변환을 건너뛴다.
+    for(const job of jobs)job.done=job.keys.every(key=>finalJobs.get(key)!==job);
+    if(defer&&BATTLE_ART.roster){
+      // Download full-resolution animation sheets only for visible portraits and fielded units.
+      BATTLE_ART.deferred=true;
+      const pending=[];
+      let active=0;
+      function pump(){
+        while(attempt===BATTLE_ART.attempt&&pending.length&&active<AHEAD){
+          const {job,finish}=pending.shift();active++;
+          fetchJob(job).then(images=>{
+            if(attempt!==BATTLE_ART.attempt)return;
+            job.run(images);job.done=true;
+          }).catch(e=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.error=job.name+' '+e.message;})
+            .finally(()=>{job.image=null;active--;finish();pump();});
+        }
+      }
+      BATTLE_ART.want=keys=>{
+        const tasks=[];
+        for(const k of keys){
+          const job=finalJobs.get(k);
+          if(!job||job.done)continue;
+          if(!job.task)job.task=new Promise(finish=>pending.push({job,finish}));
+          tasks.push(job.task);
+        }
+        if(!tasks.length)return;
+        pump();return Promise.all(tasks);
+      };
+      await BATTLE_ART.want(['sword','esword',...wanted]);
+      if(attempt===BATTLE_ART.attempt&&!BATTLE_ART.error)BATTLE_ART.ready=true;
+      return;
+    }
     mark();
     for(let j;(j=queued()[0]);){
       for(const next of queued().slice(0,AHEAD+1))fetchJob(next);
@@ -406,6 +602,7 @@ function loadBattleArt() {
       j.done=true;j.image=null;   // 처리한 시트는 놓아 메모리를 돌려준다
     }
     for(const [key,model]of BATTLE_ART.models)if(model.idle?.length!==8||model.directions?.length!==8)throw new Error('캐릭터 리워크 연결 누락: '+key);
+    BATTLE_ART.want=()=>{};
     BATTLE_ART.ready=true;
   }).catch(e=>{BATTLE_ART.error=e.message;}).finally(()=>{BATTLE_ART.loading=false;});return BATTLE_ART.promise;
 }
@@ -437,7 +634,7 @@ function extractTroopSprite(image,b,enemy,scale) {
   const source=extractBattleSprite(image,b,enemy,200);
   if(scale===1)return source;
   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
-  const g=canvas.getContext('2d',{willReadFrequently:true});g.imageSmoothingEnabled=false;g.drawImage(source,0,0,canvas.width,canvas.height);
+  const g=canvas.getContext('2d',{willReadFrequently:true});g.imageSmoothingEnabled=false;drawBattleFrame(g,source,0,0,canvas.width,canvas.height);
   canvas.footX=source.footX*canvas.width/source.width;canvas.footY=source.footY*canvas.height/source.height;canvas.bodyHeight=source.bodyHeight*canvas.height/source.height;return canvas;
 }
 function installAtlasRework(spec,frames,enemyFrames,keys=TROOP_REWORK_BINDINGS[spec.key]) {
@@ -455,6 +652,7 @@ function installAtlasRework(spec,frames,enemyFrames,keys=TROOP_REWORK_BINDINGS[s
     if(!spec.separateActionSheets)model.directionHeight=model.attackHeight=model.idleHeight;
     model.bodyRatio=model.directions.flat().map(c=>c.bodyHeight).sort((a,b)=>a-b)[16]/model.directionHeight;
     model.troop=keys.length===2;
+    model.needsGrid=!spec.rects && !!(all[0].atlas || all[0].getContext);
   });
 }
 function battleActionWeight(p){p=Math.max(0,Math.min(1,p||0));const k=p<.2?p/.2:(1-p)/.8;return k*k*(3-2*k);}
@@ -522,11 +720,26 @@ function drawBattleMeleeTrail(g,x,y,r,face,pose,horse=false,effect) {
   g.restore();
 }
 function battleArtReady(keys){   // 전부 받았거나, 지형과 keys 모델이 준비되면 true. 아직이면 keys 를 먼저 받도록 올린다
-  if(BATTLE_ART.ready)return true;if(!BATTLE_ART.terrainObjects)return false;
+  if(BATTLE_ART.ready&&!BATTLE_ART.deferred)return true;if(!BATTLE_ART.terrainObjects)return false;
   BATTLE_ART.want(keys);return keys.every(k=>BATTLE_ART.models.get(k)?.idle);
 }
 const BATTLE_FALLBACK_KEYS={player:'ally_sword',enemy:'soldier'};
+const ROSTER_STYLE_KEYS={
+  ally_sword:'sword',ally_shield:'shield',ally_archer:'archer',ally_cav:'cav',
+  soldier:'esword',captain:'ecap',zhangliao:'jang',lubu_sword:'sword',
+  lubu_spear:'spear',lubu_archer:'archer',lubu_mage:'mage'
+};
 function battleModelKey(s,team){
+  if(BATTLE_ART.roster){
+    const style=s.battleStyle;
+    let key=s.unitKey||ROSTER_STYLE_KEYS[style]||style;
+    if(!s.unitKey && style==='ally_sword' && s.weapon==='spear')key='spear';
+    if(!s.unitKey && style==='shield' && s.weapon==='spear')key='eshield';
+    const alternate=key+'_alt';
+    if(team && BATTLE_ART.roster.has(alternate) && (team==='enemy')!==key.startsWith('e'))key=alternate;
+    if(s.unitPose && BATTLE_ART.roster.has(key+'_'+s.unitPose))return key+'_'+s.unitPose;
+    return key;
+  }
   if(s.lubuSprite)return 'lu426_'+s.lubuSprite;
   let key=s.battleStyle;if(key==='ally_sword'&&s.weapon==='spear')key='ally_spear';if(key==='soldier'&&s.weapon==='spear')key='enemy_spear';
   if(key==='ally_shield'&&s.weapon==='spear')key='ally_shield_spear';if(key==='shield'&&s.weapon==='sword')key='shield_sword';
@@ -535,19 +748,43 @@ function battleModelKey(s,team){
   if(enemy)key=({ally_sword:'soldier',ally_spear:'enemy_spear',ally_archer:'archer',ally_shield:'shield_sword',ally_shield_spear:'shield',ally_cav:'cav',mage:'emage',f_xian:'f_xian_enemy',f_bing:'f_bing_enemy',f_nu:'f_nu_enemy',f_ji:'f_ji_enemy',f_qing:'f_qing_enemy',f_hubao:'f_hubao_enemy',f_bai:'f_bai_enemy',f_dan:'f_dan_enemy'})[key]||key;
   return key;
 }
+function drawBattleFrame(g,frame,x,y,w,h){
+  if(frame.flip){
+    g.save();g.translate(x+w,y);g.scale(-1,1);
+    g.drawImage(frame.atlas,frame.x,frame.y,frame.gridWidth,frame.gridHeight,0,0,w,h);
+    g.restore();return;
+  }
+  if(frame.atlas)g.drawImage(frame.atlas,frame.x,frame.y,frame.gridWidth??frame.width,frame.gridHeight??frame.height,x,y,w,h);
+  else g.drawImage(frame,x,y,w,h);
+}
+function flashBattleFrame(frame){
+  if(frame.flash)return frame.flash;
+  const c=document.createElement('canvas');c.width=frame.gridWidth??frame.width;c.height=frame.gridHeight??frame.height;
+  c.footX=frame.footX;c.footY=frame.footY;c.bodyHeight=frame.bodyHeight;
+  const g=c.getContext('2d');g.imageSmoothingEnabled=false;drawBattleFrame(g,frame,0,0,c.width,c.height);
+  g.globalCompositeOperation='source-in';g.fillStyle='#fff4db';g.fillRect(0,0,c.width,c.height);
+  frame.flash=frame.gridWidth?{...frame,atlas:c,x:0,y:0,flip:false}:c;
+  return frame.flash;
+}
 function drawBattleBody(g,x,y,r,face,s,o={}) {
   if(!BATTLE_ART.models.size)return;
   const key=battleModelKey(s,o.team),enemy=o.team==='enemy'||s.teamBase&&s.body===STYLES[ENEMY_BASE_STYLE[s.teamBase]].body;
   let model=BATTLE_ART.models.get(key);if(!model)throw new Error('전투 이미지 누락: '+key);
-  if(!BATTLE_ART.ready&&!model.idle){BATTLE_ART.want([key]);model=BATTLE_ART.models.get(BATTLE_FALLBACK_KEYS[enemy?'enemy':'player']);if(!model?.idle)return;}   // 아직 못 받은 모델(투항으로 편이 바뀐 장수 등)은 같은 편 일반 병사로 잠깐 대신 그린다
-  if(model.directions&&model.idle){drawConnectedHero(g,x,y,r,face,s,o,model);return;}
+  if((!BATTLE_ART.ready||BATTLE_ART.deferred)&&!model.idle){BATTLE_ART.want([key]);model=BATTLE_ART.models.get(BATTLE_ART.roster?(enemy?'esword':'sword'):BATTLE_FALLBACK_KEYS[enemy?'enemy':'player']);if(!model?.idle)return;}   // 아직 못 받은 모델(투항으로 편이 바뀐 장수 등)은 같은 편 일반 병사로 잠깐 대신 그린다
+  if(model.directions&&model.idle){
+    if(model.needsGrid){
+      prepareUnitGrid(model,model===BATTLE_ART.models.get(key)?s:STYLES.ally_sword);
+      model.needsGrid=false;
+    }
+    drawConnectedHero(g,x,y,r,face,s,o,model);return;
+  }
   const pose=o.pose,phase=pose?.trail||0,motion=pose?battleHeroMotion(pose,pose.face??face,r):null,view=motion?motion.face:face,back=Math.sin(view)<-.25;
   const directional=!!model.directions,frame=directional?(pose&&['move','dash'].includes(pose.state)||!pose&&o.moving?pose?.walkFrame??Math.floor((o.t||0)*8)%4:phase>0?Math.min(3,Math.floor((pose.progress||0)*4)):0):motion?motion.frame:o.moving?Math.floor((o.t||0)*7)%2:phase>.4?1:0;
   const frames=directional?model.directions[battleDirection(view)]:back?(enemy&&model.enemyBack?model.enemyBack:model.back):(enemy&&model.enemy?model.enemy:model.frames);let image=frames[frame];
-  if(o.flash){if(!image.flash){const white=document.createElement('canvas');white.width=image.width;white.height=image.height;white.footX=image.footX;white.footY=image.footY;white.bodyHeight=image.bodyHeight;const p=white.getContext('2d');p.drawImage(image,0,0);p.globalCompositeOperation='source-in';p.fillStyle='#fff4db';p.fillRect(0,0,white.width,white.height);image.flash=white;}image=image.flash;}
+  if(o.flash)image=flashBattleFrame(image);
   const scale=battleSpriteHeight(r,s)/battleFrameHeight(image),h=image.height*scale,w=image.width*scale;g.save();g.imageSmoothingEnabled=false;if(o.alpha!=null)g.globalAlpha*=o.alpha;
   g.translate(Math.round(x+(motion?.x||0)),Math.round(y+(motion?motion.y:o.moving&&frame?-1:0)));if(motion?.turn)g.rotate(motion.turn);const sourceLeft=!back&&['ally_spear','enemy_spear','f_bai'].includes(key);if(!directional&&(Math.cos(view)<-.25)!==sourceLeft)g.scale(-1,1);
-  g.drawImage(image,Math.round(-(image.footX??image.width/2)*h/image.height),-Math.round((image.footY??image.height)*h/image.height),Math.round(w),Math.round(h));g.restore();
+  drawBattleFrame(g,image,Math.round(-(image.footX??image.width/2)*h/image.height),-Math.round((image.footY??image.height)*h/image.height),Math.round(w),Math.round(h));g.restore();
   drawAnimationEffect(g,x,y,r,face,pose,!!s.horse,o.effectStyle);
 }
 function drawConnectedHero(g,x,y,r,face,s,o,model) {
@@ -566,14 +803,21 @@ function drawConnectedHero(g,x,y,r,face,s,o,model) {
   });
   const motion={x:0,y:0,turn:0,stretch:0};for(const l of samples)for(const k of Object.keys(motion))motion[k]+=l.m[k]*l.weight;
   const l=samples[0];let image=l.image;
-  if(o.flash){if(!image.flash){const c=document.createElement('canvas');c.width=image.width;c.height=image.height;c.footX=image.footX;c.footY=image.footY;const cg=c.getContext('2d');cg.drawImage(image,0,0);cg.globalCompositeOperation='source-in';cg.fillStyle='#fff4db';cg.fillRect(0,0,c.width,c.height);image.flash=c;}image=image.flash;}
+  if(o.flash)image=flashBattleFrame(image);
   const scale=battleSpriteHeight(r,s)/l.height*motion.stretch,h=image.height*scale,w=image.width*scale;
   g.save();g.imageSmoothingEnabled=false;if(o.alpha!=null)g.globalAlpha*=o.alpha;
+  if(image.density>1){
+    // 축소할 때만 면적 필터링을 적용해 작은 얼굴과 옷의 색이 튀지 않게 한다.
+    const matrix=g.getTransform?.();
+    if(scale*(matrix?Math.hypot(matrix.a,matrix.b):1)<image.density-.01){
+      g.imageSmoothingEnabled=true;g.imageSmoothingQuality='medium';
+    }
+  }
   g.translate(Math.round(x+motion.x),Math.round(y+motion.y));g.rotate(motion.turn);
-  g.drawImage(image,Math.round(-(image.footX??image.width/2)*scale),-Math.round((image.footY??image.height)*scale),Math.round(w),Math.round(h));
+  drawBattleFrame(g,image,Math.round(-(image.footX??image.width/2)*scale),-Math.round((image.footY??image.height)*scale),Math.round(w),Math.round(h));
   g.restore();drawAnimationEffect(g,x,y,r,face,o.pose,!!s.horse,o.effectStyle);
 }
-if(typeof Image==='function')loadBattleArt();
+if(typeof Image==='function')loadBattleArt(true);
 
 function drawBattleEffect(g, f, t, unitStyle, team) {
   const p=Math.max(0,Math.min(1,1-f.t/f.max));

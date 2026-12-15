@@ -1867,9 +1867,24 @@ const WEAPON_OF = { sword: ['sword', 'twin'], spear: ['spear', 'lance', 'glaive'
 // 병과 공통 동작과 별개로 장수 원화에 그려진 고유 무기를 표시한다.
 const SIGNATURE_WEAPONS={lubu:'halberd',guan:'glaive',dian:'twin',hua:'axe',zhangfei:'serpentSpear'};
 const styleOf = u => { const lubu=lubuFactionUnit(u),cao=caoFactionUnit(u),liu=liuFactionUnit(u),common=(lubu||cao||liu)&&LUBU_COMMON_ART[u.key];let style = STYLES[common||u.style]; if (style.teamBase && u.team === 'enemy') { const b = STYLES[ENEMY_BASE_STYLE[style.teamBase]]; style = { ...style, body: b.body, trim: b.trim, skin: b.skin, ...(b.horse ? { horse: b.horse } : {}), ...(style.enemyHelm ? { helmColor: style.enemyHelm } : {}) }; } if(LUBU_ART_KEYS.has(u.key))style={...style,battleStyle:u.key==='jang'?u.style:u.key};if(A_HERO_MODEL_KEYS.has(u.key))style={...style,battleStyle:'a_'+u.key};if(cao)style={...style,caoMotion:true};if(liu)style={...style,liuMotion:true};if(lubu)style={...style,lubuMotion:true,lubuSprite:LUBU_ART_KEYS.has(u.key)?u.key:LUBU_TROOP_SPRITES[u.key]};   // 여포군 장수는 세력 전용 도트, 병사는 병종 공통 도트를 사용
+  if(u.key)style={...style,unitKey:u.key};
+  if(BATTLE_ART.roster && u.dismounted)style={...style,horse:null,unitPose:'foot'};
+  if(BATTLE_ART.roster && u.meleeMode)return {...style,weapon:'sword',unitPose:'melee'};
   if(Object.hasOwn(SIGNATURE_WEAPONS,u.key))return {...style,weapon:SIGNATURE_WEAPONS[u.key]};
   return !(style.fixedWeapon && WEAPON_OF[u.category]?.includes(style.weapon)) && (u.category === 'sword' || u.category === 'spear') ? { ...style, weapon: u.category === 'spear' ? 'spear' : 'sword' } : style; };
-const battleArtOk = () => BATTLE_ART.ready || battleArtReady([...new Set(S.units.map(u => battleModelKey(styleOf(u), u.team)))]);   // v0.1.406: 이번 전투에 나오는 모델만 준비되면 전투를 연다 (나머지는 뒤에서 계속 받는다)
+const battleArtOk = () => {
+  if(BATTLE_ART.ready&&!BATTLE_ART.deferred)return true;
+  const keys=new Set(S.units.map(u=>battleModelKey(styleOf(u),u.team)));
+  if(BATTLE_ART.deferred){
+    for(const key of keys){
+      const model=BATTLE_ART.models.get(key);
+      if(!model?.idle)continue;
+      const extra=key+(BATTLE_ART.roster.has(key+'_foot')?'_foot':'_melee');
+      if(BATTLE_ART.models.has(extra)&&!BATTLE_ART.models.get(extra).idle)BATTLE_ART.want([extra]);
+    }
+  }
+  return battleArtReady([...keys]);
+};
 const stText = u => u.captured ? '포박' : u.dead ? '전사' : u.fled ? '도주' : u.out ? '철수' : u === u.army.ctrl && u.team === 'player' && (!S.auto || u.manual) ? '조작' : (ORDER_NAME[u.order.type] || '자유');
 const mpText = (u, full) => !u.maxMp ? '—' : u.maxMp >= 999 ? '무한' : full ? `${Math.floor(u.mp)}/${u.maxMp}` : Math.floor(u.mp);   // 법사·책사 장수의 기력 999 는 사실상 무한이라 숫자 대신 '무한'
 const hpCol = (p, current = COLORS.ally) => p > 0.3 ? current : p > 0.1 ? '#999999' : COLORS.danger;
@@ -1883,7 +1898,7 @@ function actionInfo(u) {   // 현재 Space/행동 버튼이 쓰는 것: 선택�
 const cooldownText = a => a.cd > 0 ? a.cd.toFixed(1) + '초' : a.ready ? '준비' : '불가';
 
 // ---------- 월드 그리기 ----------
-function drawUnit(u) {
+function drawUnit(u, overlays) {
   const x = u.x, y = u.y, ally = u.team === 'player', mine = u === ctrlOf(), other = ally && activePlayerArmies().some(A => A !== army() && A.ctrl === u),style=styleOf(u);
   ctx.save(); ctx.lineWidth = mine ? 4 : 3; ctx.strokeStyle = mine ? COLORS.gold : ally ? COLORS.ally : COLORS.danger;   // 팀 표시(아트방향 5-5): 아군 청 실선 / 적 주홍 점선 / 조작 중 금
   drawBattleRing(ctx,x,y+u.r*0.35,u.r*1.3,u.r*0.7,ctx.strokeStyle,!ally&&!mine); ctx.restore();
@@ -1896,10 +1911,51 @@ function drawUnit(u) {
   ctx.save(); ctx.translate(Math.round(ox), Math.round(oy));
   drawBattleBody(ctx, x, y, BATTLE_UNIT_RADIUS, u.face, style, { team:u.team, pose: heroPose(u, style, S.t), effectStyle: heroAnimationEffect(u), flash: u.flash > 0, t: T + u.id, moving: u.moving, weaponAng: u.face + swing - ds * 0.9 * mag * k, weaponLen: u.r * (u.isLeader ? 4.4 : 3.4) });
   ctx.restore();
-  const top = y - battleSpriteHeight(BATTLE_UNIT_RADIUS,style) - 6, w = u.r * 2.4;
-  if (ally || u.hp < u.maxHp || u.isLeader) { bar(x - w / 2, top, w, 4, u.hp / u.maxHp, hpCol(u.hp / u.maxHp, ally ? COLORS.ally : COLORS.danger)); if (u.maxMp && ally) bar(x - w / 2, top + 5, w, 2, u.mp / u.maxMp, '#8a6aff'); const sk = u.special && Sim.SPECIAL[u.special]; if (sk) { const ready = u.spT <= 0, cy = top + (u.maxMp && ally ? 8 : 5); bar(x - w / 2, cy, w, 2.5, ready ? 1 : 1 - Math.max(0, u.spT) / sk.cd, ready ? COLORS.gold : '#c7822f'); } }   // 특수기(스킬) 쿨타임 바: 차오르는 중 주황, 준비되면 금색 가득
+  const frame = BATTLE_ART.roster && BATTLE_ART.models.get(battleModelKey(style,u.team))?.idle?.[battleDirection(u.face)];
+  const head = y - (frame?.footY || battleSpriteHeight(BATTLE_UNIT_RADIUS,style));
+  const top = head - (u.special ? 13 : u.maxMp && ally ? 10 : 7);
+  const info = {u,x,y,head,top,ally,mine,other};
+  if(overlays)overlays.push(info);
+  else drawUnitStatus(info,[]);
+}
+function drawUnitStatus({u,x,y,head,top,ally,mine,other,compact},occupied) {
+  const w = u.r * 2.4;
+  const blocked = (cx,cy,rx,ry) =>
+    cx-rx<cam.x || cx+rx>cam.x+VPW/wz || cy-ry<cam.y || cy+ry>cam.y+vh/wz ||
+    occupied.some(b=>Math.abs(cx-b.x)<rx+b.rx && Math.abs(cy-b.y)<ry+b.ry);
+  if(ally || u.hp < u.maxHp || u.isLeader){
+    const mp=u.maxMp && ally, skill=u.special && Sim.SPECIAL[u.special];
+    // 밀집 대형에서는 앞뒤 칸의 얼굴을 피해 오른쪽 여백에 세로로 표시한다.
+    if(compact){
+      ctx.save();ctx.translate(x+TILE/2-4,y-4);ctx.rotate(-Math.PI/2);
+    }
+    const bx=compact?0:x-w/2, by=compact?0:top, len=compact?16:w;
+    bar(bx,by,len,compact?2:4,u.hp/u.maxHp,hpCol(u.hp/u.maxHp,ally?COLORS.ally:COLORS.danger));
+    if(mp)bar(bx,by+(compact?2:5),len,compact?1:2,u.mp/u.maxMp,'#8a6aff');
+    if(skill)bar(bx,by+(compact?3:mp?8:5),len,compact?1:2.5,1-Math.max(0,u.spT)/skill.cd,u.spT<=0?COLORS.gold:'#c7822f');
+    if(compact)ctx.restore();
+  }
   if (mine || other) { ctx.fillStyle = mine ? COLORS.gold : COLORS.ally; ctx.beginPath(); ctx.moveTo(x - 7, top - 14); ctx.lineTo(x + 7, top - 14); ctx.lineTo(x, top - 4); ctx.closePath(); ctx.fill(); }
-  if ((u.named && !Sim.U[u.key].synthetic) || u.isLeader) { const current = u.named ? (ally ? COLORS.goldSel : '#ff9a8a') : ally ? COLORS.silver : '#ffb0a0', lane = mine ? 30 : 12 + (S.units.indexOf(u) % 2) * 18; label(u.name, x, top - lane, u.named ? 17 : 16, hpCol(u.hp / u.maxHp, current), 'center'); }   // 밀집 대형에서도 이름이 한 줄로 붙지 않게 두 높이로 엇갈린다
+  if ((u.named && !Sim.U[u.key].synthetic) || u.isLeader) {
+    const current = u.named ? (ally ? COLORS.goldSel : '#ff9a8a') : ally ? COLORS.silver : '#ffb0a0';
+    const size=u.named?17:16, ry=Math.ceil(size*FS/wz/2)+2, rx=ry*u.name.length;
+    const base=top-ry-(mine||other?16:2);
+    let tx=x,ty=base;
+    if(blocked(tx,ty,rx,ry)){
+      const gap=rx+22;
+      const choices=[[x,base-ry*2],[x-gap,head+9],[x+gap,head+9],[x-gap,base],[x+gap,base],[x,base-ry*4]];
+      for(const offset of [gap+TILE,gap+TILE*2,gap+TILE*3]){
+        for(const side of [-1,1])choices.push([x+side*offset,head+9],[x+side*offset,base]);
+      }
+      [tx,ty]=choices.find(([a,b])=>!blocked(a,b,rx,ry))||[x,base];
+    }
+    if(tx!==x || ty<base-ry*2){
+      ctx.save();ctx.strokeStyle=current;ctx.lineWidth=1;ctx.globalAlpha=.65;ctx.beginPath();
+      ctx.moveTo(tx+Math.sign(x-tx)*rx,ty);ctx.lineTo(x+Math.sign(tx-x)*12,head+7);ctx.stroke();ctx.restore();
+    }
+    occupied.push({x:tx,y:ty,rx,ry});
+    label(u.name,tx,ty,size,hpCol(u.hp/u.maxHp,current),'center');
+  }
 }
 function drawWorld() {
   if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)terrain=buildTerrain(S.map,Sim.MW,Sim.MH,TILE);
@@ -1916,7 +1972,17 @@ function drawWorld() {
     const fallen = f.kind === 'fall' && S.units.find(u => u.id === f.unitId);
     drawBattleEffect(ctx, f, T, fallen && styleOf(fallen), fallen?.team);
   }
-  for (const u of S.units.filter(alive).sort((a, b) => a.y - b.y)) { if (u.x < cam.x - 60 || u.x > cam.x + vw + 60 || u.y < cam.y - 90 || u.y > cam.y + vhh + 60) continue; drawUnit(u); }
+  const overlays=[];
+  for (const u of S.units.filter(alive).sort((a, b) => a.y - b.y)) { if (u.x < cam.x - 60 || u.x > cam.x + vw + 60 || u.y < cam.y - 90 || u.y > cam.y + vhh + 60) continue; drawUnit(u,overlays); }
+  const occupied=overlays.map(({x,y,head})=>({x,y:(head+y)/2,rx:13,ry:(y-head)/2}));
+  for(const info of overlays){
+    const {x,head,top,u}=info;
+    info.compact=occupied.some(b=>Math.abs(x-b.x)<b.rx+u.r*1.2 && b.y+b.ry>top && b.y-b.ry<head-1);
+  }
+  for(const {x,head,top,compact,ally,u} of overlays){
+    if(!compact && (ally || u.hp<u.maxHp || u.isLeader))occupied.push({x,y:(head+top)/2,rx:u.r*1.2,ry:(head-top)/2});
+  }
+  for(const info of overlays)drawUnitStatus(info,occupied);
   for (const p of S.proj) { if (p.big) { ctx.save(); ctx.translate(p.x, p.y); ctx.scale(2, 2); ctx.translate(-p.x, -p.y); drawBattleProjectile(ctx, p); ctx.restore(); } else drawBattleProjectile(ctx, p); }   // 강궁 화살(p.big): 그리기 배율 2배
   for (const t of S.texts) { if (t.k && t.k !== 'sys' && !SHOW[t.k]) continue; ctx.globalAlpha = Math.min(1, t.t * 2); label(String(t.s), t.x, t.y, 18, t.col, 'center'); ctx.globalAlpha = 1; }
   ctx.restore(); wz = 1; worldDraw = false;
@@ -2507,7 +2573,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.441', 24, 30, 16, COLORS.silver2);
+  label('v0.1.449', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3886,7 +3952,7 @@ cv.addEventListener('pointerdown', e => {
   if (state === 'map' && b && b.id.startsWith('campaign:')) { pressId = b.id; pressT = T; }   // 명세 80 R5: 눌림 0.12초 (PC·모바일)
   if (mapTap && mapTap.pid !== e.pointerId) mapTap = null;   // 다른 손가락이 닿으면 도시 터치 취소
   if (e.pointerType === 'touch' && !mobile) setMobile(true);   // 터치가 감지되면 모바일 화면으로 전환
-  if(state==='play'&&!battleArtOk()){if(BATTLE_ART.error)loadBattleArt();return;}
+  if(state==='play'&&!battleArtOk()){if(BATTLE_ART.error)loadBattleArt(true);return;}
   if ((state === 'title' || state === 'map' || state === 'roster') && custodyOpen()) { if (b && (b.id.startsWith('custody:') || isTurnOpt(b.id))) uiClick(b.id); return; }
   if (state === 'title') { if (mobile) goFullscreen(); if (startFactionSelect) { if (b && (b.id.startsWith('start-faction:'))) uiClick(b.id); } else if (saveSlotMode) { if (b && b.id.startsWith('save-slot:')) uiClick(b.id); } else if (b && (b.id === 'title:new' || b.id === 'title:load' || b.id === 'sound')) uiClick(b.id); return; }
   if ((state === 'map' || state === 'roster') && custodyOpen()) { if (b && (b.id.startsWith('custody:') || isTurnOpt(b.id))) uiClick(b.id); return; }
@@ -3950,7 +4016,7 @@ const endPtr = (e, cancel) => {
 addEventListener('pointerup', e => endPtr(e, false)); addEventListener('pointercancel', e => endPtr(e, true));
 addEventListener('keydown', e => {
   SND.unlock(); if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { SND.cycle(); sndShowT = T; return; }   // 명세 96: M = 소리 모두 → 효과음만 → 끔
-  if(state==='play'&&!battleArtOk()){if(BATTLE_ART.error&&e.key==='Enter')loadBattleArt();return;}
+  if(state==='play'&&!battleArtOk()){if(BATTLE_ART.error&&e.key==='Enter')loadBattleArt(true);return;}
   if (e.repeat) return;
   if ([' ', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F10'].includes(e.key)) e.preventDefault();
   if ((state === 'map' || state === 'roster') && turnSummary && custodyOpen() && !custodyView && !pendingPrisoners().length) { if (['Enter', ' ', 'Escape'].includes(e.key)) uiClick('custody:report-close'); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') uiClick(e.key === 'ArrowLeft' ? 'custody:prev' : 'custody:next'); return; }   // 명세 95: N턴 요약은 Enter·Space·Esc 로 닫고 ←→ 로 넘긴다 (포로 처우 결정은 키로 넘기지 않는다)
