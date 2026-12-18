@@ -637,7 +637,7 @@ function startBattle(stage) {
   const aiGuest = resolveAiGuests(campaign.battle);
   const armies = stageArmies(campaign.battle, helpIds, aiGuest.join);
   const emptySlots = roster.reduce((n, c) => n + c.units.filter((x, i) => !x && i > 0).length, 0);
-  S = Sim.createBattle((Date.now() % 100000) + 1, { armies, mapSeed: campaign.battle ? campaign.battle.mapSeed : 7, theme: campaign.battle ? campaign.battle.theme : 'plains', wideRiver: !!(campaign.battle && campaign.battle.wideRiver), routChance: campaign.battle ? ROUT_CHANCE[campaign.battle.grade] : 0.065, attackingTeam: campaign.invasion ? 'enemy' : 'player', surrenderSlots: emptySlots + (roster.length < ROSTER_MAX ? 17 : 0) }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE);
+  S = Sim.createBattle((Date.now() % 100000) + 1, { armies, mapSeed: campaign.battle ? campaign.battle.mapSeed : 7, theme: campaign.battle ? campaign.battle.theme : 'plains', wideRiver: !!(campaign.battle && campaign.battle.wideRiver), routChance: campaign.battle ? ROUT_CHANCE[campaign.battle.grade] : 0.065, attackingTeam: campaign.invasion ? 'enemy' : 'player', surrenderSlots: emptySlots + (roster.length < ROSTER_MAX ? 17 : 0) }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE, S.theme);
   for (const A of S.armies.filter(A => A.ally)) { A.order = 'charge'; for (const u of A.units) { u.order = { type: 'charge' }; u.autoCharge = false; } }   // 동맹 AI 군단은 돌격 상태로 싸운다 (조작 불가)
   if (startOrder !== 'idle') for (const A of S.armies) if (A.team === 'player' && !A.ally && !A.support) Sim.armyOrder(S, A, startOrder, A.ctrl);   // 명세 97 §9: 시작 명령 (원작 v1.10 '시작 시 부대 지시')
   for (const n of aiGuest.notes) S.events.push({ type: 'notice', team: 'enemy', text: n });
@@ -676,7 +676,7 @@ function startTutorialBattle(retry = false, seed = (Date.now() % 100000) + 1) { 
   Object.assign(tutorialBattle, { tries: tutorialBattle.tries + 1, step: 0, flags: {}, origin: {}, released: false, stepT: T, advT: T });
   repSide = 'player'; repPage = 0;
   const players = rosterArmies().filter(a => !a.support);   // 활성 군단(roster[0]) 만 — rosterArmies 는 battle=null 이면 다른 군단을 지원군으로 넣는다
-  S = Sim.createBattle(seed, { armies: players.concat(tutorialEnemies(players)), mapSeed: 7, theme: 'plains', wideRiver: false, routChance: 0, tactics: 0, retreatScale: 0, surrenderSlots: 0 }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE);
+  S = Sim.createBattle(seed, { armies: players.concat(tutorialEnemies(players)), mapSeed: 7, theme: 'plains', wideRiver: false, routChance: 0, tactics: 0, retreatScale: 0, surrenderSlots: 0 }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE, S.theme);
   campaign.battle = null; campaign.invasion = false; capturedOnWin = false;
   mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
   layout(); snapCam(); return true;
@@ -1958,7 +1958,7 @@ function drawUnitStatus({u,x,y,head,top,ally,mine,other,compact},occupied) {
   }
 }
 function drawWorld() {
-  if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)terrain=buildTerrain(S.map,Sim.MW,Sim.MH,TILE);
+  if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)terrain=buildTerrain(S.map,Sim.MW,Sim.MH,TILE,S.theme);
   ctx.save(); ctx.imageSmoothingEnabled = false; ctx.beginPath(); ctx.rect(LEFT_W, TB_H, VPW, vh); ctx.clip();
   const z = Z(), vw = VPW / z, vhh = vh / z; wz = z; worldDraw = true;
   ctx.fillStyle = COLORS.ink; ctx.fillRect(LEFT_W, TB_H, VPW, vh); ctx.drawImage(terrain, cam.x, cam.y, vw, vhh, LEFT_W, TB_H, VPW, vh);
@@ -2526,7 +2526,7 @@ function drawEvent(e) {
 function loadInterfaceImage(name) {
   if (typeof Image !== 'function') return null;
   const image = new Image();
-  image.src = 'src/assets/interface-v428/' + name + '.png';
+  image.src = 'src/assets/landscape-v450/' + name + '.png';
   return image;
 }
 const lobbyLandscape = loadInterfaceImage('river-fortress');
@@ -2537,7 +2537,8 @@ function drawArtBackdrop(){
   ctx.fillStyle='#172b27';ctx.fillRect(0,0,VW,VH);
   if (campaignLandscape?.naturalWidth) {
     ctx.save(); ctx.imageSmoothingEnabled=false; ctx.globalAlpha=.24;
-    ctx.drawImage(campaignLandscape,0,0,VW/2,VH/2,0,0,VW,VH); ctx.restore(); return;
+    const w=campaignLandscape.naturalWidth,h=Math.round(w*VH/VW);
+    ctx.drawImage(campaignLandscape,0,Math.floor((campaignLandscape.naturalHeight-h)/2),w,h,0,0,VW,VH); ctx.restore();
   }
 }
 function drawUnitIcon(key,x,y,w,h,team='player'){
@@ -2573,7 +2574,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.449', 24, 30, 16, COLORS.silver2);
+  label('v0.1.450', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -2710,13 +2711,20 @@ const inMapMini = p => p.x >= MAP_MINI.x && p.x < MAP_MINI.x + MAP_MINI.w && p.y
 function miniJump(p) { mcam.x = (p.x - MAP_MINI.x) * (WORLD_W / MAP_MINI.w) - MAP_VW / 2; mcam.y = (p.y - MAP_MINI.y) * (WORLD_H / MAP_MINI.h) - VH / 2; clampMcam(); }
 let seaTile, seaPattern;
 function drawMapSea(g = ctx, fill = '#404c56') {
-  g.fillStyle = fill; g.beginPath(); g.moveTo(WORLD_W, 0); g.lineTo(2025, 0); g.lineTo(2025, 200);   // 명세84 해안선을 v0.1.400 에서 x −440 이동
+  g.fillStyle = fill; g.beginPath(); g.moveTo(2025, 0); g.lineTo(2025, 200);   // 명세84 해안선을 v0.1.400 에서 x −440 이동
   g.bezierCurveTo(2015, 260, 2020, 310, 1980, 340);
   g.bezierCurveTo(1955, 395, 1940, 470, 1900, 500); g.bezierCurveTo(1860, 525, 1835, 430, 1790, 405); g.bezierCurveTo(1740, 380, 1650, 375, 1610, 405);   // 요동반도: 평곽·양평이 땅 위에 오도록
   g.bezierCurveTo(1550, 455, 1590, 520, 1720, 550);
   g.bezierCurveTo(1810, 580, 1920, 550, 1995, 590);
   g.bezierCurveTo(2000, 700, 2040, 1250, 2010, WORLD_H);
-  g.lineTo(WORLD_W, WORLD_H); g.closePath(); g.fill();
+  if(seaPattern && fill===seaPattern){
+    g.save();
+    for(const [width,color] of [[12,'#514339'],[8,'#b99e6c'],[4,'#91b6a9']]){
+      g.lineWidth=width;g.strokeStyle=color;g.stroke();
+    }
+    g.restore();
+  }
+  g.lineTo(WORLD_W, WORLD_H); g.lineTo(WORLD_W,0); g.closePath(); g.fill();
 }
 const MAP_PROVINCE_LABELS = (() => {   // 소속 도시 평균에서 가장 가까운, 도시·산·지명·길·황하·다른 주 이름과 겹치지 않는 자리 (v0.1.400)
   const rects = [...STAGES.map(s => [s.x - 44, s.y - 50, s.x + 36, s.y + 36]), ...MAP_MOUNTAINS.flatMap(m => Array.from({ length: m.n }, (_, i) => { const x = m.x + i * m.dx, y = m.y + i * m.dy; return [x - 35, y - m.h - (i % 3) * 7, x + 36, y + 18]; })),
@@ -2736,7 +2744,7 @@ function drawCityGate(s, style, on) {
   if (mapLandmarks?.naturalWidth) {
     const tile = s.kind === 'gate' ? 2 : isCapital(s) ? 1 : 0;
     ctx.save(); ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(mapLandmarks,tile*40,0,40,40,s.x-20,s.y-30,40,40);
+    ctx.drawImage(mapLandmarks,tile*80,0,80,80,s.x-20,s.y-30,40,40);
     // A faction-coloured standard stays visible even in an unoccupied town.
     ctx.fillStyle = COLORS.ink; ctx.fillRect(s.x-19,s.y-13,10,14);
     ctx.fillStyle = on ? COLORS.goldSel : style.light; ctx.fillRect(s.x-18,s.y-12,2,15);
@@ -2820,8 +2828,14 @@ function drawStageMap() {
       const x = m.x + i * m.dx, y = m.y + i * m.dy, h = m.h + (i % 3) * 7;
       if (!vis(x, y, 100)) continue;
       if (mapLandmarks?.naturalWidth) {
+        // 떨어진 봉우리는 낮은 산등성이로 잇고, 같은 봉우리의 반복을 줄인다.
+        const ridge=m.dx>70,offset=ridge?Math.round(13*Math.sin(i*2.3)):0;
         ctx.save(); ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(mapLandmarks,120,5,40,35,x-35,y-h,71,h+18); ctx.restore();
+        ctx.translate(x,y+offset+18);
+        if(ridge && i+1<m.n)ctx.drawImage(mapLandmarks,240,8,80,72,7,-33-offset,84,38);
+        if(i%2)ctx.scale(-1,1);
+        const width=ridge?92:71;
+        ctx.drawImage(mapLandmarks,240,8,80,72,-Math.floor(width/2),-h-18,width,h+18); ctx.restore();
         continue;
       }
       ctx.beginPath(); ctx.moveTo(x - 35, y + 18); ctx.lineTo(x - 6, y - h); ctx.lineTo(x + 36, y + 18); ctx.closePath();
@@ -2833,7 +2847,9 @@ function drawStageMap() {
   }
   ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath();
   YELLOW_RIVER.forEach(([x, y], i) => { if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-  for (const [width, color] of [[29, '#5f6244'], [23, '#32444d'], [12, '#48525d'], [3, '#98918d']]) { ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke(); }
+  for (const [width, color] of [[29, '#594f39'], [25, '#b99e6c'], [21, '#538580'], [16, seaPattern||'#28505a']]) { ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke(); }
+  // 하구에서 해안 경계만 끊고 바다와 같은 물결로 연결한다.
+  ctx.beginPath();ctx.moveTo(...YELLOW_RIVER[YELLOW_RIVER.length-1]);ctx.lineTo(2024,804);ctx.stroke();
   ctx.restore();
   if (vis(...RIVER_LABEL)) label('황하', ...RIVER_LABEL, 23, '#bce6e8', 'center');
   for (const s of STAGES) for (const id of s.links) if(s.id<id) {

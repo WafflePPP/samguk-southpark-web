@@ -451,7 +451,7 @@ function loadBattleArt(defer=false) {
   const add=(folder,version,list,keysOf,run)=>{for(const h of list)jobs.push({name:h.key||h.file,path:'src/assets/'+folder+'/'+h.file,enemyPath:h.enemyFile?'src/assets/'+folder+'/'+h.enemyFile:null,version,extraPaths:(h.extraFiles||[]).map(file=>'src/assets/'+folder+'/'+file),keys:keysOf(h),run:images=>run(h,images[0],images[1],images.slice(2)),index:jobs.length});};
   const manifest=(folder,version)=>fetch('src/assets/'+folder+'/layout.json?v='+version+'&try='+attempt).then(r=>{if(!r.ok)throw new Error(folder+' 아트 목록 로드 실패');return r.json();});
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
-  const base=fetchImage('src/assets/landscape-v434/terrain.png',434);
+  const base=fetchImage('src/assets/landscape-v450/terrain.png',450);
   // 예전 파일 구성만 있는 설치본에서는 해당 버전의 시트 세트를 통째로 사용한다.
   async function legacyJobs(){
     const FOLDERS=[['heroes-v335',335],['heroes-v314',314],['lubu-v401',401],['heroes-v318',318],['lulingqi-v362',362],['troops-v323',323],['troops-v325',325],['heroes-v339',342],['troops-v339',342],['lubu-faction-v387',387],['lubu-faction-v405',405],['a-heroes-v396',396],['a-heroes-v398',398],['a-heroes-v400',400],['zhangliao-v287',287],['lubu-v426',436],['hero-equipment-v437',437]];
@@ -559,8 +559,9 @@ function loadBattleArt(defer=false) {
     rosterJobs(await response.json());
   });
   BATTLE_ART.promise=Promise.all([base,roster]).then(async ([atlas])=>{
-    const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*64,y,w:64,h:64,clean:true}));
-    BATTLE_ART.groundTiles=row(0);BATTLE_ART.terrainObjects=row(64);
+    const size=256;
+    const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*size,y,w:size,h:size,clean:true}));
+    BATTLE_ART.groundTiles=row(0);BATTLE_ART.terrainObjects=row(size);
     for(const job of jobs)for(const key of job.keys)finalJobs.set(key,job);
     // 모든 모델이 뒤의 시트로 대체된 작업은 다운로드와 픽셀 변환을 건너뛴다.
     for(const job of jobs)job.done=job.keys.every(key=>finalJobs.get(key)!==job);
@@ -855,31 +856,43 @@ function drawBattleRing(g,x,y,rx,ry,col,dashed=false) {
 }
 
 // map: 0 풀 1 숲 2 바위 3 강 4 여울. 판정 격자는 유지하고 2px 도트로만 그린다.
-function buildTerrain(map,MW,MH,TILE) {
+function buildTerrain(map,MW,MH,TILE,theme='riverside') {
   const c=document.createElement('canvas');c.width=MW*TILE;c.height=MH*TILE;c.battleAtlasReady=!!BATTLE_ART.terrainObjects;
   if(!BATTLE_ART.terrainObjects)return c;
   const g=c.getContext('2d');g.imageSmoothingEnabled=false;
-  const patterns=BATTLE_ART.groundTiles.map(image=>{
-    const tile=document.createElement('canvas'); tile.width=tile.height=128;
-    const tg=tile.getContext('2d'); tg.imageSmoothingEnabled=false;
-    tg.drawImage(image,0,0,128,128);
-    return g.createPattern(tile,'repeat');
-  });
+  const patterns=BATTLE_ART.groundTiles.map(image=>g.createPattern(image,'repeat'));
   g.fillStyle=patterns[0];g.fillRect(0,0,c.width,c.height);
   let seed=12345;const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
   g.fillStyle=patterns[1];
   const cx=c.width*.5,cy=c.height*.5,rx=c.width*.24,ry=c.height*.075;
-  for(let y=Math.floor((cy-ry*1.1)/2)*2;y<cy+ry*1.1;y+=2){
-    const dy=((y-cy)/ry)**2, edge=1+.06*Math.sin(y/23);
-    for(let x=Math.floor((cx-rx*1.1)/2)*2;x<cx+rx*1.1;x+=2){
-      const d=((x-cx)/rx)**2+dy+.09*Math.sin(x/41+y/31);
-      if(d<edge-.06 || (d<edge+.06 && rnd()<(edge+.06-d)/.12))g.fillRect(x,y,2,2);
+  for(let y=Math.floor((cy-ry*1.4)/2)*2;y<cy+ry*1.4;y+=2){
+    const dy=((y-cy)/ry)**2, edge=.83+.13*Math.sin(y/23)+.06*Math.sin(y/6);
+    for(let x=Math.floor((cx-rx*1.4)/2)*2;x<cx+rx*1.4;x+=2){
+      const d=((x-cx)/rx)**2+dy+.21*Math.sin(x/41+y/31)+.1*Math.cos(x/15-y/17)+.05*Math.sin(x/6+y/4);
+      if(d<edge-.14 || (d<edge+.14 && rnd()<(edge+.14-d)/.28))g.fillRect(x,y,2,2);
     }
   }
-  // 물결 무늬는 월드 좌표에 고정해 인접한 강 타일 사이에서 이어진다.
+  // 길과 여울은 같은 판정이다. 강변 전장에서만 얕은 물을 그린다.
+  const river=theme==='riverside';
   for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
     const t=map[ty*MW+tx];
-    if(t===3||t===4){g.fillStyle=patterns[t-1];g.fillRect(tx*TILE,ty*TILE,TILE,TILE);}
+    if(t!==3&&t!==4)continue;
+    g.fillStyle=patterns[t===3?2:river?3:1];
+    g.fillRect(tx*TILE,ty*TILE,TILE,TILE);
+    // 물가와 흙길의 바깥쪽에만 경계를 넣어 연속된 타일 사이에 선이 생기지 않게 한다.
+    for(const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]){
+      const nx=tx+dx,ny=ty+dy;
+      if(nx<0||ny<0||nx>=MW||ny>=MH||map[ny*MW+nx]>=3)continue;
+      const edge=river?['#43382c99','#efd191b0','#534533bd','#c6f0d8a3']:['#71603875','#e0c07175'];
+      for(let i=0;i<TILE;i+=2){
+        const offset=Math.round(1.6*Math.sin((tx*TILE+ty*TILE+i)*.21)+rnd()-.5);
+        for(let j=0;j<edge.length;j++){
+          const step=offset+2-j;
+          g.fillStyle=edge[j];
+          g.fillRect(tx*TILE+(dx?(dx>0?TILE-1:0)+dx*step:i),ty*TILE+(dy?(dy>0?TILE-1:0)+dy*step:i),dx?1:2,dy?1:2);
+        }
+      }
+    }
   }
   // 수풀·바위는 투명 이미지를 겹쳐 타일의 사각 테두리가 드러나지 않게 한다.
   const covered=new Set();
@@ -887,7 +900,7 @@ function buildTerrain(map,MW,MH,TILE) {
     const index=ty*MW+tx,t=map[index];if(t!==1&&t!==2||covered.has(index))continue;
     const group=t===1&&tx+1<MW&&ty+1<MH&&[index+1,index+MW,index+MW+1].every(i=>map[i]===1&&!covered.has(i));
     if(group)for(const i of [index+1,index+MW,index+MW+1])covered.add(i);
-    const object=BATTLE_ART.terrainObjects[(t===1?0:2)+((tx*7+ty*11)%2)],w=TILE*(t===1?(group?2.5:1.4):1.12),h=w*object.height/object.width;
+    const object=BATTLE_ART.terrainObjects[(t===1?0:2)+Math.floor(rnd()*2)],w=TILE*(t===1?(group?2.5:1.4):1.12),h=w*object.height/object.width;
     g.drawImage(object,Math.round((tx+(group?1:.5))*TILE-w/2),Math.round((ty+(group?2:1))*TILE-h),Math.round(w),Math.round(h));
   }
   return c;
