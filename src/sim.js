@@ -173,7 +173,8 @@ const TEMPER = Object.fromEntries([...['lubu', 'zhangfei', 'xuchu', 'dian', 'mac
 const DYING = { normal: [0.25, 0.5], timid: [0.4, 0.7] }, DYING_REGEN = 3, DYING_FLEE = 4;   // 명세 97 §3 빈사: [진입 HP, 회복 HP] · 빈사 중 HR 회복 배율 · 이 칸 수 안의 적에게서 물러난다
 // 명세 97 §8 병종 전환: 기병 하마(회피 +8, 이동 ×0.75, 상성 검병) · 궁병 근접(사거리 0, 공격 ×0.5)
 const DISMOUNT = { aa: 8, sp: 0.75 }, MELEE_MODE_ATK = 0.5;
-const REDEPLOY_COOL = 15, SHIELD_SIDE = 0.12;   // 명세 97 §1 철수 후 재출진 대기(초) · §7 방패 측후방 화살 방어 확률
+const REDEPLOY_COOL = 15, SHIELD_SIDE = 0.12;
+const BATTLE_LIMIT = 360;   // 명세 98 A2: 교착 전투는 6분에 공격 측이 물러난다 (설계값, 원작 근거 없음)   // 명세 97 §1 철수 후 재출진 대기(초) · §7 방패 측후방 화살 방어 확률
 const unitSubclass = key => SUBCLASS[key] || CLS_NAME[U[key].cls];
 const matchup = (attacker, defender) => classMultiplier(attacker, defender) < 1 ? 1 : classMultiplier(attacker, defender) > 1 ? -1 : 0;
 const FORMATION_NAME = { block: '기본', line: '횡대', wedge: '쐐기', guard: '호위' };
@@ -409,7 +410,7 @@ function createBattle(seed = 1, opts = {}) {
     if (unique.has(u.name)) throw new Error(u.name + ': 고유 장수는 한 명만 편성할 수 있습니다.');
     unique.add(u.name);
   }
-  const S = { t: 0, map: genMap(opts.mapSeed || 7, armyDefs, opts.theme, !!opts.wideRiver), theme: opts.theme || 'riverside', occ: new Int32Array(MW * MH), units: [], armies: [], proj: [], later: [], fx: [], texts: [], events: [], talked: new Set(), over: null, rnd, nextId: 1, auto: !!opts.auto, routChance: opts.routChance ?? 0.065, tactics: opts.tactics ?? AIDEF.tactics, retreatScale: opts.retreatScale ?? AIDEF.retreat, surrenderSlots: opts.surrenderSlots || 0, lock: { player: 0, enemy: 0 }, lockAI: { player: 0, enemy: 0 }, stats: { kills: 0, lost: 0, fled: 0, levelups: 0 } };
+  const S = { t: 0, attacker: opts.attackingTeam || 'player', map: genMap(opts.mapSeed || 7, armyDefs, opts.theme, !!opts.wideRiver), theme: opts.theme || 'riverside', occ: new Int32Array(MW * MH), units: [], armies: [], proj: [], later: [], fx: [], texts: [], events: [], talked: new Set(), over: null, rnd, nextId: 1, auto: !!opts.auto, routChance: opts.routChance ?? 0.065, tactics: opts.tactics ?? AIDEF.tactics, retreatScale: opts.retreatScale ?? AIDEF.retreat, surrenderSlots: opts.surrenderSlots || 0, lock: { player: 0, enemy: 0 }, lockAI: { player: 0, enemy: 0 }, stats: { kills: 0, lost: 0, fled: 0, levelups: 0 } };
   const cnt = {}; let enemyField = 0, reserves = false;
   armyDefs.forEach((d, ai) => {
     const members = [];
@@ -1229,6 +1230,7 @@ function commanderDialogue(S) {
   }
 }
 function checkEnd(S) {
+  if (!S.limitWarned && S.t >= BATTLE_LIMIT - 60) { S.limitWarned = true; notice(S, 'player', `1분 뒤 시간 초과 — ${S.attacker === 'player' ? '우리 군' : '적군'}이 물러납니다.`); }
   const mine = S.units.filter(u => u.team === 'player' && !u.dead && (!u.army.ally || u.army.ownedGuard));   // 아군 도시수비군은 포함하고 다른 세력의 동맹군은 제외
   if (mine.length && !mine.some(u => !u.out && !u.retreated)) {   // 전장에 나온 아군이 없는데 미출진 지원만 남았으면 자동 출진시킨다 (그러지 않으면 전투가 끝나지 않는다)
     for (const A of S.armies) if (A.team === 'player' && (!A.ally || A.ownedGuard) && A.units.some(u => u.out && !u.dead)) deployArmy(S, A, A.ctrl, true);
@@ -1237,6 +1239,7 @@ function checkEnd(S) {
   if (!mine.length) S.over = 'lose';   // 군단장·군주 전사만으로 즉시 패배하지 않고 생존 병력이 전투를 계속한다
   else if (mine.every(u => u.retreated)) { S.over = 'lose'; S.overWhy = 'retreat'; }   // 살아남은 병력이 모두 후퇴한 군단(후퇴한 장수·병사만 남음)은 패배 처리
   else if (!S.units.some(u => u.team === 'enemy' && !u.dead && !u.fled)) S.over = 'win';
+  if (!S.over && S.t >= BATTLE_LIMIT) { const held = S.attacker !== 'player'; if (held) for (const A of S.armies) if (A.team === 'enemy') A.routed = true; S.over = held ? 'win' : 'lose'; S.overWhy = 'timeout'; }   // 수비 측 승리면 적 군단을 routed 로 표시해 finishBattle 에서 직전 도시로 물린다
 }
 function step(S, dt) {
   if (S.over) return;
@@ -1355,6 +1358,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { BATTLE_LIMIT, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;

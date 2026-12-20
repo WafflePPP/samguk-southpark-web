@@ -508,6 +508,7 @@ const matchupChain = () => MU_ORDER.filter(c => matchupOf(c).strong.length).map(
 const MU_RULE = `상성 우위 공격은 피해 ×${Sim.classMultiplier('cavalry', 'archer')}, 열세 공격은 ×${Sim.classMultiplier('cavalry', 'spear')}`;
 const STAT_NOTE = '피로가 높을수록 전투 효율 감소 · 회복은 정지 중 체력 회복 · 공효·방효는 효율 배율(%)';
 const namedRosterUnit = key => { const u = Sim.U[key]; return u && !u.generic && !u.name.startsWith('적 '); };
+const fixForceLeader = f => { if (f.active && !f.army.units.includes(f.army.leader)) { const next = f.army.units.find(namedRosterUnit); if (next) f.army.leader = next; else f.active = false; } };   // 명세 98 A1: 군단장이 빠진 적 군단은 다음 이름 있는 장수가 맡고, 없으면 해산한다 (빠진 채로 전투를 만들면 createBattle 이 멈춘다)
 const combatReadyCorps = corps => !!corps && namedRosterUnit(corps.units[0]);
 const corpsName = corps => corps.units[0] ? Sim.U[corps.units[0]].name + ' 군단' : corps.name;
 function rosterError() {
@@ -593,6 +594,7 @@ function scaleEnemy(a) {
   return { ...a, units: a.units.filter((_, i) => keep[i]), growth: a.growth && a.growth.filter((_, i) => keep[i]), rosterSlots: a.rosterSlots && a.rosterSlots.filter((_, i) => keep[i]) };
 }
 function stageArmies(stage, helpIds = [], joinIds = []) {
+  enemyForces.forEach(fixForceLeader);
   const enemies = enemyForces.filter(f => f.active && f.at === stage.id && (relationOf(forceFaction(f)).status === 'war' || joinIds.includes(f.id))).map((f, k) => ({ ...f.army, at: [18 + 7 * (k % 3), 18], reserve: k > 0, reserveAt: 12, units: [...f.army.units], forceId: f.id }));   // 적 능력치는 동일 기준, 강도는 수량·레벨·AI로 조정
   const helpers = enemyForces.filter(f => f.active && f.at === stage.id && helpIds.includes(f.id)).map((f, k) => ({ ...f.army, units: [...f.army.units], team: 'player', ally: true, corps: 'ally:' + f.id, forceId: undefined, name: `${forceFaction(f)}군 동맹군`, at: [10 + k * 6, 54], reserve: false, trig: null, support: false, commander: false }));
   const owner = stageFaction(stage), team = owner === playerFaction() || relationOf(owner).status === 'ally' ? 'player' : 'enemy';
@@ -1253,6 +1255,7 @@ function restFatigue() {   // 명세 97 §2: 진행하기 1턴마다 모든 군�
 function endCampaignTurn() {
   if (pendingPrisoners().length) return;
   autoDisbandEmpty();   // 전투 손실 등으로 완전히 비어 버린 군단은 진행 시작 때 해제한다
+  enemyForces.forEach(fixForceLeader);
   processTraining();   // 명세 83 D3: 예약한 훈련은 진행하기 맨 앞(turn++ 전)에 경험치로 바뀐다
   inTurnFlow = true;
   campaign.turn++; restFatigue(); hostageStep(); processCustodyTurn(); heroDebuts(); aiRecruitStep(); campaign.movement = []; campaign.movementPage = 0; campaign.pendingEncounter = null; aiSupportUsed = new Set();
@@ -1302,7 +1305,7 @@ function detachHero(key) {
   for (const c of roster) for (let i = 0; i < c.units.length; i++) if (c.units[i] === key) { c.units[i] = null; c.growth[i] = null; c.target = null; }
   for (const f of enemyForces) {
     for (let i = f.army.units.length - 1; i >= 0; i--) if (f.army.units[i] === key) { f.army.units.splice(i, 1); f.army.growth.splice(i, 1); }
-    if (!f.army.units.includes(f.army.leader)) { const next = f.army.units.find(namedRosterUnit); if (next) f.army.leader = next; else f.active = false; }
+    fixForceLeader(f);
   }
 }
 function placeCustodyHero(p, faction, ref, city) {
@@ -2574,7 +2577,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.450', 24, 30, 16, COLORS.silver2);
+  label('v0.1.451', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3632,7 +3635,7 @@ function draw() {
   if (supportOpen) drawSupport();
   if (tutorialBattle && S.over) { const sec = Math.round(S.t); drawOverlay(S.over === 'win' ? '훈 련 완 료' : '패 배', [S.over === 'win' ? '연습 전투입니다. 기록·경험치·전리품은 반영되지 않습니다.' : '같은 편성으로 다시 도전할 수 있습니다. (연습이라 기록은 반영되지 않습니다)', `${sec}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost}`, S.over === 'win' ? '아래 [전략 화면으로] 버튼 (R 키)' : '아래 [다시 도전] 버튼 (R 키)'], S.over === 'win' ? COLORS.gold : COLORS.danger); }
   else if (S.over === 'win') drawOverlay('승 리', [`${!campaign.battle ? '적 군단을 모두 물리쳤다!' : campaign.invasion || isAllyCity(campaign.battle) ? campaign.battle.name + ' 방어에 성공했다!' : eulReul(campaign.battle.name) + ' 점령했다!'}`, `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 도주 ${S.stats.fled} · 전사 ${S.stats.lost} · 레벨업 ${S.stats.levelups}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.gold);
-  else if (S.over === 'lose') drawOverlay('패 배', [S.overWhy === 'retreat' ? '전군이 후퇴하여 전투에서 패배했다…' : '출전 병력이 전투를 계속할 수 없다…', `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.danger);
+  else if (S.over === 'lose') drawOverlay('패 배', [S.overWhy === 'retreat' ? '전군이 후퇴하여 전투에서 패배했다…' : S.overWhy === 'timeout' ? '시간이 다 되어 군을 물렸다…' : '출전 병력이 전투를 계속할 수 없다…', `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.danger);
   else if (paused && !menuOpen) drawOverlay('일시정지', [mobile ? '화면을 탭하면 계속' : 'P 로 계속'], COLORS.silver);
 }
 
@@ -4124,5 +4127,14 @@ function frame(now) {
   draw(); if (T - sndShowT < 1.4) { panel(VW / 2 - 110, 8, 220, 36, COLORS.gold, 1, UI_STYLE.panel); label(SND.label + ' (M)', VW / 2, 26, 16, COLORS.gold, 'center'); } requestAnimationFrame(frame);
 }
 addEventListener('beforeunload', e => { if ((state === 'play' && S && !S.over) || ((state === 'map' || state === 'roster') && !tutorialBattle && !stratPractice && campaign.turn !== savedTurn)) { e.preventDefault(); e.returnValue = ''; } });   // 전투 중 실수로 탭을 닫거나 새로고침하면 확인을 묻는다 (Ctrl+W 등)
+let fatalShown = false;   // 명세 98 B6: 처리되지 않은 오류로 그리기가 멈추면(frame 끝에서만 다음 프레임을 잡는다) 화면에 알리고, 마지막 오류를 제보용으로 남긴다
+addEventListener('error', e => {
+  try { localStorage.setItem('sgsp-last-error', JSON.stringify({ at: new Date().toISOString(), msg: String(e.message), where: String(e.filename || '').split('/').pop() + ':' + e.lineno })); } catch (x) { /* 저장소를 못 쓰면 표시만 */ }
+  if (fatalShown || !document.body) return; fatalShown = true;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;padding:18px 22px;background:#1b2320;color:#f3e7c4;border:2px solid #c9a24a;font:16px "Malgun Gothic",sans-serif;z-index:9;text-align:center;line-height:1.6';
+  box.textContent = '오류가 나서 게임이 멈췄습니다. 새로고침(F5)하면 마지막 저장부터 다시 할 수 있습니다. — ' + e.message;
+  document.body.appendChild(box);
+});
 requestAnimationFrame(frame);
 
