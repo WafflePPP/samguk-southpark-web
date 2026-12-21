@@ -541,7 +541,7 @@ function loadBattleArt(defer=false) {
       BATTLE_ART.models.set(entry.key,{});
     }
     BATTLE_ART.roster=roster;
-    add('units-v444',449,list,h=>[h.key],(spec,image)=>{
+    add('units-v444',452,list,h=>[h.key],(spec,image)=>{
       // 발을 원점으로 제작한 도트다. 투구·무기 크기가 체격에 영향을 주지 않는다.
       const bodyHeight=battleSpriteHeight(BATTLE_UNIT_RADIUS,{horse:spec.mounted})*.8;
       const frames=spec.rects.map(([x,y,w,h,footX,footY,flip])=>{
@@ -553,7 +553,7 @@ function loadBattleArt(defer=false) {
       installAtlasRework(spec,frames,frames,[spec.key]);
     });
   }
-  const roster=fetch('src/assets/units-v444/layout.json?v=449&try='+attempt).then(async response=>{
+  const roster=fetch('src/assets/units-v444/layout.json?v=452&try='+attempt).then(async response=>{
     if(response.status===404)return legacyJobs();
     if(!response.ok)throw Error('통합 도트 목록 로드 실패');
     rosterJobs(await response.json());
