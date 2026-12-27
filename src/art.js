@@ -803,8 +803,7 @@ function drawConnectedHero(g,x,y,r,face,s,o,model) {
     return {...l,m,image,height:height||battleFrameHeight(image)};
   });
   const motion={x:0,y:0,turn:0,stretch:0};for(const l of samples)for(const k of Object.keys(motion))motion[k]+=l.m[k]*l.weight;
-  const l=samples[0];let image=l.image;
-  if(o.flash)image=flashBattleFrame(image);
+  const l=samples[0],image=l.image;
   const scale=battleSpriteHeight(r,s)/l.height*motion.stretch,h=image.height*scale,w=image.width*scale;
   g.save();g.imageSmoothingEnabled=false;if(o.alpha!=null)g.globalAlpha*=o.alpha;
   if(image.density>1){
@@ -815,7 +814,9 @@ function drawConnectedHero(g,x,y,r,face,s,o,model) {
     }
   }
   g.translate(Math.round(x+motion.x),Math.round(y+motion.y));g.rotate(motion.turn);
-  drawBattleFrame(g,image,Math.round(-(image.footX??image.width/2)*scale),-Math.round((image.footY??image.height)*scale),Math.round(w),Math.round(h));
+  const box=[Math.round(-(image.footX??image.width/2)*scale),-Math.round((image.footY??image.height)*scale),Math.round(w),Math.round(h)];
+  drawBattleFrame(g,image,...box);
+  if(o.flash){g.globalAlpha*=.45;drawBattleFrame(g,flashBattleFrame(image),...box);}   // 얼굴·갑옷이 비쳐 보여야 배경에서 오려낸 느낌이 나지 않는다
   g.restore();drawAnimationEffect(g,x,y,r,face,o.pose,!!s.horse,o.effectStyle);
 }
 if(typeof Image==='function')loadBattleArt(true);
@@ -855,21 +856,78 @@ function drawBattleRing(g,x,y,rx,ry,col,dashed=false) {
   g.restore();
 }
 
-// map: 0 풀 1 숲 2 바위 3 강 4 여울. 판정 격자는 유지하고 2px 도트로만 그린다.
+// ---------- 전장 일체감 (명세 101) ----------
+// ground: 땅에 곱하는 빛, haze: 나무·바위와 화면 전체에 옅게 덮는 공기색. 배경과 병사가 같은 빛을 받게 한다.
+const BATTLE_LIGHT={
+  plains:{ground:'#fff3dc',haze:'92,84,38'},
+  mountain:{ground:'#dde4ec',haze:'62,80,104'},
+  riverside:{ground:'#dcefe6',haze:'38,88,86'},
+  fortress:{ground:'#eadfd0',haze:'92,78,66'}
+};
+const GROUND_SCALE=.625;
+const SCENE_DENSITY=2;   // 땅·나무·그림자 캔버스의 월드 1px 당 픽셀 수
+const SHADOW='rgba(18,22,14,';   // 빛은 왼쪽 위 → 그림자는 오른쪽 아래
+function groundShadow(g,x,y,rx,ry,alpha){   // 가장자리가 한 단 옅은 도트 타원
+  for(const [k,a] of [[1,.45],[.74,.55]]){
+    g.fillStyle=SHADOW+(alpha*a).toFixed(3)+')';
+    const h=Math.round(ry*k);
+    for(let j=-h;j<h;j++){const w=Math.round(rx*k*Math.sqrt(1-((j+.5)/h)**2));g.fillRect(Math.round(x)-w,Math.round(y)+j,w*2,1);}
+  }
+}
+const unitGrounds=new Map();
+function drawUnitGround(g,x,y,r,horse,col,dashed,zoom,strong){   // 발밑 그림자와 그 위의 팀 링. 모양이 몇 가지뿐이라 한 번 그려 재사용한다
+  const D=SCENE_DENSITY,thick=strong||zoom<1.5?3:2,key=[r,!!horse,col,dashed,thick,strong].join();
+  let c=unitGrounds.get(key);
+  if(!c){
+    const w=Math.ceil(r*2.7*2*D),h=Math.ceil(r*1.5*2*D),cx=w>>1,cy=h>>1,ring=document.createElement('canvas');
+    c=document.createElement('canvas');c.width=ring.width=w;c.height=ring.height=h;
+    const q=ring.getContext('2d'),t=c.getContext('2d');
+    for(let i=0;i<32;i++){
+      if(dashed&&i%4>1)continue;
+      const a=i*TAU/32,b=(i+1)*TAU/32,X=r*1.3*D,Y=r*.7*D,oy=cy+r*.35*D;
+      pixelLine(q,cx+Math.cos(a)*X,oy+Math.sin(a)*Y,cx+Math.cos(b)*X,oy+Math.sin(b)*Y,col,thick);
+    }
+    groundShadow(t,cx+r*(horse?.45:.4)*D,cy+r*.12*D,r*(horse?2.1:1.35)*D,r*(horse?.8:.62)*D,.62);
+    t.globalAlpha=strong?1:.68;t.drawImage(ring,0,0);
+    unitGrounds.set(key,c);
+  }
+  g.drawImage(c,Math.round(x)-c.width/2/D,Math.round(y)-c.height/2/D,c.width/D,c.height/D);
+}
+const battleGlazes=new Map();
+function battleGlaze(theme,w,h){   // 전장 위에 덮는 옅은 공기색 + 가장자리 어둠. 작은 캔버스를 늘려 쓴다
+  const W=48,H=Math.max(1,Math.round(W*h/w)),key=theme+H;
+  if(!battleGlazes.has(key)){
+    const c=document.createElement('canvas');c.width=W;c.height=H;
+    const g=c.getContext('2d'),haze=(BATTLE_LIGHT[theme]||BATTLE_LIGHT.plains).haze.split(',').map(Number);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const d=Math.hypot((x+.5)/W*2-1,(y+.5)/H*2-1),k=Math.max(0,Math.min(1,(d-.6)/.8)),dark=.2*k*k*(3-2*k),a=.06+dark;
+      g.fillStyle=`rgba(${haze.map(v=>Math.round(v*(.06+dark*.25)/a)).join()},${a.toFixed(3)})`;g.fillRect(x,y,1,1);
+    }
+    battleGlazes.set(key,c);
+  }
+  return battleGlazes.get(key);
+}
+
+// map: 0 풀 1 숲 2 바위 3 강 4 여울. 판정 격자는 그대로다. 땅만 한 장으로 굽고,
+// 나무·바위는 c.objects 에 담아 병사와 앞뒤 순서대로 그린다. 미니맵은 전부 합친 c.mini 를 쓴다.
 function buildTerrain(map,MW,MH,TILE,theme='riverside') {
-  const c=document.createElement('canvas');c.width=MW*TILE;c.height=MH*TILE;c.battleAtlasReady=!!BATTLE_ART.terrainObjects;
+  const D=SCENE_DENSITY,W=MW*TILE,H=MH*TILE,light=BATTLE_LIGHT[theme]||BATTLE_LIGHT.plains;
+  const c=document.createElement('canvas');c.width=W*D;c.height=H*D;c.density=D;c.objects=[];c.battleAtlasReady=!!BATTLE_ART.terrainObjects;
   if(!BATTLE_ART.terrainObjects)return c;
-  const g=c.getContext('2d');g.imageSmoothingEnabled=false;
-  const patterns=BATTLE_ART.groundTiles.map(image=>g.createPattern(image,'repeat'));
-  g.fillStyle=patterns[0];g.fillRect(0,0,c.width,c.height);
+  const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.scale(D,D);
+  // 땅 무늬를 병사 그림과 비슷한 정밀도로 줄여 조약돌·풀이 사람보다 커 보이지 않게 한다.
+  const patterns=BATTLE_ART.groundTiles.map(image=>{const p=g.createPattern(image,'repeat');p?.setTransform?.(new DOMMatrix().scale(GROUND_SCALE));return p;});
+  g.fillStyle=patterns[0];g.fillRect(0,0,W,H);
   let seed=12345;const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
   g.fillStyle=patterns[1];
-  const cx=c.width*.5,cy=c.height*.5,rx=c.width*.24,ry=c.height*.075;
-  for(let y=Math.floor((cy-ry*1.4)/2)*2;y<cy+ry*1.4;y+=2){
+  const cx=W*.5,cy=H*.5,rx=W*.24,ry=H*.075;
+  for(let y=Math.floor(cy-ry*1.4);y<cy+ry*1.4;y++){
     const dy=((y-cy)/ry)**2, edge=.83+.13*Math.sin(y/23)+.06*Math.sin(y/6);
-    for(let x=Math.floor((cx-rx*1.4)/2)*2;x<cx+rx*1.4;x+=2){
+    let from=-1;   // 이어진 점은 한 줄로 묶어 칠한다
+    for(let x=Math.floor(cx-rx*1.4);x<=cx+rx*1.4+1;x++){
       const d=((x-cx)/rx)**2+dy+.21*Math.sin(x/41+y/31)+.1*Math.cos(x/15-y/17)+.05*Math.sin(x/6+y/4);
-      if(d<edge-.14 || (d<edge+.14 && rnd()<(edge+.14-d)/.28))g.fillRect(x,y,2,2);
+      if(d<edge-.14 || (d<edge+.14 && rnd()<(edge+.14-d)/.28)){if(from<0)from=x;}
+      else if(from>=0){g.fillRect(from,y,x-from,1);from=-1;}
     }
   }
   // 길과 여울은 같은 판정이다. 강변 전장에서만 얕은 물을 그린다.
@@ -879,29 +937,44 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
     if(t!==3&&t!==4)continue;
     g.fillStyle=patterns[t===3?2:river?3:1];
     g.fillRect(tx*TILE,ty*TILE,TILE,TILE);
-    // 물가와 흙길의 바깥쪽에만 경계를 넣어 연속된 타일 사이에 선이 생기지 않게 한다.
+  }
+  for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
+    const t=map[ty*MW+tx];
+    if(t!==3&&t!==4)continue;
+    // 물가·흙길을 바깥으로 들쭉날쭉 번지게 해 칸의 직선을 지운다. 흙길은 테두리 선 없이 풀에 스민다.
     for(const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]){
       const nx=tx+dx,ny=ty+dy;
-      if(nx<0||ny<0||nx>=MW||ny>=MH||map[ny*MW+nx]>=3)continue;
-      const edge=river?['#43382c99','#efd191b0','#534533bd','#c6f0d8a3']:['#71603875','#e0c07175'];
-      for(let i=0;i<TILE;i+=2){
-        const offset=Math.round(1.6*Math.sin((tx*TILE+ty*TILE+i)*.21)+rnd()-.5);
-        for(let j=0;j<edge.length;j++){
-          const step=offset+2-j;
-          g.fillStyle=edge[j];
-          g.fillRect(tx*TILE+(dx?(dx>0?TILE-1:0)+dx*step:i),ty*TILE+(dy?(dy>0?TILE-1:0)+dy*step:i),dx?1:2,dy?1:2);
-        }
+      if(nx<0||ny<0||nx>=MW||ny>=MH||map[ny*MW+nx]===t||t===3&&map[ny*MW+nx]===4)continue;
+      const water=river&&map[ny*MW+nx]===3,put=(i,from,n)=>{if(n>0)g.fillRect(dx?tx*TILE+(dx>0?TILE+from:-from-n):tx*TILE+i,dy?ty*TILE+(dy>0?TILE+from:-from-n):ty*TILE+i,dx?n:1,dy?n:1);};
+      for(let i=0;i<TILE;i++){
+        const s=dx?ty*TILE+i:tx*TILE+i,wave=3+2*Math.sin(s*.13+tx+ty*2)+1.5*Math.sin(s*.37),n=Math.max(0,Math.round(wave+rnd()*(river?1:4)));
+        g.fillStyle=patterns[t===3?2:river?3:1];put(i,0,n);
+        if(river&&!water){g.fillStyle='#8fb9a666';put(i,n-1,1);g.fillStyle='#3a332466';put(i,n,2);}
       }
     }
   }
   // 수풀·바위는 투명 이미지를 겹쳐 타일의 사각 테두리가 드러나지 않게 한다.
-  const covered=new Set();
+  const covered=new Set(),sprites=new Map();
+  const sprite=(kind,size)=>{   // 원화 1도트가 정수 픽셀이 되는 크기(나무 64·96)로 한 번만 줄이고 공기색을 입힌다
+    const key=kind+'|'+size;if(sprites.has(key))return sprites.get(key);
+    const object=BATTLE_ART.terrainObjects[kind],q=document.createElement('canvas');q.width=size*D;q.height=Math.round(size*D*object.height/object.width);q.density=D;
+    const h=q.getContext('2d');h.imageSmoothingEnabled=kind>1;h.imageSmoothingQuality='high';h.drawImage(object,0,0,q.width,q.height);
+    h.globalCompositeOperation='source-atop';h.fillStyle=`rgba(${light.haze},.2)`;h.fillRect(0,0,q.width,q.height);
+    sprites.set(key,q);return q;
+  };
   for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
     const index=ty*MW+tx,t=map[index];if(t!==1&&t!==2||covered.has(index))continue;
     const group=t===1&&tx+1<MW&&ty+1<MH&&[index+1,index+MW,index+MW+1].every(i=>map[i]===1&&!covered.has(i));
     if(group)for(const i of [index+1,index+MW,index+MW+1])covered.add(i);
-    const object=BATTLE_ART.terrainObjects[(t===1?0:2)+Math.floor(rnd()*2)],w=TILE*(t===1?(group?2.5:1.4):1.12),h=w*object.height/object.width;
-    g.drawImage(object,Math.round((tx+(group?1:.5))*TILE-w/2),Math.round((ty+(group?2:1))*TILE-h),Math.round(w),Math.round(h));
+    const w=t===2?48:group?96:64,image=sprite((t===1?0:2)+Math.floor(rnd()*2),w),h=image.height/D;
+    const x=Math.round((tx+(group?1:.5))*TILE-w/2),base=(ty+(group?2:1))*TILE;
+    // 같은 칸에 선 병사(발 = 칸 가운데)는 나무 앞에, 한 칸 위의 병사는 나무 뒤에 온다.
+    c.objects.push({image,x,y:base-h+3,w,h,base,sort:base-TILE*.6,alpha:1});
+    groundShadow(g,x+w*.56,base-w*.05,w*.47,w*.15,.6);
   }
+  g.globalCompositeOperation='multiply';g.fillStyle=light.ground;g.fillRect(0,0,W,H);
+  const mini=c.mini=document.createElement('canvas');mini.width=MW*4;mini.height=MH*4;
+  const m=mini.getContext('2d');m.drawImage(c,0,0,mini.width,mini.height);m.scale(4/TILE,4/TILE);
+  for(const o of c.objects)m.drawImage(o.image,o.x,o.y,o.w,o.h);
   return c;
 }

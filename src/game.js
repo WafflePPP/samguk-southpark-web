@@ -1918,25 +1918,28 @@ function actionInfo(u) {   // 현재 Space/행동 버튼이 쓰는 것: 선택�
 const cooldownText = a => a.cd > 0 ? a.cd.toFixed(1) + '초' : a.ready ? '준비' : '불가';
 
 // ---------- 월드 그리기 ----------
-function drawUnit(u, overlays) {
-  const x = u.x, y = u.y, ally = u.team === 'player', mine = u === ctrlOf(), other = ally && activePlayerArmies().some(A => A !== army() && A.ctrl === u),style=styleOf(u);
-  ctx.save(); ctx.lineWidth = mine ? 4 : 3; ctx.strokeStyle = mine ? COLORS.gold : ally ? COLORS.ally : COLORS.danger;   // 팀 표시(아트방향 5-5): 아군 청 실선 / 적 주홍 점선 / 조작 중 금
-  drawBattleRing(ctx,x,y+u.r*0.35,u.r*1.3,u.r*0.7,ctx.strokeStyle,!ally&&!mine); ctx.restore();
+function drawUnitFeet(u) {   // 땅에 붙는 것(그림자·팀 링·효과 고리)은 모든 몸체보다 먼저 그린다
+  const x = u.x, y = u.y, ally = u.team === 'player', mine = u === ctrlOf();
+  drawUnitGround(ctx, x, y, u.r, !!styleOf(u).horse, mine ? COLORS.gold : ally ? COLORS.ally : COLORS.danger, !ally && !mine, wz, mine);   // 팀 표시(아트방향 5-5): 아군 청 실선 / 적 주홍 점선 / 조작 중 금
   { const marks = [...(u.buffs || []).map(b => [true, b.col]), [u.ftDebuffT > 0, '#ff9a4a'], ...Object.entries(u.auraOn || {}).filter(([, on]) => on).map(([k]) => [true, Sim.TITLE_EFFECT[k].col])].filter(m => m[0]), pulse = 0.45 + 0.3 * Math.sin(T * 6);   // 효과가 켜져 있는 동안 발밑에 색 고리 (공격 금·방어 청·피로 디버프 주황)
     if (marks.length) { ctx.save(); marks.forEach((m, i) => { ctx.globalAlpha = pulse; drawBattleRing(ctx,x,y+u.r*0.35,u.r*(1.6+i*0.28),u.r*(1.6+i*0.28)*0.55,m[1]); }); ctx.restore(); }
     const TA = (Sim.TITLE_EFFECT[u.subclass] || {}).aura && Sim.TITLE_EFFECT[u.subclass]; if (TA) { ctx.save(); ctx.globalAlpha = 0.16 + 0.06 * Math.sin(T * 3); drawBattleRing(ctx,x,y+u.r*0.35,Sim.AURA_RANGE,Sim.AURA_RANGE*0.55,TA.col,true); ctx.restore(); } }   // 무신(관우 등) 공격·화살·마법 방어 +20%, 간웅(조조) 전 능력 +10% 오라 범위
+}
+function drawUnitBody(u, alpha) {
+  const x = u.x, y = u.y, style = styleOf(u);
   const swing = u.anim > 0 ? -1.3 + 2.6 * (1 - u.anim / 0.28) : 0.9;
   const k = Math.max(0, Math.min(1, u.hitT / (u.hitDuration || 0.35))), mag = (u.hitMag || 1) * (u.hitState < 0 ? 1.25 : u.hitState > 0 ? 0.55 : 1), ds = Math.cos(u.hitAng) >= 0 ? 1 : -1;   // 상성 우세는 짧은 방어 반응, 불리는 강한 경직
   const ox = Math.cos(u.hitAng) * 7 * mag * k + Math.sin(T * 100) * 2.5 * k, oy = Math.sin(u.hitAng) * 5 * mag * k;
   ctx.save(); ctx.translate(Math.round(ox), Math.round(oy));
-  drawBattleBody(ctx, x, y, BATTLE_UNIT_RADIUS, u.face, style, { team:u.team, pose: heroPose(u, style, S.t), effectStyle: heroAnimationEffect(u), flash: u.flash > 0, t: T + u.id, moving: u.moving, weaponAng: u.face + swing - ds * 0.9 * mag * k, weaponLen: u.r * (u.isLeader ? 4.4 : 3.4) });
+  drawBattleBody(ctx, x, y, BATTLE_UNIT_RADIUS, u.face, style, { alpha, team:u.team, pose: heroPose(u, style, S.t), effectStyle: heroAnimationEffect(u), flash: u.flash > 0, t: T + u.id, moving: u.moving, weaponAng: u.face + swing - ds * 0.9 * mag * k, weaponLen: u.r * (u.isLeader ? 4.4 : 3.4) });
   ctx.restore();
+}
+function unitOverlay(u) {
+  const x = u.x, y = u.y, ally = u.team === 'player', mine = u === ctrlOf(), other = ally && activePlayerArmies().some(A => A !== army() && A.ctrl === u), style = styleOf(u);
   const frame = BATTLE_ART.roster && BATTLE_ART.models.get(battleModelKey(style,u.team))?.idle?.[battleDirection(u.face)];
   const head = y - (frame?.footY || battleSpriteHeight(BATTLE_UNIT_RADIUS,style));
   const top = head - (u.special ? 13 : u.maxMp && ally ? 10 : 7);
-  const info = {u,x,y,head,top,ally,mine,other};
-  if(overlays)overlays.push(info);
-  else drawUnitStatus(info,[]);
+  return {u,x,y,head,top,ally,mine,other};
 }
 function drawUnitStatus({u,x,y,head,top,ally,mine,other,compact},occupied) {
   const w = u.r * 2.4;
@@ -1983,21 +1986,34 @@ function drawUnitStatus({u,x,y,head,top,ally,mine,other,compact},occupied) {
 }
 function drawWorld() {
   if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)terrain=buildTerrain(S.map,Sim.MW,Sim.MH,TILE,S.theme);
-  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.beginPath(); ctx.rect(LEFT_W, TB_H, VPW, vh); ctx.clip();
-  const z = Z(), vw = VPW / z, vhh = vh / z; wz = z; worldDraw = true;
-  ctx.fillStyle = COLORS.ink; ctx.fillRect(LEFT_W, TB_H, VPW, vh); ctx.drawImage(terrain, cam.x, cam.y, vw, vhh, LEFT_W, TB_H, VPW, vh);
-  ctx.translate(LEFT_W, TB_H); ctx.scale(z, z); ctx.translate(-cam.x, -cam.y);
+  const z = Z(), vw = VPW / z, vhh = vh / z, D = terrain.density || 1, camX = Math.round(cam.x * z) / z, camY = Math.round(cam.y * z) / z; wz = z; worldDraw = true;   // 화면 픽셀에 맞춰 움직여야 도트가 반짝이지 않는다
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.beginPath(); ctx.rect(LEFT_W, TB_H, VPW, vh); ctx.clip();
+  ctx.fillStyle = COLORS.ink; ctx.fillRect(LEFT_W, TB_H, VPW, vh); ctx.drawImage(terrain, camX * D, camY * D, vw * D, vhh * D, LEFT_W, TB_H, VPW, vh);
+  ctx.translate(LEFT_W, TB_H); ctx.scale(z, z); ctx.translate(-camX, -camY);
   const tileBox = (tx, ty, col, fill) => { if (fill) { ctx.fillStyle = fill; ctx.fillRect(tx * TILE, ty * TILE, TILE, TILE); } ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(tx * TILE + 1, ty * TILE + 1, TILE - 2, TILE - 2); };
   const c = ctrlOf();
   if (c && alive(c)) { tileBox(c.tx, c.ty, COLORS.gold, 'rgba(255,211,77,.16)'); if (c.mv) tileBox(c.mv.nx, c.mv.ny, 'rgba(255,211,77,.5)'); }   // 조작 캐릭터가 서 있는 칸
-  for (const t of new Set(army().units.filter(u => alive(u) && u.order.type === 'attack' && u.order.target && alive(u.order.target)).map(u => u.order.target))) tileBox(t.tx, t.ty, COLORS.danger, 'rgba(255,90,74,.18)');   // 집중 공격 표적
+  const focus = new Set(army().units.filter(u => alive(u) && u.order.type === 'attack' && u.order.target && alive(u.order.target)).map(u => u.order.target));
+  for (const t of focus) tileBox(t.tx, t.ty, COLORS.danger, 'rgba(255,90,74,.18)');   // 집중 공격 표적
   for (const m of marks) { const tx = Math.floor(m.x / TILE), ty = Math.floor(m.y / TILE), g = 1.4 - m.t; ctx.strokeStyle = m.col; ctx.globalAlpha = m.t / 0.7; ctx.lineWidth = 3; ctx.strokeRect(tx * TILE - g * 6, ty * TILE - g * 6, TILE + g * 12, TILE + g * 12); ctx.globalAlpha = 1; }
   for (const f of S.fx) {
     const fallen = f.kind === 'fall' && S.units.find(u => u.id === f.unitId);
     drawBattleEffect(ctx, f, T, fallen && styleOf(fallen), fallen?.team);
   }
-  const overlays=[];
-  for (const u of S.units.filter(alive).sort((a, b) => a.y - b.y)) { if (u.x < cam.x - 60 || u.x > cam.x + vw + 60 || u.y < cam.y - 90 || u.y > cam.y + vhh + 60) continue; drawUnit(u,overlays); }
+  const seen = S.units.filter(u => alive(u) && !(u.x < cam.x - 60 || u.x > cam.x + vw + 60 || u.y < cam.y - 90 || u.y > cam.y + vhh + 60));
+  const props = (terrain.objects || []).filter(o => o.x < cam.x + vw && o.x + o.w > cam.x && o.y < cam.y + vhh && o.base > cam.y), hidden = new Set();
+  seen.forEach(drawUnitFeet);
+  for (const o of props) {   // 병사를 가리는 나무는 서서히 비친다
+    const behind = seen.filter(u => u.y < o.sort && u.y > o.y + 6 && Math.abs(u.x - o.x - o.w / 2) < o.w * .45);
+    behind.forEach(u => hidden.add(u)); o.alpha += ((behind.length ? .4 : 1) - o.alpha) * .15;
+  }
+  for (const d of [...seen.map(u => ({ u, y: u.y })), ...props.map(o => ({ o, y: o.sort }))].sort((a, b) => a.y - b.y)) {
+    if (d.u) { drawUnitBody(d.u); continue; }
+    const o = d.o; ctx.globalAlpha = o.alpha; ctx.drawImage(o.image, o.x, o.y, o.w, o.h); ctx.globalAlpha = 1;
+  }
+  for (const u of hidden) if (u === c || focus.has(u)) drawUnitBody(u, .45);   // 조작 장수와 집중 공격 표적은 숲에 가려도 보인다
+  ctx.drawImage(battleGlaze(S.theme, VPW, vh), camX, camY, vw, vhh);
+  const overlays=seen.sort((a, b) => a.y - b.y).map(unitOverlay);
   const occupied=overlays.map(({x,y,head})=>({x,y:(head+y)/2,rx:13,ry:(y-head)/2}));
   for(const info of overlays){
     const {x,head,top,u}=info;
@@ -2601,7 +2617,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.458', 24, 30, 16, COLORS.silver2);
+  label('v0.1.459', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3661,7 +3677,7 @@ function drawRoster() {
 // 미니맵 (우측 상단): 지형 축소도 + 아군(파랑)·적군(빨강) 점 + 현재 화면 사각형. 누르거나 끌면 그 위치를 4초 둘러본다 (look).
 function drawMinimap() {
   const mh = mobile ? 190 : 150, mw = Math.round(mh * Sim.MW / Sim.MH), mx = VW - mw - 6, my = mobile ? 6 : TB_H + 6, k = mw / WW; mini = { x: mx, y: my, w: mw, h: mh, k };
-  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 0.92; ctx.drawImage(terrain, mx, my, mw, mh); ctx.globalAlpha = 1; ctx.strokeStyle = COLORS.goldTrim; ctx.lineWidth = 2; ctx.strokeRect(mx,my,mw,mh);
+  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 0.92; ctx.drawImage(terrain.mini || terrain, mx, my, mw, mh); ctx.globalAlpha = 1; ctx.strokeStyle = COLORS.goldTrim; ctx.lineWidth = 2; ctx.strokeRect(mx,my,mw,mh);
   for (const e of S.units) if (alive(e)) { ctx.fillStyle = e.team === 'player' ? '#4fb0ff' : '#ff5a4a'; const s = e.isLeader ? 4 : 2.5; ctx.fillRect(mx + e.x * k - s / 2, my + e.y * k - s / 2, s, s); }
   const c = ctrlOf(); if (c && alive(c)) { ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 1.5; ctx.strokeRect(mx + c.x * k - 3.5, my + c.y * k - 3.5, 7, 7); }
   ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 1.5; ctx.strokeRect(mx + cam.x * k, my + cam.y * k, VPW / Z() * k, vh / Z() * k); ctx.restore();
