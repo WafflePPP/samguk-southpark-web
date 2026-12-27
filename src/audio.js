@@ -1,6 +1,6 @@
 'use strict';
 // 사운드 (명세 96): 음원 파일 없이 WebAudio 로 합성한다 — 라이선스 문제 없음.
-// 톤: D 5음계(궁상각치우 D E F# A B)만 써서 어떤 음이 겹쳐도 어울린다. 북·징·고쟁·대금 느낌 (TKC 아트방향 7장).
+// 톤: D 5음계(궁조 D E F# A B, 배경음 일부는 계면조 D F G A C)만 써서 어떤 음이 겹쳐도 어울린다. 북·징·장구·꽹과리·고쟁·거문고·대금·해금 느낌 (TKC 아트방향 7장).
 // 믹스: 효과음 동시 8개·같은 소리 40ms 간격 제한, 배경음은 효과음보다 −10dB 이하. AudioContext 가 없으면(시험 샌드박스) 모두 아무 일도 안 한다.
 const SND = (() => {
   const AC = typeof AudioContext !== 'undefined' ? AudioContext : typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null;
@@ -15,6 +15,9 @@ const SND = (() => {
     if (!ctx) {
       ctx = new AC(); master = ctx.createGain(); master.connect(ctx.destination);
       sfxBus = ctx.createGain(); sfxBus.connect(master); bgmBus = ctx.createGain(); bgmBus.gain.value = 0.28; bgmBus.connect(master);   // 0.28 ≈ −11dB
+      const verb = ctx.createConvolver(), wet = ctx.createGain(), len = Math.floor(ctx.sampleRate * 2.2), ir = ctx.createBuffer(2, len, ctx.sampleRate);   // 명세 99: 배경음 잔향(합성 임펄스 2.2초)
+      for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+      verb.buffer = ir; wet.gain.value = 0.22; bgmBus.connect(verb); verb.connect(wet); wet.connect(master);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       apply();
     }
@@ -69,29 +72,108 @@ const SND = (() => {
     last[name] = t; voices++; const d = SFX[name](t + 0.005, Math.min(1, v)); setTimeout(() => voices--, d * 1000); return true;
   }
 
-  // ---------- 배경음: 미리 0.4초 분량을 예약한다 (frame 마다 tick) ----------
-  const TRACKS = {
-    map: { bpm: 60, len: 32, play(t, i, b) {   // 지도·로비: 고쟁 선율 + 대금 지속음, 쓸쓸한 황혼
-      const mel = [5, -1, 7, -1, 8, 7, 5, -1, 3, -1, 5, -1, 2, -1, -1, -1, 5, -1, 8, -1, 10, 8, 7, -1, 5, -1, 3, 2, 0, -1, -1, -1];
-      if (mel[i] >= 0) pluck(bgmBus, note(mel[i]), t, 0.2, 1.1);
-      if (i % 8 === 0) flute(bgmBus, note(i % 16 ? -2 : -5), t, b * 7.5, 0.1);
-      if (i % 16 === 0) drum(bgmBus, t, 0.25, 90);
-    } },
-    battle: { bpm: 112, len: 32, play(t, i, b) {   // 전투: 북이 리듬을 끌고 5음 선율 반복
-      if ([0, 3, 4, 6].includes(i % 8)) drum(bgmBus, t, i % 8 === 0 ? 0.55 : 0.35, i % 8 === 0 ? 110 : 140);
-      const mel = [10, -1, 8, 7, 8, -1, 5, -1, 7, -1, 8, -1, 10, -1, -1, -1, 12, -1, 10, 8, 7, -1, 8, -1, 5, -1, 3, -1, 5, -1, -1, -1];
-      if (mel[i] >= 0) pluck(bgmBus, note(mel[i] - 5), t, 0.16, 0.45);
-      if (i % 4 === 0) pluck(bgmBus, note(-5), t, 0.18, 0.6);
-      if (i === 0) gong(bgmBus, t, 0.12, 147, 2.4);
-    } },
+  // ---------- 배경음 (명세 99): 장면별 6곡, 전투는 열기 3단계, 곡 전환은 교차 페이드, 잔향 ----------
+  const SCALE = { gung: PENTA, gye: [293.66, 349.23, 392, 440, 523.25] };   // 궁조(밝음 D E F# A B) / 계면조(어두움 D F G A C)
+  const noteIn = (sc, i) => sc[((i % 5) + 5) % 5] * 2 ** Math.floor(i / 5);
+  const line = s => { const out = []; for (const tok of s.split(/\s+/)) { if (!tok || tok === '|') continue; const [d, n = 1] = tok.split(':'); out.push(d === '.' ? null : [+d, +n]); for (let k = 1; k < n; k++) out.push(null); } return out; };   // "음:길이" (8분음표 칸) — 음은 5음계 계단, '.' 는 쉼
+  const bass = (bus, f, t, d, vol = 0.2) => { tone(bus, f, t, d, { type: 'triangle', vol, a: 0.004 }); tone(bus, f * 2, t, d * 0.5, { vol: vol * 0.3, a: 0.004 }); noise(bus, t, 0.03, { vol: vol * 0.25, f: f * 4, q: 1 }); };   // 거문고: 낮은 현 + 술대 소리
+  const bowed = (bus, f, t, d, vol = 0.1) => {   // 해금: 톱니파 + 낮은 통과 필터 + 떨림, 느린 시작
+    const o = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = ctx.createGain(), flt = ctx.createBiquadFilter(), g = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = f; lfo.frequency.value = 5.5; lg.gain.value = f * 0.012; flt.type = 'lowpass'; flt.frequency.value = f * 3; flt.Q.value = 0.7;
+    lfo.connect(lg); lg.connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.18, d / 3)); g.gain.setValueAtTime(vol, t + d * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(flt); flt.connect(g); g.connect(bus); o.start(t); lfo.start(t); o.stop(t + d + 0.05); lfo.stop(t + d + 0.05);
   };
-  function music(name) { if (name === track) return; track = name; step = 0; if (ctx) nextAt = ctx.currentTime + 0.15; }
+  const janggu = (bus, t, vol = 0.3, high = false) => { tone(bus, high ? 330 : 200, t, 0.12, { vol, to: high ? 260 : 120 }); noise(bus, t, 0.05, { vol: vol * 0.6, f: high ? 3200 : 1800, q: 1.2 }); };   // 장구: 채편(높음)·궁편(낮음)
+  const kkwaeng = (bus, t, vol = 0.08) => { [1650, 2310, 3120].forEach((f, k) => tone(bus, f, t, 0.18 / (1 + k * 0.4), { type: 'square', vol: vol / (1 + k), a: 0.002 })); noise(bus, t, 0.08, { vol: vol * 0.8, f: 5000, type: 'highpass' }); };   // 꽹과리: 쇳소리 비정수배
+  const chord = r => [r, r + 2, r + 3, r + 5];   // 5음계에서 어울리는 화음(근음·3·4·옥타브 계단)
+  const strum = (bus, n, r, t, vol = 0.1, d = 1.2) => chord(r).forEach((k, j) => pluck(bus, n(k), t + j * 0.035, vol, d));
+  const at = (roots, i) => roots[Math.floor(i / 8) % roots.length];   // 마디(8칸)마다 근음
+  const TRACKS = {
+    title: { bpm: 70, scale: 'gung', len: 64, roots: [-5, -3, -2, -5, -5, -1, -2, -5],   // 로비 서곡: 징으로 열고 대금이 길게 노래한다
+      mel: line('7:4 8:2 10:2 | 8:4 7:2 5:2 | 3:4 5:2 7:2 | 5:8 | 7:4 8:2 10:2 | 12:4 10:2 8:2 | 7:4 5:2 3:2 | 5:8'),
+      play(bus, n, t, i, b) {
+        const r = at(this.roots, i), m = this.mel[i];
+        if (i === 0) { gong(bus, t, 0.16, 147, 3.2); drum(bus, t, 0.4, 80); }
+        if (m) flute(bus, n(m[0]), t, m[1] * b, 0.11);
+        if (i % 2 === 0) pluck(bus, n(chord(r + 5)[(i / 2) % 4]), t, 0.07, 0.9);
+        if (i % 8 === 0) bass(bus, n(r), t, b * 7, 0.16);
+      } },
+    map: { bpm: 76, scale: 'gung', len: 128, roots: [-5, -1, -2, -5, -5, -4, -2, -5, -4, -2, -3, -1, -5, -4, -2, -5],   // 전략 지도: 앞 8마디 고쟁, 뒤 8마디 대금이 이어받는다
+      melA: line('5:2 7:2 8:3 7:1 | 5:4 3:2 2:2 | 3:2 5:2 7:2 5:2 | 3:6 .:2 | 5:2 7:2 8:2 10:2 | 12:4 10:2 8:2 | 7:2 8:2 7:2 5:2 | 3:2 2:2 0:4'),
+      melB: line('10:6 8:2 | 7:8 | 8:4 10:4 | 7:6 .:2 | 5:4 7:2 8:2 | 10:4 8:4 | 7:4 5:2 3:2 | 5:8'),
+      play(bus, n, t, i, b) {
+        const r = at(this.roots, i), A = i < 64, m = A ? this.melA[i] : this.melB[i - 64];
+        if (m) A ? pluck(bus, n(m[0]), t, 0.17, 1.1) : flute(bus, n(m[0]), t, m[1] * b, 0.1);
+        if (!A && i % 2 === 0) pluck(bus, n(chord(r + 5)[(i / 2) % 4]), t, 0.06, 0.8);
+        if (i % 8 === 0) bass(bus, n(r), t, b * 6, 0.15);
+        if ([0, 3, 5].includes(i % 8)) janggu(bus, t, i % 8 ? 0.07 : 0.11, i % 8 === 5);
+        if (i % 64 === 0) drum(bus, t, 0.28, 90);
+      } },
+    battle: { bpm: 120, scale: 'gung', len: 128, roots: [-5, -5, -3, -3, -2, -2, -1, -2, -5, -4, -3, -2, -5, -4, -2, -5],   // 공격전: 북이 끌고 고쟁이 선율, 격전이면 대금·꽹과리가 더해진다
+      mel: line('10:2 8:1 7:1 8:2 5:2 | 7:2 8:2 10:4 | 12:2 10:1 8:1 7:2 8:2 | 5:6 .:2 | 7:2 7:1 8:1 10:2 12:2 | 13:3 12:1 10:4 | 8:2 10:2 8:2 7:2 | 5:4 3:2 5:2 | ' +
+        '10:1 10:1 12:2 10:2 8:2 | 10:1 10:1 12:2 13:4 | 15:2 13:2 12:2 10:2 | 12:6 .:2 | 8:2 10:2 12:2 10:2 | 8:2 7:2 5:4 | 7:2 8:2 10:2 12:2 | 10:8'),
+      high: line('10:16 | 12:16 | 8:16 | 10:16 | 13:16 | 12:16 | 10:16 | 8:16'),
+      play(bus, n, t, i, b, lv) {
+        const r = at(this.roots, i), m = this.mel[i], h = this.high[i], k = i % 8, fill = i % 32 >= 28;
+        if (lv === 0) { if (k === 0 || k === 4) drum(bus, t, k ? 0.28 : 0.42, 110); }
+        else { if ([0, 3, 4, 6].includes(k) || (lv === 2 && fill)) drum(bus, t, k === 0 ? 0.5 : 0.32, k === 0 ? 110 : 140); if (k === 2 || k === 6) janggu(bus, t, 0.12, true); }
+        if (lv === 2 && k % 2 === 1) kkwaeng(bus, t, 0.05);
+        if (lv === 2 && i % 32 === 0) gong(bus, t, 0.12, 147, 2.4);
+        if (m) pluck(bus, n(m[0] - 5), t, lv ? 0.15 : 0.11, 0.45);
+        if (lv === 2 && h) flute(bus, n(h[0] - 5), t, h[1] * b, 0.07);
+        if ([0, 2, 3, 4, 6].includes(k) && (lv || k % 4 === 0)) bass(bus, n(r), t, b * 0.9, k === 0 ? 0.17 : 0.12);
+      } },
+    defense: { bpm: 128, scale: 'gye', len: 128, roots: [-5, -5, -4, -5, -2, -3, -4, -5, -5, -4, -3, -2, -1, -2, -4, -5],   // 방어전: 계면조, 해금이 다급하게, 북이 더 촘촘하다
+      mel: line('7:3 8:1 7:2 5:2 | 3:2 5:2 2:4 | 7:3 8:1 10:2 8:2 | 7:6 .:2 | 10:2 8:2 7:2 8:2 | 10:3 12:1 10:4 | 8:2 7:2 5:2 3:2 | 2:4 0:4 | ' +
+        '5:1 5:1 7:2 5:1 5:1 8:2 | 7:2 5:2 3:4 | 5:1 5:1 7:2 8:2 10:2 | 12:6 .:2 | 10:2 12:2 13:2 12:2 | 10:2 8:2 7:4 | 5:2 7:2 3:2 2:2 | 0:8'),
+      play(bus, n, t, i, b, lv) {
+        const r = at(this.roots, i), m = this.mel[i], k = i % 8;
+        if (lv === 0 ? k % 4 === 0 : [0, 2, 3, 4, 6, 7].includes(k)) drum(bus, t, k === 0 ? 0.5 : 0.3, k === 0 ? 100 : 135);
+        if (lv && (k === 2 || k === 6)) janggu(bus, t, 0.11, true);
+        if (lv === 2) kkwaeng(bus, t, k % 2 ? 0.04 : 0.06);
+        if (lv === 2 && i % 16 === 0) gong(bus, t, 0.1, 131, 1.8);
+        if (m) bowed(bus, n(m[0]), t, m[1] * b * 0.95, lv ? 0.075 : 0.06);
+        if (lv || k % 2 === 0) bass(bus, n(k % 4 === 3 ? r + 5 : r), t, b * 0.8, 0.13);
+      } },
+    victory: { bpm: 84, scale: 'gung', len: 64, roots: [-5, -2, -1, -2, -3, -4, -2, -5],   // 승리: 고쟁 화음을 긁고 대금이 상행
+      mel: line('5:2 7:2 8:2 10:2 | 12:6 10:2 | 8:2 10:2 12:2 10:2 | 8:6 .:2 | 7:2 8:2 10:2 12:2 | 13:4 12:2 10:2 | 12:2 10:2 8:2 7:2 | 10:8'),
+      play(bus, n, t, i, b) {
+        const r = at(this.roots, i), m = this.mel[i], k = i % 8;
+        if (i === 0) gong(bus, t, 0.14, 294, 2.6);
+        if (m) flute(bus, n(m[0] - 5), t, m[1] * b, 0.11);
+        if (k === 0 || k === 4) strum(bus, n, r + 5, t, k ? 0.06 : 0.09);
+        if (k === 0) bass(bus, n(r), t, b * 7, 0.15);
+        if (k === 0 || k === 3 || k === 4) drum(bus, t, k ? 0.25 : 0.38, 100);
+      } },
+    defeat: { bpm: 54, scale: 'gye', len: 64, roots: [-5, -4, -3, -5, -2, -3, -4, -5],   // 패배: 계면조 해금이 느리게, 낮은 징
+      mel: line('7:4 5:2 3:2 | 2:6 .:2 | 3:4 5:2 7:2 | 5:8 | 7:4 8:2 7:2 | 5:4 3:4 | 2:4 3:2 2:2 | 0:8'),
+      play(bus, n, t, i, b) {
+        const r = at(this.roots, i), m = this.mel[i];
+        if (i % 32 === 0) gong(bus, t, 0.14, 110, 3.2);
+        if (m) bowed(bus, n(m[0] - 5), t, m[1] * b * 0.95, 0.08);
+        if (i % 8 === 0) bass(bus, n(r), t, b * 7.5, 0.14);
+        if (i % 4 === 2) pluck(bus, n(chord(r + 5)[(i / 4 | 0) % 4]), t, 0.05, 1.4);
+      } },
+  };
+  const FADE = 1.5;   // 곡 전환 교차 페이드(초)
+  let trackBus = null, lv = 0, want = 0, calm = 0;
+  function music(name, delay = 0.15) {   // name: TRACKS 키 또는 null(무음) / delay: 새 곡 첫 음까지(승리·패배 곡은 효과음이 끝난 뒤)
+    if (name === track) return; track = name; step = 0; lv = want = calm = 0;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    if (trackBus) { const old = trackBus; old.gain.cancelScheduledValues(t); old.gain.setValueAtTime(Math.max(0.0001, old.gain.value), t); old.gain.exponentialRampToValueAtTime(0.0001, t + FADE); setTimeout(() => old.disconnect(), (FADE + 4) * 1000); }
+    trackBus = null; nextAt = t + delay;
+  }
+  function level(n) { want = Math.max(0, Math.min(2, n | 0)); }   // 전투 열기 0 대치 / 1 교전 / 2 격전 — 마디 첫 칸에서만 바뀐다(올라갈 땐 바로, 내려갈 땐 2마디 뒤)
   function tick() {
     if (!ctx || ctx.state !== 'running' || !track || mode !== 'all') return;
-    const tr = TRACKS[track], beat = 60 / tr.bpm / 2;   // 8분음표 단위
+    const tr = TRACKS[track], beat = 60 / tr.bpm / 2, n = i => noteIn(SCALE[tr.scale], i);   // beat = 8분음표
+    if (!trackBus) { trackBus = ctx.createGain(); trackBus.gain.setValueAtTime(0.0001, ctx.currentTime); trackBus.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 1.2); trackBus.connect(bgmBus); }
     if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + 0.05;   // 탭을 떠났다 오면 밀린 음을 몰아 치지 않는다
-    while (nextAt < ctx.currentTime + 0.4) { tr.play(nextAt, step, beat); step = (step + 1) % tr.len; nextAt += beat; }
+    while (nextAt < ctx.currentTime + 0.4) {
+      if (step % 8 === 0) { if (want >= lv) { lv = want; calm = 0; } else if (++calm >= 2) { lv = want; calm = 0; } }
+      tr.play(trackBus, n, nextAt, step, beat, lv); step = (step + 1) % tr.len; nextAt += beat;
+    }
   }
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });   // 백그라운드에서는 소리를 멈춘다
-  return { unlock, play, music, tick, cycle, get mode() { return mode; }, get label() { return MODE_NAME[mode]; }, get short() { return { all: '소리 켬', sfx: '효과음만', off: '소리 끔' }[mode]; }, get track() { return track; }, get state() { return ctx ? ctx.state : 'none'; }, note, SFX };
+  return { unlock, play, music, level, tick, cycle, TRACKS, get lv() { return lv; }, get mode() { return mode; }, get label() { return MODE_NAME[mode]; }, get short() { return { all: '소리 켬', sfx: '효과음만', off: '소리 끔' }[mode]; }, get track() { return track; }, get state() { return ctx ? ctx.state : 'none'; }, note, SFX };
 })();

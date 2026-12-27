@@ -2577,7 +2577,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.452', 24, 30, 16, COLORS.silver2);
+  label('v0.1.453', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -4097,6 +4097,17 @@ function battleSounds() {
   for (const f of S.fx) { if (sndHeard.has(f)) continue; sndHeard.add(f); SND.play(sndOfFx(f), near(f) * (f.kind === 'fall' ? 0.7 : 0.8)); }
   for (const p of S.proj) { if (sndHeard.has(p)) continue; sndHeard.add(p); SND.play(p.kind === 'arrow' ? 'arrow' : 'magic', near(p)); }
 }
+function bgmName() {   // 명세 99: 장면 → 배경음 (전투 결과 화면은 승리·패배 곡)
+  if (state === 'play' && S) return S.over ? (S.over === 'win' ? 'victory' : 'defeat') : S.attacker === 'enemy' ? 'defense' : 'battle';
+  return state === 'title' ? 'title' : state === 'map' || state === 'roster' ? 'map' : null;
+}
+let sndFightT = -99;
+function bgmLevel() {   // 명세 99: 전투 열기 — 0 대치 / 1 교전(4초 안에 타격) / 2 격전(타격 6개 이상 동시, 또는 교전 중 아군 위기)
+  const sparks = S.fx.reduce((n, f) => n + (f.kind === 'spark'), 0); if (sparks) sndFightT = S.t;
+  if (S.t - sndFightT > 4) return 0;
+  const crisis = S.armies.some(A => A.team === 'player' && !A.ally && A.leader && !A.leader.dead && A.leader.hp < A.leader.maxHp * 0.35);
+  return sparks >= 6 || crisis ? 2 : 1;
+}
 function sndOfFx(f) {   // 효과 종류 → 소리 이름 (없으면 무음)
   if (f.kind === 'spark') return f.count > 6 ? 'hitHeavy' : 'hit';
   if (f.kind === 'guard') return 'guard';
@@ -4123,7 +4134,7 @@ function frame(now) {
     snapCam();   // 조작 캐릭터를 전장 표시 영역의 정확한 중앙에 고정
   }
   stratPracticeTick();
-  SND.music(state === 'play' ? 'battle' : state === 'title' || state === 'map' || state === 'roster' ? 'map' : null); if (state === 'play' && S) battleSounds(); SND.tick();   // 명세 96
+  SND.music(bgmName(), state === 'play' && S ? (S.over ? 2 : 1.4) : 0.15); if (state === 'play' && S) { battleSounds(); SND.level(bgmLevel()); } SND.tick();   // 명세 96
   draw(); if (T - sndShowT < 1.4) { panel(VW / 2 - 110, 8, 220, 36, COLORS.gold, 1, UI_STYLE.panel); label(SND.label + ' (M)', VW / 2, 26, 16, COLORS.gold, 'center'); } requestAnimationFrame(frame);
 }
 addEventListener('beforeunload', e => { if ((state === 'play' && S && !S.over) || ((state === 'map' || state === 'roster') && !tutorialBattle && !stratPractice && campaign.turn !== savedTurn)) { e.preventDefault(); e.returnValue = ''; } });   // 전투 중 실수로 탭을 닫거나 새로고침하면 확인을 묻는다 (Ctrl+W 등)
