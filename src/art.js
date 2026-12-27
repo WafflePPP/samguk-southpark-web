@@ -14,7 +14,7 @@ const UI_STYLE = {
   button: '#31443e', selected: '#53513a', hover: '#40544a', pressed: '#262f2c',
   border: '#768375', bevelLight: 'rgba(250,226,172,.26)', bevelDark: 'rgba(12,20,20,.56)',
   disabled: 'rgba(21,29,28,.55)', track: '#222c29', row: 'rgba(223,225,194,.055)',
-  font: '"Malgun Gothic", "Apple SD Gothic Neo", sans-serif'
+  font: '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif'
 };
 
 // 영웅 6명(TKC HEROES.style 그대로) + 적 병종(TKC ENEMY 스타일) + 이 프로젝트용 병종
@@ -276,10 +276,10 @@ const LUBU_POLISHED_HERO_BINDINGS={
   cavalry:['chenglian'],strategist:['xusi','wangkai'],chengong:['chengong']
 };
 // 고유 이미지가 없던 A등급 이상 장수(전풍·장합·조인·가후·방통·법정·위연): 여포 세력 v387 역할 시트의 강조색(빨강·보라)을 장수별 색으로 다시 칠해 쓴다. [시트, 색상°, 채도, 명도+, 명도×]
-// 새 고유 시트를 만든 A등급 장수는 A_UNIQUE_HERO_KEYS의 'a_' 키로 연결하고, 아직 없는 7명만 아래 역할 시트를 재채색한다.
-const A_HERO_ART={tianfeng:['strategist',130,.45,0,1],zhanghe:['warrior',190,.6,0,1],caoren:['heavy',210,.6,0,1],jiaxu:['strategist',165,.4,0,.8],pangtong:['strategist',40,.35,0,.9],fazheng:['strategist',155,.5,0,1],weiyan:['warrior',25,.75,0,1]};
+// 통합 시트 목록이 없는 구버전 설치본에서만 이 재채색 표를 사용한다.
+const LEGACY_A_HERO_ART={tianfeng:['strategist',130,.45,0,1],zhanghe:['warrior',190,.6,0,1],caoren:['heavy',210,.6,0,1],jiaxu:['strategist',165,.4,0,.8],pangtong:['strategist',40,.35,0,.9],fazheng:['strategist',155,.5,0,1],weiyan:['warrior',25,.75,0,1]};
 const A_UNIQUE_HERO_KEYS=['yuan','yan','wen','cao','xia','dian','xiahouyuan','guo','xun','sima','xuchu','xuhuang','liubei','guan','zhangfei','zhao','kong','huang','machao'];
-const A_HERO_MODEL_KEYS=new Set([...Object.keys(A_HERO_ART),...A_UNIQUE_HERO_KEYS]);   // 그림 키 'a_'+장수키 를 쓰는 A등급 장수 전체 (styleOf·시험은 이 집합만 본다)
+const A_HERO_MODEL_KEYS=new Set([...Object.keys(LEGACY_A_HERO_ART),...A_UNIQUE_HERO_KEYS]);   // 그림 키 'a_'+장수키 를 쓰는 A등급 장수 전체 (styleOf·시험은 이 집합만 본다)
 function recolorHeroPixels(d,[,h,s,la,lm]){   // RGBA 배열을 제자리에서 바꾼다. 피부·갈색(색상 15~30°)·무채색은 그대로 둔다
   for(let i=0;i<d.length;i+=4){
     if(d[i+3]<8)continue;const r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,dd=mx-mn;if(dd<.06)continue;
@@ -414,7 +414,7 @@ function prepareUnitGrid(model,style){
     model.attacks[action]=model.attacks[action].map(row=>row.map(packed));
   }
 }
-function extractBattleSprite(image,b,tint=false,cutoff=128) {   // tint: true 면 적군 색, A_HERO_ART 항목이면 그 장수 색으로 다시 칠한다
+function extractBattleSprite(image,b,tint=false,cutoff=128) {   // tint: true 면 적군 색, LEGACY_A_HERO_ART 항목이면 그 장수 색으로 다시 칠한다
   // 이미 정리된 몸체는 원본 시트의 영역을 바로 그린다. 지형 타일·색상 변환은 실제 캔버스가 필요하다.
   if(b.clean && !tint && b.bodyHeight>0){
     return {atlas:image,x:b.x,y:b.y,width:b.w,height:b.h,footX:b.footX,footY:b.footY,bodyHeight:b.bodyHeight};
@@ -495,7 +495,7 @@ function loadBattleArt(defer=false) {
       const enemy=keys.length===2?h.frames.map(b=>extractTroopSprite(enemyImage||image,b,!enemyImage,scale)):frames;
       installAtlasRework(h,frames,enemy,keys);
     });
-    const recolored=h=>Object.entries(A_HERO_ART).filter(([key,spec])=>key!=='caoren' && spec[0]===h.key);
+    const recolored=h=>Object.entries(LEGACY_A_HERO_ART).filter(([key,spec])=>key!=='caoren' && spec[0]===h.key);
     add('lubu-faction-v387',387,lubuFactionHeroes,h=>[...LUBU_FACTION_HERO_BINDINGS[h.key],...recolored(h).map(([key])=>'a_'+key)],(h,image)=>{
       need(h.frames.length===56&&h.actions?.length===2,'여포 세력 장수 동작 누락: '+h.key);
       const frames=heroFrames(h,image);installAtlasRework(h,frames,frames,LUBU_FACTION_HERO_BINDINGS[h.key]);
@@ -541,7 +541,7 @@ function loadBattleArt(defer=false) {
       BATTLE_ART.models.set(entry.key,{});
     }
     BATTLE_ART.roster=roster;
-    add('units-v444',452,list,h=>[h.key],(spec,image)=>{
+    add('units-v444',454,list,h=>[h.key],(spec,image)=>{
       // 발을 원점으로 제작한 도트다. 투구·무기 크기가 체격에 영향을 주지 않는다.
       const bodyHeight=battleSpriteHeight(BATTLE_UNIT_RADIUS,{horse:spec.mounted})*.8;
       const frames=spec.rects.map(([x,y,w,h,footX,footY,flip])=>{
@@ -553,7 +553,7 @@ function loadBattleArt(defer=false) {
       installAtlasRework(spec,frames,frames,[spec.key]);
     });
   }
-  const roster=fetch('src/assets/units-v444/layout.json?v=452&try='+attempt).then(async response=>{
+  const roster=fetch('src/assets/units-v444/layout.json?v=454&try='+attempt).then(async response=>{
     if(response.status===404)return legacyJobs();
     if(!response.ok)throw Error('통합 도트 목록 로드 실패');
     rosterJobs(await response.json());

@@ -1856,6 +1856,23 @@ function button(id, x, y, w, h, text, on, size = 16, o = {}) {
   if(o.key && !mobile) label(String(o.key),x+w-8,y+9,10,o.off?COLORS.dim:primary?COLORS.ink:COLORS.silver2,'right',undefined,primary?fill:undefined);
   btns.push({id,x,y,w,h,on:!!on,primary,off:!!o.off,hover,press});
 }
+function soundButton(x,y,w,h) {
+  const mode=SND.mode,on=mode!=='off',s=mobile?3:2;
+  button('sound',x,y,w,h,'',on);
+  const caption=({all:'모두',sfx:'효과음',off:'끔'})[mode];
+  const contentWidth=11*s+caption.length*(mobile?22:14);
+  const cx=x+Math.round((w-contentWidth)/2)+5*s,cy=y+h/2;
+  ctx.save();ctx.translate(cx,cy);ctx.scale(s,s);
+  ctx.fillStyle=on?COLORS.goldSel:COLORS.silver2;
+  ctx.fillRect(-5,-1,2,3);
+  for(let i=0;i<3;i++)ctx.fillRect(-3+i,-1-i,1,3+2*i);
+  if(on){
+    ctx.fillRect(1,-1,1,3);
+    if(mode==='all'){ctx.fillRect(3,-2,1,5);ctx.fillRect(2,-3,1,1);ctx.fillRect(2,3,1,1);}
+  }else for(let i=0;i<5;i++){ctx.fillRect(i,i-2,1,1);ctx.fillRect(i,2-i,1,1);}
+  ctx.restore();
+  label(caption,cx+6*s,cy,14,on?COLORS.goldSel:COLORS.silver);
+}
 const recruitLabel = () => { const n = roninList().filter(r => stageFaction(r.stage) === playerFaction()).length; return n ? `인재 (${n})` : '인재'; };   // 명세 86: 내 도시에 있는 재야 수
 const trainLabel = () => (campaign.training || []).length ? `훈련 (예약 ${campaign.training.length}명)` : '훈련';   // 명세 83 R9
 const sprOff = id => !!(stratPractice && stratPractice.step >= 1 && stratPractice.step <= 6 && !practiceAllows(id));   // 명세 80 R3: 실습 중 허용 목록 밖 버튼은 흐리게(사유는 배너)
@@ -1933,7 +1950,11 @@ function drawUnitStatus({u,x,y,head,top,ally,mine,other,compact},occupied) {
       ctx.save();ctx.translate(x+TILE/2-4,y-4);ctx.rotate(-Math.PI/2);
     }
     const bx=compact?0:x-w/2, by=compact?0:top, len=compact?16:w;
-    bar(bx,by,len,compact?2:4,u.hp/u.maxHp,hpCol(u.hp/u.maxHp,ally?COLORS.ally:COLORS.danger));
+    bar(bx,by,len,compact?2:4,u.hp/u.maxHp,u.dying?'#ff884b':hpCol(u.hp/u.maxHp,ally?COLORS.ally:COLORS.danger));
+    if(u.dying){
+      ctx.fillStyle='#54211a';ctx.fillRect(bx-6,by-2,5,9);
+      ctx.fillStyle='#ffca74';ctx.fillRect(bx-5,by-1,3,4);ctx.fillRect(bx-5,by+4,3,2);
+    }
     if(mp)bar(bx,by+(compact?2:5),len,compact?1:2,u.mp/u.maxMp,'#8a6aff');
     if(skill)bar(bx,by+(compact?3:mp?8:5),len,compact?1:2.5,1-Math.max(0,u.spT)/skill.cd,u.spT<=0?COLORS.gold:'#c7822f');
     if(compact)ctx.restore();
@@ -2085,7 +2106,8 @@ function drawTable() {
   [['idle', '자유', 244], ['stop', '정지', 322], ['charge', '돌격', 400], ['retreat', '후퇴', 478]].forEach(([id, title, x]) => button('order:' + A.id + ':' + id, x, hy, 74, 30, title, A.order === id, 14));
   button('armyT', 576, hy, 118, 30, '군단 전환', false, 14, {off:activePlayerArmies().length < 2});
   button('cmd:support', 698, hy, 118, 30, `지원 ${supportCount()}`, supportOpen, 14, {off:!supportCount()});
-  button('cmd:switch', 822, hy, 96, 30, A.switched ? '전환 해제' : '병종 전환', !!A.switched, 14);   // 명세 97 §8 (X)
+  button('cmd:switch', 822, hy, 96, 30, A.switched ? '전환 해제' : '병종 전환', !!A.switched, 14, {key:'X'});
+  if(A.switched){ctx.fillStyle=COLORS.gold;ctx.fillRect(828,hy+25,84,2);}
   label(`⚔ ${Sim.battlePower(A)} · ${A.name}`, 930, hy + 15, 15, COLORS.goldSel);
   if (compact) return;
   A.units.forEach((u, c) => {
@@ -2121,7 +2143,8 @@ function drawToolbarMobile() {   // 하단 한 줄 (버튼 12개 × 86px): 군�
   if (cur) drawPortrait(cur, X[8], y0, TOUCH, TOUCH);
   button('m:nextUnit', X[9], y0, TOUCH, TOUCH, '▶', false, 26);
   if (lead) drawPortrait(lead, X[10], y0, TOUCH, TOUCH, false);
-  mobBtn2('cmd:switch', 1100, y0, '병종', A.switched ? '해제' : '전환', !!A.switched, false);   // 명세 97 §8
+  mobBtn2('cmd:switch', 1100, y0, A.switched?'전환 중':'병종', A.switched?'해제':'전환', !!A.switched, false);
+  ctx.fillStyle=A.switched?COLORS.goldSel:UI_STYLE.border;ctx.fillRect(1110,y0+42,66,2);
   mobBtn2('m:unitlist', X[11], y0, '부대원', `${A.units.length}/${S.units.filter(u => u.army === A).length}`, unitListOpen, false);
 }
 function drawUnitList() {   // 부대원 팝업(상태창 위에 그린다): 6열×3줄 초상 86px (간격 3), 누르면 그 장수를 조작하고 닫힌다
@@ -2157,19 +2180,20 @@ function drawActionsMobile() {   // 오른쪽 행동 영역: 행동 버튼 + (�
 function drawMobileStatus() {   // 전장을 가리지 않도록 조작에 필요한 핵심 수치만 고정 카드로 표시한다
   if (!SHOW.status) return;
   const u = ctrlOf(); if (!u) return;
-  const x = 6, y = 96, w = 250, orange = '#ff9a3c';
-  panel(x, y, w, 170, UI_STYLE.border, 1, UI_STYLE.glass);
+  const x = 6, y = 96, w = 346, orange = '#ffb469';
+  panel(x, y, w, 184, UI_STYLE.border, 1, UI_STYLE.glass);
   label(u.name, x + 10, y + 20, 20, hpCol(u.hp / u.maxHp, COLORS.gold), 'left', 130);
   label(u.generic ? (u.sg ? gradeTag(u.sg) : '') : 'Lv' + u.lv, x + w - 10, y + 20, 15, orange, 'right');
   label(`${catTitle(u.key)} · ${itemName(u)}`, x + 10, y + 43, 14, COLORS.silver, 'left', w - 20);
   bar(x + 10, y + 54, w - 20, 8, u.hp / u.maxHp, hpCol(u.hp / u.maxHp));
   label(`체력 ${Math.ceil(u.hp)}/${u.maxHp}`, x + 10, y + 79, 15, COLORS.silver);
   label(`기력 ${mpText(u, true)}`, x + w - 10, y + 79, 15, COLORS.silver, 'right');
-  label(`피로 ${Math.round(Sim.effectiveFt(u))}`, x + 10, y + 103, 15, Sim.effectiveFt(u) > 50 ? '#ffb04d' : COLORS.silver);
-  label(`공격 ${statShow(u, 'atk')} · 방어 ${statShow(u, 'df')}`, x + w - 10, y + 103, 15, COLORS.silver, 'right');
-  label(`상태 ${stText(u)}`, x + 10, y + 127, 15, COLORS.silver, 'left', w - 20);
-  label(`상성 ${matchupShort(u.category)}`, x + 10, y + 151, 14, COLORS.silver2, 'left', w - 20);
-  label(`지형 ${TERRAIN_NAME[S.map[Sim.ti(u.tx, u.ty)]] || '—'}`, x + w - 10, y + 151, 14, COLORS.silver2, 'right');
+  label(`공격 ${statShow(u, 'atk')}`, x + 10, y + 106, 15, COLORS.silver);
+  label(`방어 ${statShow(u, 'df')}`, x + w - 10, y + 106, 15, COLORS.silver, 'right');
+  label(`피로 ${Math.round(Sim.effectiveFt(u))}`, x + 10, y + 133, 15, Sim.effectiveFt(u) > 50 ? orange : COLORS.silver);
+  label(`상태 ${u.dying?'빈사':stText(u)}`, x + w - 10, y + 133, 15, u.dying?orange:COLORS.silver, 'right');
+  label(`상성 ${matchupShort(u.category)}`, x + 10, y + 160, 14, COLORS.silver2);
+  label(`지형 ${TERRAIN_NAME[S.map[Sim.ti(u.tx, u.ty)]] || '—'}`, x + w - 10, y + 160, 14, COLORS.silver2, 'right');
 }
 
 const itemName = u => u.item ? `${Sim.ITEMS[u.item].unique ? '★ ' : ''}${Sim.ITEMS[u.item].name}` : WEAPON_NAME[(styleOf(u) || {}).weapon] || '—';
@@ -2577,7 +2601,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.454', 24, 30, 16, COLORS.silver2);
+  label('v0.1.455', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -2588,7 +2612,7 @@ function drawTitle() {
   label(mobile?'조이스틱 이동 · 오른쪽 행동 · 적 탭 집중 공격':'이동 WASD·QEZC · 행동 Space · 군단 변경 ↑↓ · 시스템 Esc',VW/2,by+bh+36,16,COLORS.silver2,'center',550);
   if(!BATTLE_ART.ready)label(BATTLE_ART.error?'전투 리소스를 불러오지 못했습니다':'전투 리소스를 불러오는 중…',VW/2,py+ph-22,16,BATTLE_ART.error?COLORS.danger:COLORS.silver2,'center');
   if (titleNotice) label(titleNotice, VW / 2, py+ph+28, 18, COLORS.danger, 'center', 1100);
-  if (!startFactionSelect && !saveSlotMode) button('sound', VW - 156, 14, 140, tb(36), SND.label, SND.mode !== 'off', 15);   // 명세 96
+  if (!startFactionSelect && !saveSlotMode) soundButton(VW-mb(118,158),mb(64,76),mb(100,140),tb(36));
   if (saveSlotMode || startFactionSelect) {
     btns.length=0;
     ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH);
@@ -2797,12 +2821,19 @@ function drawCitySelection(x,y,r) {
 function drawSelectedCityHeader(city,faction,x,y,w) {
   ctx.fillStyle='#34332c'; ctx.fillRect(x,y-12,w,24);
   ctx.fillStyle=COLORS.goldSel; ctx.fillRect(x,y-12,3,24);
+  const lord=faction===INDEP && INDEP_LORD[city.id];
+  const owner=lord && lord!=='공백' ? '독립('+lord+')' : faction;
   const kind=city.kind==='gate'?'관문':CITY_SIZES[citySize(city)].name;
-  label(`${isCapital(city)?'★':''}${city.name} · ${faction} · ${kind} · ${city.grade}`,x+8,y,mb(15,20),COLORS.goldSel,'left',w-14);
+  label(`${isCapital(city)?'★':''}${city.name} · ${owner} · ${kind} · ${city.grade}`,x+8,y,mb(lord?13:14,17),COLORS.goldSel,'left',w-14);
 }
 function drawMapMini(sel) {
   const m = MAP_MINI, k = m.w / WORLD_W;
   panel(m.x,m.y,m.w,m.h,COLORS.goldTrim,2,UI_STYLE.glass);
+  if(mobile){
+    const n=STAGES.filter(s=>s.owner==='player').length;
+    panel(m.x,m.y+m.h+2,m.w,36,COLORS.goldTrim,1,UI_STYLE.glass);
+    label(`점령 ${n}/${STAGES.length}`,m.x+m.w/2,m.y+m.h+20,15,COLORS.goldSel,'center');
+  }
 
   ctx.save(); ctx.translate(m.x, m.y); ctx.scale(k, k); drawMapSea(); ctx.strokeStyle='#b7ac80';ctx.lineWidth=8;for(const a of STAGES)for(const id of a.links)if(a.id<id){mapRoadPath(a,stageById(id));ctx.stroke();} ctx.restore();
   ctx.strokeStyle = '#98918d'; ctx.lineWidth = 1.5; ctx.beginPath();
@@ -2890,7 +2921,7 @@ function drawStageMap() {
     if (s === sel) drawCitySelection(s.x,s.y-6,24);
     { const pk = mapPick(s); if (pk !== null) {   // 고르는 모드: 대상만 강조하고 나머지는 어둡게 눌러 선택할 수 없게 한다
       if (pk) { const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 220); ctx.save(); ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 4 + pulse * 3; ctx.beginPath(); ctx.arc(s.x, s.y, 32 + pulse * 4, 0, TAU); ctx.stroke(); ctx.restore(); label(pk, s.x, s.y - 40, 14, COLORS.goldSel, 'center'); }
-      else { ctx.save(); ctx.fillStyle = 'rgba(8,12,18,.62)'; ctx.beginPath(); ctx.arc(s.x, s.y, 24, 0, TAU); ctx.fill(); ctx.restore(); continue; }
+      else { ctx.save(); ctx.fillStyle = 'rgba(8,12,18,.32)'; ctx.beginPath(); ctx.arc(s.x, s.y, 24, 0, TAU); ctx.fill(); ctx.restore(); continue; }
     } }
   }
   ctx.restore();
@@ -2898,13 +2929,13 @@ function drawStageMap() {
   drawMapMini(sel);
   if (mobile) button('campaign:factions', 104, 630, 160, TOUCH, '세력 현황', false, 17, { off: sprOff('campaign:factions') });   // 명세 78 M1: 모바일은 세력 요약·관계 박스 대신 팝업 (지도 하단을 덮지 않는다)
   const helpBtn = () => button('campaign:help', mobile ? 10 : 1180, mobile ? 630 : 26, mobile ? TOUCH : 66, mobile ? TOUCH : 30, '도움말', false, mobile ? 17 : 14, { primary: true, off: sprOff('campaign:help') });   // 평상시에는 밝은 주 버튼, 단계 실습 중에는 입력 잠금 상태를 그대로 표시한다
-  if (mobile) { helpBtn(); button('sound', 272, 630, 120, TOUCH, SND.short, SND.mode !== 'off', 17); }   // 명세 96
+  if (mobile) { helpBtn(); soundButton(272,630,136,TOUCH); }   // 명세 96
   if (!mobile) { drawRelationPanel(); button('campaign:heroes', 870, 604, 120, 32, '세력 장수', false, 15, { key: 9, off: sprOff('campaign:heroes') }); }   // 명세 80 R1: 세력 관계 상자 윗변에 붙인 탭(도시 판정보다 나중에 push 되어 클릭을 이긴다)
   if (mobile) drawMapPanelMobile(sel, stationedAt); else {
   panel(1005, 20, 250, 696, COLORS.gold, 3, UI_STYLE.panel);
-  button('sound', 1012, 26, 80, 30, SND.short, SND.mode !== 'off', 14);   // 명세 96: 소리 모두 → 효과음만 → 끔 (M)
+  soundButton(1012,26,80,30);   // 명세 96: 소리 모두 → 효과음만 → 끔 (M)
   helpBtn();   // PC: 반투명 오른쪽 패널보다 나중에 그린다 (먼저 그리면 패널에 덮여 꺼진 버튼처럼 흐려 보였다)
-  label('전략', 1130, 46, 27, COLORS.gold, 'center');
+  label('전략', 1130, 42, 24, COLORS.gold, 'center');
   label(`${campaign.turn}턴 · ${campaignDate(campaign.turn)}`, 1025, 78, 15, COLORS.silver, 'left', 210);   // 점령 수는 아래 목표 줄에만 (중복 제거)
   { const mode = moveSelectOpen ? '' : moveMode === 'city' ? '지도에서 이동할 지역 선택' : moveMode === 'attack' ? '지도에서 공격할 적 도시 선택' : moveMode === 'siege' ? '지도에서 포위할 적 도시 선택' : mapTool === 'scout' ? '지도에서 정찰할 적 도시 선택' : mapTool === 'diplomacy' ? '지도에서 외교할 수도 선택' : '';   // 명세 80 R3: 모드 안내를 한 줄로 (세 모드 공통)
     label(mode || `이동 예정 ${roster.filter(c => c.target).length}개 군단`, 1130, 100, 14, mode ? COLORS.gold : COLORS.silver2, 'center'); }
@@ -2932,10 +2963,12 @@ function drawStageMap() {
   label('군사 명령 → 저장 → 진행하기', 1130, 692, 11, COLORS.goldSel, 'center');
   { const x0 = 10, y0 = 636;   // 세력·군단 정보는 세력 관계 박스(470~990) 왼쪽
     panel(x0, y0, 450, 70, UI_STYLE.border, 1, UI_STYLE.glass);
-    FACTIONS.forEach((f, i) => {   // 7세력: 4줄 + 3줄 두 열 (명세 71, 세부 배치는 3단계)
+    FACTIONS.forEach((f, i) => {
       const mine = f === playerFaction(), cities = mine ? STAGES.filter(s => s.owner === 'player').length : factionStages(f).length, n = mine ? roster.length : enemyForces.filter(x => x.active && forceFaction(x) === f).length, x = x0 + 10 + (i < 4 ? 0 : 225), y = y0 + 15 + (i < 4 ? i : i - 4) * 16;
       swatch(f, x, y - 5, 9); label(`${f}${mine ? '(나)' : ''} 거점 ${cities} · 기동군단 ${n}${factionDead(f) ? ' · 멸망' : ''}`, x + 15, y, 11, FACTION_STYLE[f].light, 'left', 195);
     });
+    swatch(INDEP,x0+235,y0+58,9);
+    label('독립 거점 '+factionStages(INDEP).length,x0+250,y0+63,11,FACTION_STYLE[INDEP].light);
   }
   }
   if (moveSelectOpen) drawMoveSelect();
@@ -2957,11 +2990,12 @@ function drawStageMap() {
 function drawMapPanelMobile(sel, stationedAt) {   // 모바일: 오른쪽 패널을 터치 크기(86px 이상) 버튼 2열 격자로 다시 짠다
   const f = stageFaction(sel), W = 258;
   panel(1006, 4, 268, 712, COLORS.gold, 3, UI_STYLE.panel);
-  label(`점령 ${STAGES.filter(s => s.owner === 'player').length}/${STAGES.length} · ${campaign.turn}턴 · ${campaignDate(campaign.turn)}`, 1016, 24, 15, COLORS.silver, 'left', W);   // 명세 83 R6: 제목 '전략'과 '주둔 군단' 줄을 없애 훈련 줄 자리를 만든다 (지도의 깃발·아이콘이 같은 정보)
+  label(campaign.turn+'턴',1262,23,15,COLORS.silver,'right');
+  label(campaignDate(campaign.turn),1016,23,15,COLORS.silver);
   drawSelectedCityHeader(sel,f,1012,50,256);
   { const ci = capitalInfo(sel); if (ci) label(ci.line1, 1016, 76, 15, ci.col, 'left', W); else label(`도시수비 ${guardsAt(sel).reduce((n, g) => n + g.army.units.length, 0)}/${guardCap(sel)}명 · Lv${CITY_SIZES[citySize(sel)].level + cityKind(sel).lv}`, 1016, 76, 15, sel.theme === 'fortress' ? '#ffb06a' : COLORS.silver2, 'left', W); }
   { const ci = capitalInfo(sel); label(ci ? ci.line2 : kindLine(sel).split(' · ').slice(0, 2).join(' · '), 1016, 102, 15, COLORS.silver2, 'left', W); }
-  const rows = [120, 214, 308, 402, 502, 626], bw = 121, xs = [1012, 1141];   // 명세 83 R6: 칩 120 / 조사 214 / 행동 308 / 훈련 402 / 시스템 502 / 진행 626 (열 간격 8, 시스템→진행 38)
+  const rows = [120, 214, 308, 402, 502, 626], bw = 121, xs = [1012, 1141];
   drawGrainChip(1012, rows[0], 250, TOUCH);
   const o = id => ({ off: sprOff(id) });
   button('campaign:scout', xs[0], rows[1], bw, TOUCH, '정찰', mapTool === 'scout', 17, o('campaign:scout')); button('campaign:diplomacy', xs[1], rows[1], bw, TOUCH, '외교', mapTool === 'diplomacy', 17, o('campaign:diplomacy'));
@@ -2988,6 +3022,8 @@ function drawFactionStatus() {   // 명세 78 M1: 모바일 지도 하단의 세
     label(`${f}${mine ? '(나)' : ''} · 거점 ${cities} · 기동군단 ${n}${dead ? ' · 멸망' : ''}`, x + 70, ry, 22, FACTION_STYLE[f].light, 'left', 560);
     if (!mine && !dead) label(`${relationText(f)} · ${affinityStage(affinityOf(me, f)).name}`, x + w - 40, ry, 22, REL_COL[relationOf(f).status] || '#fff', 'right', 380);
   });
+  swatch(INDEP,x+40,y+88+7*rowH,16);
+  label('독립 거점 '+factionStages(INDEP).length,x+70,y+96+7*rowH,22,FACTION_STYLE[INDEP].light);
   button('campaign:heroes', x + 40, fy, 240, TOUCH, '세력 장수', false, 20, {});   // 명세 80 R1: 모바일 세력 장수는 세력 관계 정보 곁(2탭)
   button('campaign:relations', x + 300, fy, 320, TOUCH, '다른 세력 관계', false, 20, {});
   button('campaign:factions:close', x + w - 40 - 200, fy, 200, TOUCH, '닫기', true, 20, {});
@@ -3378,7 +3414,7 @@ function drawDiplomacyView() {   // 외교 창 (명세 62 A7): 호감도 단계�
   if (aiRelationsOpen) { drawAiRelations(); return; }
   if (diplomacyTab === 'raise') { drawRaiseView(); return; }
   const P = playerFaction(), faction = diplomacyView, relation = relationOf(faction), capital = stageById(campaignCapital(faction)), A = affinityOf(P, faction), stage = affinityStage(A), key = pairKey(P, faction), last = (campaign.affLast || {})[key];
-  const w = mb(640, 760), h = mb(600, 712), x = (VW - w) / 2, y = mb(60, 4), cx = x + w / 2;
+  const w = mb(640, 760), h = mb(486, 712), x = (VW - w) / 2, y = (VH - h) / 2, cx = x + w / 2;
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH); panel(x, y, w, h, FACTION_STYLE[faction].main, 4, UI_STYLE.panel);
   const gd = guardsAt(capital).reduce((n, g) => n + g.army.units.length, 0);
   label(`${faction}군 외교 · ${capital.name}`, cx, y + mb(36, 28), mb(26, 24), FACTION_STYLE[faction].light, 'center', w - 20);
@@ -3611,8 +3647,8 @@ function drawRoster() {
         label(String(slot + 1).padStart(2, '0'), x + 20, ry + 12, 13, COLORS.silver2);
         drawUnitIcon(key,x+98,ry+1,25,22);
         label(unit ? unit.name : '—', x + 130, ry + 12, 15, unit && !unit.generic ? COLORS.goldSel : unit ? COLORS.silver : COLORS.dim);
-        if (unit) { const stats = Sim.unitStats(key, 'player', corps.growth[slot]); label(catTitle(key), x + 250, ry + 12, 12, COLORS.silver2); label(`체력${stats.maxHp} 공격${stats.atk} 방어${stats.df} 궁방${stats.ad} 술방${stats.md}`, x + 340, ry + 12, 10, COLORS.silver); }
-        label(commander ? '군단장' : '', x + 570, ry + 12, 13, COLORS.gold, 'right'); if (unit && unit.generic) { const sg = Sim.validGrade(corps.growth[slot]?.sg); label(gradeTag(sg), x + 570, ry + 12, 12, Sim.SOLDIER_GRADE_COLOR[sg], 'right'); }
+        if (unit) { const stats = Sim.unitStats(key, 'player', corps.growth[slot]); label(catTitle(key), x + 250, ry + 12, 12, COLORS.silver2); label(`체력${stats.maxHp} 공격${stats.atk} 방어${stats.df} 궁방${stats.ad} 술방${stats.md}`, x + 314, ry + 12, 10, COLORS.silver); }
+        if (commander) label('군단장', x + 48, ry + 12, 13, COLORS.gold); if (unit && unit.generic) { const sg = Sim.validGrade(corps.growth[slot]?.sg); label(gradeTag(sg), x + 570, ry + 12, 12, Sim.SOLDIER_GRADE_COLOR[sg], 'right'); }
         btns.push({ id: `roster:unit:${side}:${slot}`, x: x + 10, y: ry, w: 580, h: 24 });
       });
     };
@@ -3669,8 +3705,11 @@ function drawSupport() {
     const cx = mobile ? x + 12 + (i % 2) * (cw + 12) : x, yy = y + (mobile ? 100 : 52) + Math.floor(i / cols) * pitch;
     if (A.re) {   // 명세 97 §1: 철수한 유닛 재출진 (철수 15초 뒤)
       const R = A.re, n = R.units.filter(u => !u.dead && u.out && u.retreated).length, wait = redeployWaitOf(R);
-      if (mobile) panel(cx, yy, cw, TOUCH, UI_STYLE.border, 1, UI_STYLE.button);
-      label(`${R.name} 철수 ${n}명`, cx + (mobile ? 12 : 18), yy + (mobile ? TOUCH / 2 : 24), mobile ? 19 : 16, COLORS.silver, 'left', mobile ? cw - 190 : undefined);
+      const accent=wait>0?COLORS.gold:COLORS.heal;
+      panel(cx+4,yy+1,cw-8,mobile?TOUCH-2:54,accent,1,UI_STYLE.button);
+      ctx.fillStyle=accent;ctx.fillRect(cx+5,yy+2,4,mobile?TOUCH-4:52);
+      label('철수 병력 · '+n+'명',cx+18,yy+mb(16,24),14,accent);
+      label(R.name,cx+18,yy+mb(37,58),mb(16,19),COLORS.silver,'left',cw-196);
       button('redeploy:' + R.id, cx + cw - (mobile ? 166 : 150), yy + (mobile ? 0 : 7), mobile ? 156 : 132, tb(42), wait > 0 ? `대기 ${Math.ceil(wait)}초` : '재출진', false, 17, { off: wait > 0 });
       return;
     }
@@ -4151,7 +4190,13 @@ function frame(now) {
   }
   stratPracticeTick();
   SND.music(bgmName(), state === 'play' && S ? (S.over ? 2 : 1.4) : 0.15); if (state === 'play' && S) { battleSounds(); SND.level(bgmLevel()); } SND.tick();   // 명세 96
-  draw(); if (T - sndShowT < 1.4) { panel(VW / 2 - 110, 8, 220, 36, COLORS.gold, 1, UI_STYLE.panel); label(SND.label + ' (M)', VW / 2, 26, 16, COLORS.gold, 'center'); } requestAnimationFrame(frame);
+  draw();
+  if (T - sndShowT < 1.4) {
+    const top=state==='play' ? (mobile?98:TB_H+8) : 8;
+    panel(VW/2-124,top,248,42,COLORS.gold,1,UI_STYLE.panel);
+    label(SND.label+(mobile?'':' (M)'),VW/2,top+21,16,COLORS.gold,'center',228);
+  }
+  requestAnimationFrame(frame);
 }
 addEventListener('beforeunload', e => { if ((state === 'play' && S && !S.over) || ((state === 'map' || state === 'roster') && !tutorialBattle && !stratPractice && campaign.turn !== savedTurn)) { e.preventDefault(); e.returnValue = ''; } });   // 전투 중 실수로 탭을 닫거나 새로고침하면 확인을 묻는다 (Ctrl+W 등)
 let fatalShown = false;   // 명세 98 B6: 처리되지 않은 오류로 그리기가 멈추면(frame 끝에서만 다음 프레임을 잡는다) 화면에 알리고, 마지막 오류를 제보용으로 남긴다
@@ -4159,7 +4204,7 @@ addEventListener('error', e => {
   try { localStorage.setItem('sgsp-last-error', JSON.stringify({ at: new Date().toISOString(), msg: String(e.message), where: String(e.filename || '').split('/').pop() + ':' + e.lineno })); } catch (x) { /* 저장소를 못 쓰면 표시만 */ }
   if (fatalShown || !document.body) return; fatalShown = true;
   const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;padding:18px 22px;background:#1b2320;color:#f3e7c4;border:2px solid #c9a24a;font:16px "Malgun Gothic",sans-serif;z-index:9;text-align:center;line-height:1.6';
+  box.className='game-error'; box.setAttribute('role','alert');
   box.textContent = '오류가 나서 게임이 멈췄습니다. 새로고침(F5)하면 마지막 저장부터 다시 할 수 있습니다. — ' + e.message;
   document.body.appendChild(box);
 });
