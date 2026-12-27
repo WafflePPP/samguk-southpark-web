@@ -888,7 +888,7 @@ function unitRetreat(S, u) {   // 개인 후퇴: 이 장수 한 명만 가장자
 }
 
 // ---------- 유닛 AI ----------
-const SIGHT = 6.5 * TILE, TARGET_SCAN = 8, ENGAGE_LOCK = 3;
+const SIGHT = 6.5 * TILE, TARGET_SCAN = 8, ENGAGE_LOCK = 3, FOCUS = 8;   // FOCUS: 다친 적일수록 먼저 — 체력을 다 잃은 적은 8칸 가까운 것과 같다 (명세 103, 설계값. 피해가 흩어지면 회복병이 모두 되돌려 전투가 끝나지 않았다)
 function nearestEnemy(S, u, maxD) {
   let best = null, bd = maxD;
   for (const e of S.units) { if (!live(e) || e.team === u.team) continue; const d = Math.hypot(e.x - u.x, e.y - u.y); if (d < bd) { bd = d; best = e; } }
@@ -901,7 +901,7 @@ function pickTarget(S, u, maxTiles = TARGET_SCAN, fallback = true) {   // 가까
   const candidates = S.units.filter(e => live(e) && e.team !== u.team).map(e => ({ e, d: dist(u, e) / TILE })).filter(x => x.d <= maxTiles), close = candidates.filter(x => x.d <= ENGAGE_LOCK), pool = close.length ? close : candidates;
   const priority = TARGET_PRIORITY[u.category] || {}; let best = null, bp = -1, bs = -1e9;
   for (const { e, d } of pool) {
-    const p = priority[e.category] || 0; let sc = -d; if (isBack(e) && d <= 6) sc += 8; if (e.hp < e.maxHp * 0.3) sc += 5; sc += (aim.get(e) || 0) <= 2 ? 3 : -3; if (u.named && e.isLeader) sc += 3;
+    const p = priority[e.category] || 0; let sc = -d; if (isBack(e) && d <= 6) sc += 8; sc += FOCUS * (1 - e.hp / e.maxHp); sc += (aim.get(e) || 0) <= 2 ? 3 : -3; if (u.named && e.isLeader) sc += 3;
     if (p > bp || p === bp && sc > bs) { bp = p; bs = sc; best = e; }
   }
   return best || (fallback ? nearestEnemy(S, u, 1e9) : null);
@@ -928,10 +928,10 @@ function freeAdj(S, u, t) {
   }
   u.claimT = S.t; return u.claim = best;
 }
-function openEnemy(S, u, except) {   // 현재 적 주변이 가득 찼으면 빈 공격 칸이 있는 가까운 적에게 분산한다
-  let target = null, claim = -1, best = 8 * TILE; u.claim = -1;
+function openEnemy(S, u, except, max = 8, ok) {   // 현재 적 주변이 가득 찼으면 빈 공격 칸이 있는 가까운 적에게 분산한다
+  let target = null, claim = -1, best = max * TILE; u.claim = -1;
   for (const e of S.units) {
-    if (!live(e) || e.team === u.team || e === except || dist(u, e) >= best) continue;
+    if (!live(e) || e.team === u.team || e === except || ok && !ok(e) || dist(u, e) >= best) continue;
     const k = freeAdj(S, u, e); if (k < 0) continue;
     target = e; claim = k; best = dist(u, e);
   }
@@ -973,8 +973,8 @@ function homeOf(S, u) {
   return { tx: clamp(a.tx + u.slot.dx - a.slot.dx, 0, MW - 1), ty: clamp(a.ty + u.slot.dy - a.slot.dy, 0, MH - 1) };
 }
 // ---------- 명세 87 진형 교전: 군단 기준점(A.org = 슬롯 (0,0) 칸)을 군단이 함께 옮기고, 병사는 자기 자리 근처에서만 싸운다 ----------
-// 플레이어가 내린 돌격 명령(order.melee)만 진형을 풀고 각자 적을 쫓는다. 이름 있는 장수는 진형에 묶이지 않는다. reach: 자기 자리에서 이 칸 수 안의 적만 친다 (전열 3 · 뒷줄 2 · 기병 4) / shoot: 원거리가 사거리 밖 적에게 다가가는 칸 수 / gather: 기준점 전진에 필요한, 자리 1칸 안 병사 비율 / mop: 남은 적이 이 수 이하면 소탕 / spread: 같은 편 군단 기준점이 이 칸 수 안이면 옆으로 비킨다 / edge: 비킬 때 가장자리 여백 / wait: 모이기를 기다리는 최대 초 (모두 설계값)
-const LINE = { reach: 3, reachBack: 2, reachCav: 4, shoot: 3, gather: 0.6, think: 0.25, reform: 1, mop: 3, spread: 10, edge: 7, wait: 2 };
+// 플레이어가 내린 돌격 명령(order.melee)만 진형을 풀고 각자 적을 쫓는다. 이름 있는 장수는 진형에 묶이지 않는다. reach: 자기 자리에서 이 칸 수 안의 적만 친다 (전열 3 · 뒷줄 2 · 기병 4) / shoot: 원거리가 사거리 밖 적에게 다가가는 칸 수 / gather: 기준점 전진에 필요한, 자리 1칸 안 병사 비율 / mop: 남은 적이 이 수 이하면 소탕 / spread: 같은 편 군단 기준점이 이 칸 수 안이면 옆으로 비킨다 / edge: 비킬 때 가장자리 여백 / wait: 모이기를 기다리는 최대 초 / wrap·sortie: 접전 중 할 일 없는 보병 / 기병·원거리가 자리를 떠나 노리는 칸 수 (명세 103) (모두 설계값)
+const LINE = { reach: 3, reachBack: 2, reachCav: 4, shoot: 3, gather: 0.6, think: 0.25, reform: 1, mop: 3, spread: 10, edge: 7, wait: 2, wrap: 8, sortie: 14 };
 const lineHome = (A, u) => ({ tx: clamp(A.org.tx + u.slot.dx, 0, MW - 1), ty: clamp(A.org.ty + u.slot.dy, 0, MH - 1) });
 const inLine = (S, u) => u.order.type === 'charge' && !u.order.melee && !u.named && !handCtl(S, u) && !isHealer(u) && u.cls !== 'cleric' && !u.army.mop && (u.team === 'player' || u.army.state === 'advance');   // mop: 남은 적이 적으면 진형을 풀고 쫓는다 (marchArmies)
 function standTile(S, h) {   // 자리가 물·바위면 가장 가까운 걸을 수 있는 칸 (2칸 안), 없으면 null — 못 가는 칸으로 길찾기를 되풀이하지 않게
@@ -982,15 +982,24 @@ function standTile(S, h) {   // 자리가 물·바위면 가장 가까운 걸을
   for (let r = 1; r <= 2; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r && okTile(S, h.tx + dx, h.ty + dy)) return { tx: h.tx + dx, ty: h.ty + dy };
   return null;
 }
+function flankTarget(S, u) {   // 명세 103: 군단은 접전 중인데 자리 근처에 칠 적이 없는 근접 병사의 목표 — 보병은 빈 공격 칸이 있는 가까운 적(전선 끝 감싸기), 기병은 후열(궁병·군사)부터. 0.8초마다 다시 고른다
+  if (!u.army.contact || !inLine(S, u)) return u.flank = null;
+  if (S.t < (u.flankT || 0)) return u.flank && live(u.flank) && u.flank.team !== u.team ? u.flank : null;
+  u.flankT = S.t + 0.8;
+  const cav = u.category === 'cavalry', r = cav && openEnemy(S, u, null, LINE.sortie, isBack) || openEnemy(S, u, null, cav ? LINE.sortie : LINE.wrap);
+  return u.flank = r ? r.target : null;
+}
 function fightAtHome(S, u, h) {   // 자리(h)를 지키며 싸운다: 붙은 적은 그 자리에서, 자리 근처 적은 나가서, 그 밖이면 자리로 돌아간다
   if (u.range > 0) {   // 원거리: 사거리 안이면 쏘고, 자리에서 사거리+LINE.shoot 칸 안에 적이 있으면 그만큼만 다가가 쏜다
     const t = pickTarget(S, u, u.range / TILE, false); if (t && inReach(u, t)) { engage(S, u, t, false); return; }
     if (cheb(u, h) <= LINE.shoot) { let n = null, bd = u.range / TILE + LINE.shoot; for (const e of S.units) if (live(e) && e.team !== u.team) { const d = Math.hypot(e.tx - h.tx, e.ty - h.ty); if (d < bd) { bd = d; n = e; } } if (n) { stepToward(S, u, n.tx, n.ty); return; } }
+    if (u.army.contact && inLine(S, u)) { const n = nearestEnemy(S, u, LINE.sortie * TILE); if (n) { stepToward(S, u, n.tx, n.ty); return; } }   // 명세 103: 전선이 옮겨 가 자리에서 닿는 적이 없으면 따라가 쏜다
   }
   else {
     const adj = pickTarget(S, u, 1.5, false); if (adj && cheb(u, adj) <= 1) { engage(S, u, adj, false); return; }
     const R = u.category === 'cavalry' ? LINE.reachCav : u.lineFront ? LINE.reach : LINE.reachBack;
     if (cheb(u, h) <= R + 1) { let t = null, bd = R + 1; for (const e of S.units) if (live(e) && e.team !== u.team) { const d = cheb(h, e); if (d < bd || d === bd && t && cheb(u, e) < cheb(u, t)) { bd = d; t = e; } } if (t) { engage(S, u, t, true); return; } }
+    const f = flankTarget(S, u); if (f) { engage(S, u, f, true); return; }
   }
   h = standTile(S, h); if (!h) return;
   const d = cheb(u, h); if (d > 1) { stepToward(S, u, h.tx, h.ty); return; }
@@ -1007,17 +1016,18 @@ function marchArmies(S) {   // 진형 교전 중인 군단의 기준점: 적과 
   const alive = { player: 0, enemy: 0 }; for (const u of S.units) if (live(u)) alive[u.team]++;
   for (const A of S.armies) {
     A.mop = alive[A.team === 'player' ? 'enemy' : 'player'] <= Math.max(LINE.mop, Math.floor(alive[A.team] / 6));   // 소탕: 남은 적이 3명 이하이거나 우리 수의 1/6 이하 — 진형 자리만 지키다 끝나지 않는 전투를 막는다
-    const m = A.units.filter(u => live(u) && inLine(S, u)); if (!m.length) { A.org = null; continue; }
+    const m = A.units.filter(u => live(u) && inLine(S, u)); if (!m.length) { A.org = null; A.contact = false; continue; }
     if (A.reformT && S.t >= A.reformT) { A.reformT = 0; setFormation(A, A.formation); }
     if (!A.org) initOrg(A, m);
     if (S.t < (A.lineT || 0)) continue; A.lineT = S.t + LINE.think;
     const foes = S.units.filter(e => live(e) && e.team !== A.team); if (!foes.length) continue;
     const melee = m.filter(u => !(u.range > 0)), front = melee.length ? melee : m;
     const contact = front.some(u => { const h = lineHome(A, u); return foes.some(e => melee.length ? cheb(h, e) <= 1 || cheb(u, e) <= 1 : Math.hypot(h.tx - e.tx, h.ty - e.ty) * TILE <= u.range * 0.9); });   // 근접 병사가 있으면 근접 접촉, 원거리뿐이면 사거리에서 멈춘다
+    A.contact = contact;
     if (S.t - (A.movedT || 0) < LINE.wait && m.filter(u => cheb(u, lineHome(A, u)) <= 1).length < m.length * LINE.gather) continue;   // 모이기를 기다리되 2초 넘게 멈추지는 않는다 (가장자리에 눌린 자리 등으로 영영 못 모이는 교착 방지)
     const B = S.armies.find(B => B !== A && B.team === A.team && B.org && Math.abs(B.org.tx - A.org.tx) < LINE.spread && Math.abs(B.org.ty - A.org.ty) < 3);   // 같은 편 군단과 겹치면 옆으로 비켜 전선을 넓힌다 (겹친 두 진형은 자리 다툼만 하고 절반이 놀았다)
     if (B) { const sx = Math.sign(A.org.tx - B.org.tx) || (A.id < B.id ? -1 : 1), nx = A.org.tx + sx; if (nx > LINE.edge && nx < MW - 1 - LINE.edge) { A.org = { tx: nx, ty: A.org.ty }; A.movedT = S.t; continue; } }
-    if (contact) continue;
+    if (contact && (!melee.length || front.some(u => { const h = lineHome(A, u); return foes.some(e => cheb(h, e) <= 1 || cheb(u, h) <= LINE.reach && cheb(u, e) <= 1); }))) continue;   // 자리 근처의 접전만 군단을 세운다 — 멀리 나간 병사 한 명이 군단 전체를 묶지 않게 (명세 103)
     let t = null, bd = 1e9; for (const e of foes) { const d = Math.hypot(e.tx - A.org.tx, e.ty - A.org.ty); if (d < bd) { bd = d; t = e; } }
     A.org = { tx: clamp(A.org.tx + Math.sign(t.tx - A.org.tx), 0, MW - 1), ty: clamp(A.org.ty + Math.sign(t.ty - A.org.ty), 0, MH - 1) }; A.movedT = S.t;
   }
