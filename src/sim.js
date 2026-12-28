@@ -316,7 +316,27 @@ const corpsPower = (keys, team = 'player', growth = []) => keys.reduce((n, k, i)
 const battlePower = A => A.units.filter(u => !u.dead && !u.fled).reduce((n, u) => n + statPower({ ...u, maxHp: u.hp }), 0);
 
 // ---------- 지형 / 격자 ----------
-function genMap(seed = 7, armies = ARMIES, theme = 'riverside', wideRiver = false) {   // 명세 69: 옛 가로 맵(64x40)을 만든 뒤 (x,y)→(y,63-x) 로 전치한다 — 난수 순서·지형 통계 보존
+// 명세 106: 공성전·관문전 전장. 수비하는 쪽(team) 앞에 두께 2칸 벽을 세운다. 벽·절벽 판정은 바위와 같고, 그림용으로 m.walls(칸 → 1 벽·2 성문 탑)와 m.yard(성 안 줄 범위)를 남긴다
+const SIEGE_GATES = [[[4, 8], [16, 23], [31, 35]], [[7, 14], [25, 32]], [[2, 8], [17, 22], [29, 34]]];   // 성문이 열린 칸(가로): 정문+옆문 2 / 쌍문 / 정문+무너진 벽 2
+function buildWalls(m, field, armies, seed, team, path) {   // path: 성문·길에 까는 칸 — 강변 전장의 ROAD 는 얕은 물로 그려지므로 풀밭을 쓴다
+  const flip = y => team === 'enemy' ? y : MH - 1 - y;   // 적 수비 기준으로 계산하고 아군 수비면 위아래를 뒤집는다
+  const box = armies.filter(a => !a.support && !a.reserve).map(a => [a.at[0], flip(a.at[1]), a.team]), busy = (x, y) => box.some(([bx, by]) => Math.abs(x - bx) <= 3 && Math.abs(y - by) <= 5);
+  const top = Math.min(30, Math.max(24, ...box.filter(b => b[2] === team).map(b => b[1] + 6))), at = (x, y) => flip(y) * MW + x, mid = [13, 20, 26][seed % 3];
+  const gates = field === 'siege' ? SIEGE_GATES[seed % 3] : [[mid - 5, mid + 4]];
+  for (let y = top - 4; y <= top + 5; y++) for (let x = 0; x < MW; x++) if (m[at(x, y)] === ROCK || m[at(x, y)] === FOREST && gates.some(([a, b]) => x >= a && x <= b)) m[at(x, y)] = GRASS;   // 벽 앞뒤는 비워 성문으로 돌아갈 길을 남긴다
+  if (field === 'gate') for (let y = top - 14; y <= top + 15; y++) for (let x = 0; x < MW; x++) {   // 절벽: 관문에서 멀어질수록 벌어진다
+    const d = Math.max(0, top - y, y - top - 1), w = 8 + d * 1.3 + Math.sin(y * 1.7 + seed) + (x < mid ? 0 : Math.cos(y * 1.1 + seed)); if (Math.abs(x + 0.5 - mid) > w && !busy(x, y)) m[at(x, y)] = ROCK;
+  }
+  m.walls = new Map();
+  for (const y of [top, top + 1]) for (let x = 0; x < MW; x++) {
+    if (gates.some(([a, b]) => x >= a && x <= b)) m[at(x, y)] = path;
+    else if (field === 'siege' || m[at(x, y)] !== ROCK) { m[at(x, y)] = ROCK; m.walls.set(at(x, y), gates.some(([a, b]) => x === a - 1 || x === b + 1) ? 2 : 1); }
+  }
+  for (const [a, b] of gates) for (let y = top - 5; y <= top + 8; y++) for (const x of [(a + b) >> 1, ((a + b) >> 1) + 1]) if (m[at(x, y)] !== ROAD) m[at(x, y)] = path;   // 성문을 지나는 길 (강의 여울은 그대로)
+  if (field === 'siege') m.yard = team === 'enemy' ? [0, top] : [MH - top, MH];
+  return m;
+}
+function genMap(seed = 7, armies = ARMIES, theme = 'riverside', wideRiver = false, field = '', team = 'enemy') {   // 명세 69: 옛 가로 맵(64x40)을 만든 뒤 (x,y)→(y,63-x) 로 전치한다 — 난수 순서·지형 통계 보존
   const MW = 64, MH = 40; let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const m = new Uint8Array(MW * MH), set = (x, y, t) => { if (x >= 0 && y >= 0 && x < MW && y < MH) m[y * MW + x] = t; };
   const forests = theme === 'plains' ? 8 : theme === 'mountain' ? 16 : theme === 'fortress' ? 6 : 22;
@@ -329,14 +349,15 @@ function genMap(seed = 7, armies = ARMIES, theme = 'riverside', wideRiver = fals
     const ford = wideRiver || (y >= 6 && y <= 11) || (y >= 18 && y <= 23) || (y >= 30 && y <= 34);
     for (let x = rx - 1; x <= rx + 1; x++) set(x, y, ford ? ROAD : WATER);
   }
-  if (theme === 'plains') for (let x = 4; x < MW - 4; x++) set(x, 20, ROAD);
-  if (theme === 'fortress') for (const x of [38, 39]) for (let y = 2; y < MH - 2; y++) set(x, y, (y >= 5 && y <= 14) || (y >= 24 && y <= 34) ? ROAD : ROCK);
+  const walled = field === 'siege' || field === 'gate';
+  if (theme === 'plains' && !walled) for (let x = 4; x < MW - 4; x++) set(x, 20, ROAD);
+  if (theme === 'fortress' && !field) for (const x of [38, 39]) for (let y = 2; y < MH - 2; y++) set(x, y, (y >= 5 && y <= 14) || (y >= 24 && y <= 34) ? ROAD : ROCK);
   const rocks = theme === 'mountain' ? 130 : theme === 'plains' ? 12 : theme === 'fortress' ? 24 : 40;
   for (let i = 0; i < rocks; i++) { const x = 8 + Math.floor(rnd() * 54), y = Math.floor(rnd() * MH); if (m[y * MW + x] === GRASS || m[y * MW + x] === FOREST) set(x, y, ROCK); }
   for (const a of armies) for (let y = -4; y <= 4; y++) for (let x = -5; x <= 5; x++) { const tx = 63 - a.at[1] + x, ty = a.at[0] + y; if (tx >= 0 && ty >= 0 && tx < MW && ty < MH && m[ty * MW + tx] !== WATER && m[ty * MW + tx] !== ROAD) m[ty * MW + tx] = GRASS; }
   for (let y = 0; y < MH; y++) for (const x of [0, 1, MW - 2, MW - 1]) if (m[y * MW + x] === ROCK) m[y * MW + x] = GRASS;
   const out = new Uint8Array(MW * MH); for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) out[(63 - x) * MH + y] = m[y * MW + x];
-  return out;
+  return walled ? buildWalls(out, field, armies, seed, team, theme === 'riverside' ? GRASS : ROAD) : out;
 }
 const ti = (tx, ty) => ty * MW + tx;
 const inMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < MW && ty < MH;
@@ -410,7 +431,7 @@ function createBattle(seed = 1, opts = {}) {
     if (unique.has(u.name)) throw new Error(u.name + ': 고유 장수는 한 명만 편성할 수 있습니다.');
     unique.add(u.name);
   }
-  const S = { t: 0, attacker: opts.attackingTeam || 'player', map: genMap(opts.mapSeed || 7, armyDefs, opts.theme, !!opts.wideRiver), theme: opts.theme || 'riverside', occ: new Int32Array(MW * MH), units: [], armies: [], proj: [], later: [], fx: [], texts: [], events: [], talked: new Set(), over: null, rnd, nextId: 1, auto: !!opts.auto, routChance: opts.routChance ?? 0.065, tactics: opts.tactics ?? AIDEF.tactics, retreatScale: opts.retreatScale ?? AIDEF.retreat, surrenderSlots: opts.surrenderSlots || 0, lock: { player: 0, enemy: 0 }, lockAI: { player: 0, enemy: 0 }, stats: { kills: 0, lost: 0, fled: 0, levelups: 0 } };
+  const S = { t: 0, attacker: opts.attackingTeam || 'player', map: genMap(opts.mapSeed || 7, armyDefs, opts.theme, !!opts.wideRiver, opts.field, opts.attackingTeam === 'enemy' ? 'player' : 'enemy'), theme: opts.theme || 'riverside', occ: new Int32Array(MW * MH), units: [], armies: [], proj: [], later: [], fx: [], texts: [], events: [], talked: new Set(), over: null, rnd, nextId: 1, auto: !!opts.auto, routChance: opts.routChance ?? 0.065, tactics: opts.tactics ?? AIDEF.tactics, retreatScale: opts.retreatScale ?? AIDEF.retreat, surrenderSlots: opts.surrenderSlots || 0, lock: { player: 0, enemy: 0 }, lockAI: { player: 0, enemy: 0 }, stats: { kills: 0, lost: 0, fled: 0, levelups: 0 } };
   const cnt = {}; let enemyField = 0, reserves = false;
   armyDefs.forEach((d, ai) => {
     const members = [];
@@ -1228,6 +1249,7 @@ function enemyAI(S) {
     const tr = A.trig, ref = A.leader || A.units.find(live);
     let go = S.t >= tr.t || (tr.after != null && S.armies[tr.after].routed) || A.units.some(u => live(u) && u.hp < u.maxHp);
     if (!go && ref) for (const e of S.units) if (live(e) && e.team === 'player' && dist(ref, e) < tr.near * TILE) { go = true; break; }
+    if (!go && S.map.walls && S.attacker === 'player') { if (S.wokeAt == null && S.armies.some(B => B.team === 'enemy' && B.state === 'advance')) S.wokeAt = S.t; go = S.t > S.wokeAt + 2; }   // 명세 106: 성·관문 수비군은 한 군단이 나서면 2초 뒤 모두 나선다 (하나씩 깨어나면 관문이 들판보다 뚫기 쉽고, 동시에 나서면 너무 어렵다)
     if (!go && ref && S.tactics >= 2) for (const B of S.armies) if (B.team === 'enemy' && B.state === 'advance' && B.leader && live(B.leader) && S.units.some(p => p.team === 'player' && live(p) && dist(B.leader, p) <= 8 * TILE && dist(ref, p) <= 12 * TILE)) { go = true; break; }   // 협공: 다른 군단이 교전 중이고 그 지점이 12칸 안이면 시간표보다 먼저 합류 (AI-B-07)
     // 시작 직후(1초 안) 참전은 멈춤 알림 없이 '진격!' 글자만 — 전투 시작 카드 뒤에 바로 또 누르지 않게
     if (go) { A.state = 'advance'; if (S.t >= 1) notice(S, 'enemy', '적 ' + A.name + '가 참전했습니다.'); if (ref) text(S, ref.x, ref.y - 70, A.name + ' 진격!', '#ff5a4a'); }

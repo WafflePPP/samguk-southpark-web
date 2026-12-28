@@ -908,6 +908,20 @@ function battleGlaze(theme,w,h){   // 전장 위에 덮는 옅은 공기색 + �
   return battleGlazes.get(key);
 }
 
+// 성벽 한 칸(명세 106): 윗면(성가퀴) + 앞면(벽돌). tall 은 성문 옆 탑, open 은 [위, 아래]에 벽이 없는지
+const wallSprites=new Map();
+function wallSprite(tall,open,haze,TILE){
+  const key=[tall,open,haze].join();if(wallSprites.has(key))return wallSprites.get(key);
+  const D=SCENE_DENSITY,rise=tall?46:26,c=document.createElement('canvas');c.width=TILE*D;c.height=(TILE+rise)*D;c.rise=rise;
+  const g=c.getContext('2d');g.scale(D,D);const box=(x,y,w,h,col)=>{g.fillStyle=col;g.fillRect(x,y,w,h);};
+  box(0,0,TILE,TILE,'#a29883');for(let y=0;y<TILE;y+=8)for(let x=(y/8%2)*8;x<TILE;x+=16){box(x,y,1,8,'#857b68');box(x,y,16,1,'#b9af98');}   // 윗면 바닥돌
+  box(0,TILE,TILE,rise,'#7d7362');for(let y=0;y<rise;y+=6)for(let x=(y/6%2)*6-6;x<TILE;x+=12){box(Math.max(0,x),TILE+y,1,6,'#574e42');box(Math.max(0,x),TILE+y,x<0?6:11,1,'#978c77');box(Math.max(0,x),TILE+y+5,x<0?6:11,1,'#5f5648');}
+  box(0,TILE+rise-3,TILE,3,'#4a4238');
+  for(const [side,y] of [[0,0],[1,TILE-7]])if(open[side])for(let x=2;x<TILE;x+=11){box(x,y-(side?4:0),7,11,'#4f473b');box(x+1,y-(side?4:0)+1,5,8,'#c4b99f');box(x+1,y-(side?4:0)+6,5,3,'#93886f');}   // 성가퀴
+  if(tall){box(0,0,2,TILE+rise,'#4f473b');box(TILE-2,0,2,TILE+rise,'#4f473b');if(open[1]){box(11,TILE+4,10,26,'#5c1f1c');box(12,TILE+5,8,23,'#a8352c');box(12,TILE+5,8,3,'#d9b45c');}}   // 탑과 깃발
+  g.globalCompositeOperation='source-atop';g.fillStyle=`rgba(${haze},.14)`;g.fillRect(0,0,TILE,TILE+rise);
+  wallSprites.set(key,c);return c;
+}
 // map: 0 풀 1 숲 2 바위 3 강 4 여울. 판정 격자는 그대로다. 땅만 한 장으로 굽고,
 // 나무·바위는 c.objects 에 담아 병사와 앞뒤 순서대로 그린다. 미니맵은 전부 합친 c.mini 를 쓴다.
 function buildTerrain(map,MW,MH,TILE,theme='riverside') {
@@ -930,6 +944,7 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
       else if(from>=0){g.fillRect(from,y,x-from,1);from=-1;}
     }
   }
+  if(map.yard){g.fillStyle=patterns[1];g.fillRect(0,map.yard[0]*TILE,W,(map.yard[1]-map.yard[0])*TILE);}   // 성 안은 흙바닥
   // 길과 여울은 같은 판정이다. 강변 전장에서만 얕은 물을 그린다.
   const river=theme==='riverside';
   for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
@@ -964,13 +979,20 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
   };
   for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
     const index=ty*MW+tx,t=map[index];if(t!==1&&t!==2||covered.has(index))continue;
+    const wall=map.walls?.get(index);
+    if(wall){
+      const image=wallSprite(wall===2,[!map.walls.has(index-MW),!map.walls.has(index+MW)],light.haze,TILE),base=(ty+1)*TILE;
+      c.objects.push({image,x:tx*TILE,y:base-TILE-image.rise,w:TILE,h:TILE+image.rise,base,sort:base-TILE*.6,alpha:1});groundShadow(g,tx*TILE+TILE*.7,base+2,TILE*.7,7,.5);continue;
+    }
     const group=t===1&&tx+1<MW&&ty+1<MH&&[index+1,index+MW,index+MW+1].every(i=>map[i]===1&&!covered.has(i));
     if(group)for(const i of [index+1,index+MW,index+MW+1])covered.add(i);
     const w=t===2?48:group?96:64,image=sprite((t===1?0:2)+Math.floor(rnd()*2),w),h=image.height/D;
     const x=Math.round((tx+(group?1:.5))*TILE-w/2),base=(ty+(group?2:1))*TILE;
+    groundShadow(g,x+w*.56,base-w*.05,w*.47,w*.15,.6);
+    // 절벽 안쪽 바위: 뒤에 병사가 설 수 없으니 땅에 구워 둔다 (관문 전장은 바위가 수백 개)
+    if(map.walls&&t===2&&ty>1&&[index-MW-1,index-MW,index-MW+1,index-MW*2].every(i=>map[i]===2)){g.drawImage(image,x,base-h+3,w,h);continue;}
     // 같은 칸에 선 병사(발 = 칸 가운데)는 나무 앞에, 한 칸 위의 병사는 나무 뒤에 온다.
     c.objects.push({image,x,y:base-h+3,w,h,base,sort:base-TILE*.6,alpha:1});
-    groundShadow(g,x+w*.56,base-w*.05,w*.47,w*.15,.6);
   }
   g.globalCompositeOperation='multiply';g.fillStyle=light.ground;g.fillRect(0,0,W,H);
   const mini=c.mini=document.createElement('canvas');mini.width=MW*4;mini.height=MH*4;

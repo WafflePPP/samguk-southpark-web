@@ -72,9 +72,12 @@ const MAP_MOUNTAINS = [
 const OLD_STAGE = { chenliu: ['조조군 수도', 5], ye: ['원소군 수도', 13], puyang: ['연주 전초', 17], xiaopei: ['서주 서쪽 관문 도시', 23], guangling: ['강가 관문', 37], xiapi: ['여포군 수도', 47], xuchang: ['예주 영천군', 43] };
 // 191년 10월 독립 도시의 실제 주인(표시용). 공백 = 주인 없는 땅 (삼국지14 PK 위키: 낙양·허창 공백, 복양 유대, 북해 공융, 광릉 장초, 여남 공주)
 const INDEP = '독립', INDEP_LORD = { puyang: '유대', changyi: '유대', dingtao: '유대', xiaopei: '도겸', langya: '도겸', donghai: '도겸', guangling: '장초', beihai: '공융', linzi: '초화', jinan: '초화', ji: '유우', zhuo: '유우', runan: '공주', qiao: '원술', xuchang: '공백', luoyang: '공백', hulao: '공백', hangu: '동탁', hongnong: '동탁', tongguan: '동탁', changan: '동탁' };
+// 전장 종류(명세 106): 주(州)마다 관문전·공성전·평지전이 하나 이상. 지형 f(성채)는 공성전, g(관문)는 관문전이고 아래 도시를 더한다 (설계 판단)
+const PASS_FIELDS = ['handan', 'yuyang', 'jinan', 'dingtao', 'guangling', 'runan'], SIEGE_FIELDS = ['jinyang', 'beiping', 'xiangping', 'pingyuan'];
 const STAGES = STAGE_ROWS.map(([stage, id, name, region, faction, x, y, t, level, d, links]) => ({
   id, name, region, faction, stage, level, grade: { 초: '초급', 중: '중급', 상: '상급', 최: '최상' }[d], note: INDEP_LORD[id] ? (INDEP_LORD[id] === '공백' ? '주인 없는 땅' : INDEP_LORD[id] + ' 영지') : OLD_STAGE[id] ? OLD_STAGE[id][0] : `${region} 거점`,
   kind: t === 'g' ? 'gate' : 'city', theme: { p: 'plains', r: 'riverside', w: 'riverside', m: 'mountain', f: 'fortress', g: 'fortress' }[t], ...(t === 'w' ? { wideRiver: true } : {}),
+  field: t === 'g' || PASS_FIELDS.includes(id) ? 'gate' : t === 'f' && id !== 'hongnong' || SIEGE_FIELDS.includes(id) ? 'siege' : 'plain',
   x, y, owner: faction === '여포' ? 'player' : 'enemy', links: links ? links.split(' ') : [], mapSeed: OLD_STAGE[id] ? OLD_STAGE[id][1] : 100 + stage,
   ...(['xiapi', 'ye', 'chenliu', 'pingyuan', 'jinyang', 'beiping', 'xiangping'].includes(id) ? { capital: true } : {}),
 }));
@@ -173,7 +176,7 @@ const WAR_DECAY_EVERY = 2;   // 전쟁 중 호감도 -1 은 N턴마다 (명세 6
 const WAR_DRIFT_FLOOR = -80;   // 전쟁이 길어져도 시간만으로는 -80 까지만 내려간다 (-100 은 점령·파기 같은 사건으로만) — 장기전 포화 완화(설계값)
 const WAR_COST = { neutral: 5, truce: 25, ally: 40 };   // 선전포고·휴전 파기·동맹 파기가 호감도를 깎는 양 (영토 침범은 중립 10)
 const FACTION_ALLIES = {};   // 조조–유비는 초기 관계만 동맹. 고정하지 않아 외교로 파기 가능
-const THEME_NAME = { plains: '평야', mountain: '산악', riverside: '강가', fortress: '성채' };
+const FIELD_NAME = { gate: '관문전', siege: '공성전' }, fieldName = s => FIELD_NAME[s.field] || { mountain: '산악전', riverside: '강변전' }[s.theme] || '평지전';   // 명세 106: 전장 종류
 const FACTION_STYLE = {
   '여포': { main: '#202126', light: '#e5e7eb', dark: '#8a90a6' },
   '원소': { main: '#d2a82e', light: '#fff0a3', dark: '#705616' },
@@ -645,14 +648,14 @@ function startBattle(stage) {
   const aiGuest = resolveAiGuests(campaign.battle);
   const armies = stageArmies(campaign.battle, helpIds, aiGuest.join);
   const emptySlots = roster.reduce((n, c) => n + c.units.filter((x, i) => !x && i > 0).length, 0);
-  S = Sim.createBattle((Date.now() % 100000) + 1, { armies, mapSeed: campaign.battle ? campaign.battle.mapSeed : 7, theme: campaign.battle ? campaign.battle.theme : 'plains', wideRiver: !!(campaign.battle && campaign.battle.wideRiver), routChance: campaign.battle ? ROUT_CHANCE[campaign.battle.grade] : 0.065, attackingTeam: campaign.invasion ? 'enemy' : 'player', surrenderSlots: emptySlots + (roster.length < ROSTER_MAX ? 17 : 0) }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE, S.theme);
+  S = Sim.createBattle((Date.now() % 100000) + 1, { armies, mapSeed: campaign.battle ? campaign.battle.mapSeed : 7, theme: campaign.battle ? campaign.battle.theme : 'plains', wideRiver: !!(campaign.battle && campaign.battle.wideRiver), field: campaign.battle ? campaign.battle.field : '', routChance: campaign.battle ? ROUT_CHANCE[campaign.battle.grade] : 0.065, attackingTeam: campaign.invasion ? 'enemy' : 'player', surrenderSlots: emptySlots + (roster.length < ROSTER_MAX ? 17 : 0) }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE, S.theme);
   for (const A of S.armies.filter(A => A.ally)) { A.order = 'charge'; for (const u of A.units) { u.order = { type: 'charge' }; u.autoCharge = false; } }   // 동맹 AI 군단은 돌격 상태로 싸운다 (조작 불가)
   for (const A of S.armies) { const force = A.forceId != null && forceById(A.forceId), C = courtOf(force ? forceFaction(force) : A.team === 'player' ? playerFaction() : null).post; A.court = { atk: C.gen || 0, df: C.car || 0 }; }   // 대장군·거기장군
   if (startOrder !== 'idle') for (const A of S.armies) if (A.team === 'player' && !A.ally && !A.support) Sim.armyOrder(S, A, startOrder, A.ctrl);   // 명세 97 §9: 시작 명령 (원작 v1.10 '시작 시 부대 지시')
   for (const n of aiGuest.notes) S.events.push({ type: 'notice', team: 'enemy', text: n });
   if (helpIds.length) S.events.push({ type: 'notice', team: 'player', text: `동맹군 ${helpIds.length}군단이 함께 싸웁니다.` });
-  if (campaign.battle) S.events.push({ type: 'notice', team: 'enemy', text: campaign.invasion ? `적 군단이 ${campaign.battle.name}을 침공했습니다!` : `${campaign.battle.stage}지역 ${campaign.battle.name} · ${campaign.battle.grade} · ${campaign.battle.note}` + ` · 전투력 아군 ⚔${S.armies.filter(A => A.team === "player" && !A.support).reduce((n, A) => n + Sim.battlePower(A), 0)} / 적 ⚔${S.armies.filter(A => A.team === "enemy").reduce((n, A) => n + Sim.battlePower(A), 0)}` });
-  { const start = S.events.filter(e => e.type === 'notice'); if (start.length > 1) S.events = [{ type: 'notice', team: start.some(e => e.team === 'enemy') ? 'enemy' : 'player', title: '전투 시작', lines: [start[start.length - 1], ...start.slice(0, -1)].map(e => e.text) }, ...S.events.filter(e => e.type !== 'notice')]; }   // 시작 알림(전장 정보·수비군·동맹 참전)을 한 장으로 묶어 여러 번 누르지 않게 한다 — 전장 정보를 맨 위에
+  if (campaign.battle) S.events.push({ type: 'notice', team: 'enemy', text: campaign.invasion ? `적 군단이 ${campaign.battle.name}을 침공했습니다! (${fieldName(campaign.battle)})` : `${campaign.battle.stage}지역 ${campaign.battle.name} · ${campaign.battle.grade} · ${fieldName(campaign.battle)} · ${campaign.battle.note}` + ` · 전투력 아군 ⚔${S.armies.filter(A => A.team === "player" && !A.support).reduce((n, A) => n + Sim.battlePower(A), 0)} / 적 ⚔${S.armies.filter(A => A.team === "enemy").reduce((n, A) => n + Sim.battlePower(A), 0)}` });
+  { const start = S.events.filter(e => e.type === 'notice'); if (start.length) S.events = [{ type: 'notice', team: start.some(e => e.team === 'enemy') ? 'enemy' : 'player', title: '전투 시작', lines: [start[start.length - 1], ...start.slice(0, -1)].map(e => e.text) }, ...S.events.filter(e => e.type !== 'notice')]; }   // 시작 알림(전장 정보·수비군·동맹 참전)을 한 장으로 묶어 여러 번 누르지 않게 한다 — 전장 정보를 맨 위에
   mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = tutorialSeen ? -1 : 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
   layout(); snapCam(); saveCampaign();
   return true;
@@ -2623,7 +2626,7 @@ function drawEvent(e) {
     drawBattlePortrait(ctx, x+18, y+18, 104, h-36, portrait, { t: T, team:e.team }); ctx.restore();
     label(e.speaker, x + 148, y + 42, 21, e.team === 'enemy' ? COLORS.danger : COLORS.goldSel); label(e.text, x + 148, y + 84, 22, COLORS.silver, 'left', w - 164);
   } else if (e.lines) { label(e.title, VW / 2, y + 40, 26, col, 'center'); e.lines.forEach((t, i) => label(t, VW / 2, y + 80 + i * 34, 19, COLORS.silver, 'center', w - 40)); }
-  else label(e.text, VW / 2, y + 50, 24, col, 'center');
+  else label(e.text, VW / 2, y + 50, 24, col, 'center', w - 40);
   label(mobile ? '화면을 탭하여 계속' : '클릭 / Enter', x + w - 16, y + h - 14, 14, COLORS.silver2, 'right');
 }
 function loadInterfaceImage(name) {
@@ -2677,7 +2680,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.461', 24, 30, 16, COLORS.silver2);
+  label('v0.1.462', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3395,7 +3398,7 @@ function drawScoutView() {   // 정찰 보고: 도시 상세(소속·규모·특
   const stage = stageById(scoutView), forces = enemyForces.filter(f => f.active && f.at === stage.id).sort((a, b) => forcePow(b) - forcePow(a)), guards = guardsAt(stage), ci = capitalInfo(stage);
   const units = forces.concat(guards).flatMap(f => f.army.units).filter(u => Sim.U[u]), heroes = [...new Set(guards.map(g => g.army.leader).filter(u => Sim.U[u] && !Sim.U[u].generic))].map(u => Sim.U[u].name);
   const mix = Object.entries(units.filter(u => Sim.U[u].generic).reduce((m, u) => (m[Sim.U[u].name] = (m[Sim.U[u].name] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]), rel = stage.faction === INDEP ? '' : ' · ' + RELATION_NAME[relationOf(stage.faction).status];
-  const rows = [['소속', cityOwner(stage) + rel], ['규모', `${isCapital(stage) ? '★수도 · ' : ''}${stage.kind === 'gate' ? '관문' : CITY_SIZES[citySize(stage)].name} · ${stage.grade} · ${THEME_NAME[stage.theme] || ''}`], ['특성', kindLine(stage)],
+  const rows = [['소속', cityOwner(stage) + rel], ['규모', `${isCapital(stage) ? '★수도 · ' : ''}${stage.kind === 'gate' ? '관문' : CITY_SIZES[citySize(stage)].name} · ${stage.grade} · ${fieldName(stage)}`], ['특성', kindLine(stage)],
     ['수비', ci ? ci.line1.replace('★ ', '') : `도시수비 ${guardCount(stage)}/${guardCap(stage)}명 · Lv${CITY_SIZES[citySize(stage)].level + cityKind(stage).lv}`], ['식량', `${foodOf(stage)}/${foodMax(stage)}${besieged(stage) ? ' · 포위당함' : ''} — 포위 군단마다 턴당 −1, 0 이면 굶주림${isDefenseCapital(stage) ? ` · 수도는 ${SIEGE.capital}개 군단 이상 포위, 항복 안 함` : ''}`], ['수비 장수', heroes.join(' · ') || '없음'],
     ['병종', mix.length ? mix.slice(0, 6).map(([n, c]) => `${n} ${c}`).join(' · ') : '없음'], ['연결', stage.links.map(id => { const t = stageById(id); return t ? `${t.name}(${t.owner === 'player' ? '아군' : t.faction === INDEP ? '독립' : t.faction})` : ''; }).filter(Boolean).join(' · ')]];
   const rp = mb(26, 38), fp = mb(30, 40), x = mb(240, 100), w = mb(800, 1080), maxH = mobile ? 708 : 680, base = mb(100, 96) + rows.length * rp + mb(30, 40), bottom = mb(64, TOUCH + 20);
