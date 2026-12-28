@@ -684,13 +684,14 @@ function startBattle(stage) {
   const aiGuest = resolveAiGuests(campaign.battle);
   const armies = stageArmies(campaign.battle, helpIds, aiGuest.join);
   const emptySlots = roster.reduce((n, c) => n + c.units.filter((x, i) => !x && i > 0).length, 0);
-  S = Sim.createBattle((Date.now() % 100000) + 1, { armies, mapSeed: campaign.battle ? campaign.battle.mapSeed : 7, theme: campaign.battle ? campaign.battle.theme : 'plains', wideRiver: !!(campaign.battle && campaign.battle.wideRiver), field: campaign.battle ? campaign.battle.field : '', routChance: campaign.battle ? ROUT_CHANCE[campaign.battle.grade] : 0.065, attackingTeam: campaign.invasion ? 'enemy' : 'player', surrenderSlots: emptySlots + (roster.length < ROSTER_MAX ? 17 : 0), aiGrow: aiGrow() }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE, S.theme);
+  S = Sim.createBattle((Date.now() % 100000) + 1, { armies, mapSeed: campaign.battle ? campaign.battle.mapSeed : 7, theme: campaign.battle ? campaign.battle.theme : 'plains', wideRiver: !!(campaign.battle && campaign.battle.wideRiver), field: campaign.battle ? campaign.battle.field : '', castle: !!campaign.battle && !isField(campaign.battle), routChance: campaign.battle ? ROUT_CHANCE[campaign.battle.grade] : 0.065, attackingTeam: campaign.invasion ? 'enemy' : 'player', surrenderSlots: emptySlots + (roster.length < ROSTER_MAX ? 17 : 0), aiGrow: aiGrow() }); battleTerrain();
   for (const A of S.armies.filter(A => A.ally)) { A.order = 'charge'; for (const u of A.units) { u.order = { type: 'charge' }; u.autoCharge = false; } }   // 동맹 AI 군단은 돌격 상태로 싸운다 (조작 불가)
   for (const A of S.armies) { const force = A.forceId != null && forceById(A.forceId), C = courtOf(force ? forceFaction(force) : A.team === 'player' ? playerFaction() : null).post; A.court = { atk: C.gen || 0, df: C.car || 0 }; }   // 대장군·거기장군
   if (startOrder !== 'idle') for (const A of S.armies) if (A.team === 'player' && !A.ally && !A.support) Sim.armyOrder(S, A, startOrder, A.ctrl);   // 명세 97 §9: 시작 명령 (원작 v1.10 '시작 시 부대 지시')
   for (const n of aiGuest.notes) S.events.push({ type: 'notice', team: 'enemy', text: n });
   if (helpIds.length) S.events.push({ type: 'notice', team: 'player', text: `동맹군 ${helpIds.length}군단이 함께 싸웁니다.` });
   if (campaign.battle) S.events.push({ type: 'notice', team: 'enemy', text: isField(campaign.battle) ? `${campaign.battle.name} 야전 (${fieldName(campaign.battle)}) · 도시 수비대 없이 ${campaign.battle.field === 'gate' ? '좁은 길목에서' : '성벽 밖에서'} 싸웁니다` : campaign.invasion ? `적 군단이 ${campaign.battle.name}을 침공했습니다! (${fieldName(campaign.battle)})` : `${campaign.battle.stage}지역 ${campaign.battle.name} · ${campaign.battle.grade} · ${fieldName(campaign.battle)} · ${campaign.battle.note}` + ` · 전투력 아군 ⚔${S.armies.filter(A => A.team === "player" && !A.support).reduce((n, A) => n + Sim.battlePower(A), 0)} / 적 ⚔${S.armies.filter(A => A.team === "enemy").reduce((n, A) => n + Sim.battlePower(A), 0)}` });
+  if (S.map.gateList) S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: campaign.invasion ? '성문이 부서지기 전에는 적이 들어오지 못합니다 · 성벽 너머로 쏘십시오' : '닫힌 성문은 돌격하면 부숩니다 · 성벽 너머로 쏘면 피해가 절반입니다' });
   { const start = S.events.filter(e => e.type === 'notice'); if (start.length) S.events = [{ type: 'notice', team: start.some(e => e.team === 'enemy') ? 'enemy' : 'player', title: '전투 시작', lines: [start[start.length - 1], ...start.slice(0, -1)].map(e => e.text) }, ...S.events.filter(e => e.type !== 'notice')]; }   // 시작 알림(전장 정보·수비군·동맹 참전)을 한 장으로 묶어 여러 번 누르지 않게 한다 — 전장 정보를 맨 위에
   mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = tutorialSeen ? -1 : 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
   layout(); snapCam(); saveCampaign();
@@ -2021,7 +2022,7 @@ const redeployWaitOf = A => Math.min(...A.units.filter(u => !u.dead && u.out && 
 const supportCount = () => supportArmies().length + redeployArmies().length;
 const START_ORDER_NAME = { idle: '자유', charge: '돌격', stop: '정지' };
 let startOrder = (() => { try { const v = localStorage.getItem('sgsp-start-order'); return START_ORDER_NAME[v] ? v : 'idle'; } catch (e) { return 'idle'; } })();   // 명세 97 §9
-const nextCorps = () => { const all = activePlayerArmies(), l = all.filter((A, i) => all.findIndex(B => corpsKey(B) === corpsKey(A)) === i), n = l.findIndex(A => corpsKey(A) === corpsKey(army())); return l[(n + 1) % l.length].id; };
+const nextCorps = () => { const all = activePlayerArmies(), l = all.filter((A, i) => all.findIndex(B => corpsKey(B) === corpsKey(A)) === i), n = l.findIndex(A => corpsKey(A) === corpsKey(army())); return (l[(n + 1) % l.length] || army()).id; };   // 내 군단이 모두 사라지고 도시 수비군만 싸우는 중이면 바꿀 군단이 없다
 const alive = u => Sim.live(u);
 let look = null, mini = null, miniPtr = -1;   // look: 미니맵으로 잠시 둘러보기, mini: 이번 프레임 미니맵 영역, miniPtr: 미니맵을 누르고 있는 포인터
 function lookAt(p) { look = { x: (p.x - mini.x) / mini.k, y: (p.y - mini.y) / mini.k, until: T + 4 }; }
@@ -2217,8 +2218,43 @@ function drawUnitStatus({u,x,y,head,top,ally,mine,other,compact},occupied) {
     label(u.name,tx,ty,size,hpCol(u.hp/u.maxHp,current),'center');
   }
 }
+// 명세 112 성문 — 임시 그림(Codex 가 다듬을 자리). 땅은 성문이 열린 모습으로 굽고, 닫힌 문은 성벽처럼 칸마다 소품으로 세운다. 무너지면 양옆 벽 소품을 걷고 잔해를 땅에 깐다
+const GATE_RISE = 40, gateSprites = new Map();
+function gateSprite(n, col, worn) {   // n: 문 너비(칸) / col: 왼쪽부터 몇째 칸 / worn: 0 멀쩡 · 1 금 감 · 2 부서지기 직전 · 3 잔해
+  const key = [n, col, worn].join(); if (gateSprites.has(key)) return gateSprites.get(key);
+  const D = SCENE_DENSITY, deep = TILE * 2, c = document.createElement('canvas'), g = c.getContext('2d'), box = (x, y, w, h, fill) => { g.fillStyle = fill; g.fillRect(x, y, w, h); };
+  c.width = TILE * D; c.height = (worn > 2 ? deep : deep + GATE_RISE) * D; g.scale(D, D);
+  let seed = 97 * col + 31 * n + 7; const rnd = m => (seed = seed * 16807 % 2147483647) % m;
+  if (worn > 2) for (let i = 0; i < 9; i++) { const x = rnd(TILE - 12), y = rnd(deep - 8), stone = i % 3 === 0; box(x + 1, y + 2, stone ? 8 : 14, 5, 'rgba(20,14,8,.45)'); box(x, y, stone ? 8 : 14, stone ? 6 : 3, stone ? '#a29883' : i % 2 ? '#7a5534' : '#5b3a20'); box(x, y, stone ? 8 : 14, 1, stone ? '#c4b99f' : '#a57746'); }
+  else {
+    box(0, 0, TILE, deep, '#6f4c2c'); for (let y = 0; y < deep; y += 8) { box(0, y, TILE, 1, '#94693f'); box(0, y + 7, TILE, 1, '#452d18'); } box(0, deep - 5, TILE, 5, '#a57746');   // 문루 바닥
+    for (let x = 0; x < TILE; x += 8) { box(x, deep, 8, GATE_RISE, x % 16 ? '#5b3a20' : '#684527'); box(x, deep, 1, GATE_RISE, '#35210f'); }   // 문짝
+    for (const y of [deep + 6, deep + GATE_RISE - 14]) { box(0, y, TILE, 6, '#4b525c'); box(0, y, TILE, 1, '#8b95a1'); for (let x = 4; x < TILE; x += 10) box(x, y + 2, 3, 3, '#b4bdc8'); }   // 쇠띠와 못
+    const mid = (n / 2 - col) * TILE; if (mid >= 0 && mid <= TILE) { box(mid - 1.5, deep, 3, GATE_RISE, '#1d1208'); box(mid - 9, deep + 17, 5, 5, '#d9b45c'); box(mid + 4, deep + 17, 5, 5, '#d9b45c'); }
+    for (let i = 0; i < worn * 3; i++) { const x = rnd(TILE - 6), y = deep + rnd(GATE_RISE - 14); box(x, y, 3 + worn, 9 + worn * 2, '#140c05'); box(x + 3 + worn, y + 2, 1, 6, '#c08a52'); }   // 뚫린 자국
+    box(0, deep + GATE_RISE - 3, TILE, 3, '#24170c');
+  }
+  gateSprites.set(key, c); return c;
+}
+function battleTerrain() {
+  const view = S.map.slice(); view.walls = S.map.walls; view.yard = S.map.yard; for (const [i, g] of S.map.gates || []) view[i] = g.path;
+  terrain = buildTerrain(view, Sim.MW, Sim.MH, TILE, S.theme); syncGates();
+}
+const gateWorn = g => g.hp > 0 ? Math.min(2, Math.floor((1 - g.hp / g.maxHp) * 3)) : g.broken ? 3 : 4;   // 4: 수비군이 열고 나간 문 (아무것도 없음)
+function syncGates() {   // 성문 상태가 바뀐 때만 소품을 다시 만든다
+  const M = S.map, key = (M.gateList || []).map(gateWorn).join(); if (!key || terrain.gateKey === key) return; terrain.gateKey = key;
+  terrain.objects = (terrain.objects || []).filter(o => !o.gate && (o.w !== TILE || M.walls.has(Sim.ti(o.x / TILE, o.base / TILE - 1))));   // 너비 한 칸짜리 소품은 성벽뿐이다
+  for (const g of M.gateList) {
+    const worn = gateWorn(g), wide = worn === 3 ? Sim.GATE.fall : 0, n = g.x1 - g.x0 + 1 + wide * 2, base = (g.y0 + 2) * TILE, h = TILE * 2 + (worn < 3 ? GATE_RISE : 0); if (worn > 3) continue;
+    for (let k = 0; k < n; k++) { const x = g.x0 - wide + k; if (x >= 0 && x < Sim.MW) terrain.objects.push({ gate: true, image: gateSprite(n, k, worn), x: x * TILE, y: base - h, w: TILE, h, base, sort: worn < 3 ? base - TILE * .6 : -1, alpha: 1 }); }
+  }
+}
+function drawGateBars() {   // 닫힌 성문의 이름과 남은 내구
+  for (const g of S.map.gateList || []) if (g.hp > 0) { const x = (g.x0 + g.x1 + 1) / 2 * TILE, y = g.y0 * TILE - GATE_RISE + 14; label('성문', x, y - 12, 15, COLORS.goldSel, 'center'); bar(x - 44, y, 88, 6, g.hp / g.maxHp, S.attacker === 'player' ? COLORS.danger : COLORS.ally); }
+}
 function drawWorld() {
-  if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)terrain=buildTerrain(S.map,Sim.MW,Sim.MH,TILE,S.theme);
+  if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)battleTerrain();
+  syncGates();
   const z = Z(), vw = VPW / z, vhh = vh / z, D = terrain.density || 1, camX = Math.round(cam.x * z) / z, camY = Math.round(cam.y * z) / z; wz = z; worldDraw = true;   // 화면 픽셀에 맞춰 움직여야 도트가 반짝이지 않는다
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.beginPath(); ctx.rect(LEFT_W, TB_H, VPW, vh); ctx.clip();
   ctx.fillStyle = COLORS.ink; ctx.fillRect(LEFT_W, TB_H, VPW, vh); ctx.drawImage(terrain, camX * D, camY * D, vw * D, vhh * D, LEFT_W, TB_H, VPW, vh);
@@ -2256,6 +2292,7 @@ function drawWorld() {
     if(!compact && (ally || u.hp<u.maxHp || u.isLeader))occupied.push({x,y:(head+top)/2,rx:u.r*1.2,ry:(head-top)/2});
   }
   for(const info of overlays)drawUnitStatus(info,occupied);
+  drawGateBars();
   for (const p of S.proj) { if (p.big) { ctx.save(); ctx.translate(p.x, p.y); ctx.scale(2, 2); ctx.translate(-p.x, -p.y); drawBattleProjectile(ctx, p); ctx.restore(); } else drawBattleProjectile(ctx, p); }   // 강궁 화살(p.big): 그리기 배율 2배
   for (const t of S.texts) { if (t.k && t.k !== 'sys' && !SHOW[t.k]) continue; ctx.globalAlpha = Math.min(1, t.t * 2); label(String(t.s), t.x, t.y, 18, t.col, 'center'); ctx.globalAlpha = 1; }
   ctx.restore(); wz = 1; worldDraw = false;
@@ -2496,7 +2533,7 @@ const STRAT_TUT = [
   ['들판과 포위', ['도시 사이 길마다 들판이 있습니다. 군단이 서면 적의 길을 막습니다.', '침공은 성에서 막거나, 져도 도시가 남는 들판에서 맞섭니다.', `포위: 도시 앞 들판에 진을 쳐 길을 막고 굶깁니다 (군단당 군량 −${SIEGE.cost}).`, '포위당하면 포위군이 선 들판을 공격해야 드나들 수 있습니다.'], [], []],
   ['외교', ['외교 버튼을 누르고 지도에서 세력 수도를 선택합니다.', '휴전·동맹·전쟁 중에서 고르고 성공 확률이 표시됩니다.', '거절당하면 그 세력과 3턴간 쿨다운이 있습니다.', '중립 세력의 도시에 들어가면 전쟁이 시작됩니다.'], [[1135, 338, 100, 36]], [[1141, 214, 121, 86]]],
   ['군량', ['군량 칩: 보유량/창고 용량. 창고가 차면 넘친 만큼 버려집니다.', '기동 군단은 병사 수만큼 유지비가 들고 이동하면 더 듭니다.', '이동하지 않고 아군 도시에 머문 군단은 병력이 보충됩니다.', '군량 0 이면 기근: 보충 중단, 2턴째부터 병사가 탈영합니다.'], [[1025, 220, 210, 44]], [[1012, 120, 250, 86]]],
-  ['전투와 포로', ['적 도시를 공격하면 도착한 턴에 교전이 시작됩니다.', '이름 있는 장수는 체력 0 이 되면 전사하거나 포박됩니다.', '포박한 적 장수는 전투 뒤 처형·포로·투항을 고릅니다.', '일반 병사의 전사·투항은 결과 화면에서 정리됩니다.'], [], []],
+  ['전투와 포로', ['적 도시에 도착하면 공성전입니다. 닫힌 성문을 부수고 들어갑니다.', '이름 있는 장수는 체력 0 이 되면 전사하거나 포박됩니다.', '포박한 적 장수는 전투 뒤 처형·포로·투항을 고릅니다.', '일반 병사의 전사·투항은 결과 화면에서 정리됩니다.'], [], []],
   ['저장과 편성', ['저장·로드는 전략 화면에서만 할 수 있습니다.', ['군단 편성에서 배치하고, 세력 장수 버튼(관계 상자 위)에서 상세를 봅니다.', '군단 편성에서 배치하고, 세력 현황 → 세력 장수에서 상세를 봅니다.'], '턴이 끝나면 턴 요약이 나오고 정찰로 도시를 살핍니다.', ['이 안내는 오른쪽 위 제목줄의 도움말 버튼으로 다시 봅니다.', '이 안내는 왼쪽 아래의 도움말 버튼으로 다시 봅니다.']], [[1025, 504, 210, 36], [1180, 26, 66, 30], [870, 604, 120, 32]], [[1012, 502, 250, 86], [10, 630, 86, 86], [104, 630, 160, 86]]],
   ['인사', ['인사 버튼에 도시 인재·포로·관직이 있습니다.', `도시 인재: 내 도시의 재야를 군량 ${RECRUIT.cost}로 등용합니다.`, '포로: 턴마다 한 번 투항을 권합니다.', '관직: 도시가 늘면 자리가 열립니다. 녹봉은 군량입니다.'], [[1135, 442, 100, 36]], [[1141, 402, 121, 86]]],
   ['병종 상성', [matchupChain() + '.', MU_RULE + '.', '장수 상세와 전투 정보창에 ▲강한 상대 ▼약한 상대로 나옵니다.', `장수는 Lv${Sim.GROW_LV.join('·')}에 병종 성장을 고릅니다 (군단 편성 → 장수 상세).`], [], []],
@@ -2852,7 +2889,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.469', 24, 30, 16, COLORS.silver2);
+  label('v0.1.470', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3933,6 +3970,7 @@ function drawRoster() {
 function drawMinimap() {
   const mh = mobile ? 190 : 150, mw = Math.round(mh * Sim.MW / Sim.MH), mx = VW - mw - 6, my = mobile ? 6 : TB_H + 6, k = mw / WW; mini = { x: mx, y: my, w: mw, h: mh, k };
   ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 0.92; ctx.drawImage(terrain.mini || terrain, mx, my, mw, mh); ctx.globalAlpha = 1; ctx.strokeStyle = COLORS.goldTrim; ctx.lineWidth = 2; ctx.strokeRect(mx,my,mw,mh);
+  for (const g of S.map.gateList || []) if (gateWorn(g) !== 4) { const pad = g.hp > 0 ? 0 : Sim.GATE.fall; ctx.fillStyle = g.hp > 0 ? '#c07a35' : '#8f8263'; ctx.fillRect(mx + (g.x0 - pad) * TILE * k, my + g.y0 * TILE * k, (g.x1 - g.x0 + 1 + pad * 2) * TILE * k, TILE * 2 * k); }   // 닫힌 성문 / 무너진 자리
   for (const e of S.units) if (alive(e)) { ctx.fillStyle = e.team === 'player' ? '#4fb0ff' : '#ff5a4a'; const s = e.isLeader ? 4 : 2.5; ctx.fillRect(mx + e.x * k - s / 2, my + e.y * k - s / 2, s, s); }
   const c = ctrlOf(); if (c && alive(c)) { ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 1.5; ctx.strokeRect(mx + c.x * k - 3.5, my + c.y * k - 3.5, 7, 7); }
   ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 1.5; ctx.strokeRect(mx + cam.x * k, my + cam.y * k, VPW / Z() * k, vh / Z() * k); ctx.restore();

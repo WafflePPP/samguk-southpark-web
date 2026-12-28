@@ -397,7 +397,10 @@ const battlePower = A => A.units.filter(u => !u.dead && !u.fled).reduce((n, u) =
 // ---------- 지형 / 격자 ----------
 // 명세 106: 공성전·관문전 전장. 수비하는 쪽(team) 앞에 두께 2칸 벽을 세운다. 벽·절벽 판정은 바위와 같고, 그림용으로 m.walls(칸 → 1 벽·2 성문 탑)와 m.yard(성 안 줄 범위)를 남긴다
 const SIEGE_GATES = [[[4, 8], [16, 23], [31, 35]], [[7, 14], [25, 32]], [[2, 8], [17, 22], [29, 34]]];   // 성문이 열린 칸(가로): 정문+옆문 2 / 쌍문 / 정문+무너진 벽 2
-function buildWalls(m, field, armies, seed, team, path) {   // path: 성문·길에 까는 칸 — 강변 전장의 ROAD 는 얕은 물로 그려지므로 풀밭을 쓴다
+// 명세 112: 도시(castle)의 입구는 모두 닫힌 성문이다. 부서질 때까지 칸은 바위라 이동·돌진 판정이 벽과 같다. m.gates(닫힌 칸 → 성문) · m.gateList(전부) · m.fort([벽 윗줄, 아랫줄, 성 밖 쪽 부호])
+// hp: 부서질 때까지 맞는 횟수 (능력치와 무관해 초반·후반에 걸리는 시간이 같다) / hero: 이름 있는 장수의 한 번 / shot: 궁병·군사의 위력 / cover: 성 밖에서 성 안을 쏠 때의 피해 배율 / cost: 길찾기에서 닫힌 성문 한 칸이 더 먹는 걸음 / fall: 함께 무너지는 양옆 벽 칸 수 / side: 수비 군단끼리 이 칸보다 가까우면 앞뒤로 선다 (설계값, 측정은 명세 112)
+const GATE = { hp: 60, hero: 3, shot: 0.5, cover: 0.5, cost: 3, fall: 2, side: 7 };
+function buildWalls(m, field, armies, seed, team, path, castle) {   // path: 성문·길에 까는 칸 — 강변 전장의 ROAD 는 얕은 물로 그려지므로 풀밭을 쓴다
   const flip = y => team === 'enemy' ? y : MH - 1 - y;   // 적 수비 기준으로 계산하고 아군 수비면 위아래를 뒤집는다
   const box = armies.filter(a => !a.support && !a.reserve).map(a => [a.at[0], flip(a.at[1]), a.team]), busy = (x, y) => box.some(([bx, by]) => Math.abs(x - bx) <= 3 && Math.abs(y - by) <= 5);
   const top = Math.min(30, Math.max(24, ...box.filter(b => b[2] === team).map(b => b[1] + 6))), at = (x, y) => flip(y) * MW + x, mid = [13, 20, 26][seed % 3];
@@ -413,9 +416,13 @@ function buildWalls(m, field, armies, seed, team, path) {   // path: 성문·길
   }
   for (const [a, b] of gates) for (let y = top - 5; y <= top + 8; y++) for (const x of [(a + b) >> 1, ((a + b) >> 1) + 1]) if (m[at(x, y)] !== ROAD) m[at(x, y)] = path;   // 성문을 지나는 길 (강의 여울은 그대로)
   if (field === 'siege') m.yard = team === 'enemy' ? [0, top] : [MH - top, MH];
+  if (castle) {
+    const lo = Math.min(flip(top), flip(top + 1)); m.fort = [lo, lo + 1, team === 'enemy' ? 1 : -1]; m.gates = new Map();
+    m.gateList = gates.map(([x0, x1]) => { const g = { x0, x1, y0: lo, path, hp: GATE.hp, maxHp: GATE.hp }; for (const y of [lo, lo + 1]) for (let x = x0; x <= x1; x++) { m[y * MW + x] = ROCK; m.gates.set(y * MW + x, g); } return g; });
+  }
   return m;
 }
-function genMap(seed = 7, armies = ARMIES, theme = 'riverside', wideRiver = false, field = '', team = 'enemy') {   // 명세 69: 옛 가로 맵(64x40)을 만든 뒤 (x,y)→(y,63-x) 로 전치한다 — 난수 순서·지형 통계 보존
+function genMap(seed = 7, armies = ARMIES, theme = 'riverside', wideRiver = false, field = '', team = 'enemy', castle = false) {   // 명세 69: 옛 가로 맵(64x40)을 만든 뒤 (x,y)→(y,63-x) 로 전치한다 — 난수 순서·지형 통계 보존
   const MW = 64, MH = 40; let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const m = new Uint8Array(MW * MH), set = (x, y, t) => { if (x >= 0 && y >= 0 && x < MW && y < MH) m[y * MW + x] = t; };
   const forests = theme === 'plains' ? 8 : theme === 'mountain' ? 16 : theme === 'fortress' ? 6 : 22;
@@ -436,10 +443,13 @@ function genMap(seed = 7, armies = ARMIES, theme = 'riverside', wideRiver = fals
   for (const a of armies) for (let y = -4; y <= 4; y++) for (let x = -5; x <= 5; x++) { const tx = 63 - a.at[1] + x, ty = a.at[0] + y; if (tx >= 0 && ty >= 0 && tx < MW && ty < MH && m[ty * MW + tx] !== WATER && m[ty * MW + tx] !== ROAD) m[ty * MW + tx] = GRASS; }
   for (let y = 0; y < MH; y++) for (const x of [0, 1, MW - 2, MW - 1]) if (m[y * MW + x] === ROCK) m[y * MW + x] = GRASS;
   const out = new Uint8Array(MW * MH); for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) out[(63 - x) * MH + y] = m[y * MW + x];
-  return walled ? buildWalls(out, field, armies, seed, team, theme === 'riverside' ? GRASS : ROAD) : out;
+  return walled ? buildWalls(out, field, armies, seed, team, theme === 'riverside' ? GRASS : ROAD, castle) : out;
 }
 const ti = (tx, ty) => ty * MW + tx;
 const inMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < MW && ty < MH;
+const gateAt = (S, i) => S.map.gates && S.map.gates.get(i);   // 닫힌 성문
+const beyond = (S, u, e, h) => u.team !== S.attacker && (!h || fortSide(S, h.ty) < 0) && fortSide(S, e.ty) > 0;   // 줄을 선(또는 자리 h 가 성 안인) 수비 병사에게 성 밖의 적 — 쏘기만 하고 쫓아 나가지 않는다. 서 있는 칸으로 보면 틈에 한 걸음 나온 병사가 줄줄이 새어 나간다
+const fortSide = (S, ty) => { const F = S.map.fort; return !F ? 0 : ty < F[0] ? -F[2] : ty > F[1] ? F[2] : 0; };   // 1 성 밖 / -1 성 안 / 0 벽 줄이거나 성이 없는 전장
 const okTile = (S, tx, ty) => inMap(tx, ty) && S.map[ti(tx, ty)] !== ROCK && S.map[ti(tx, ty)] !== WATER;
 const tileOf = (x, y) => clamp(Math.floor(y / TILE), 0, MH - 1) * MW + clamp(Math.floor(x / TILE), 0, MW - 1);
 const tcx = t => (t + 0.5) * TILE, tcy = t => (t + 0.5) * TILE + 8;   // 발 위치는 칸 중앙보다 8px 아래 (몸이 칸 안에 들어오도록)
@@ -453,7 +463,8 @@ function astar(S, u, gtx, gty, dyn) {   // 타일 A* (8방향). dyn: 다른 유�
   prof.astar++; let g = ti(gtx, gty); const s = ti(u.tx, u.ty);
   if (!okTile(S, gtx, gty)) { let best = -1, bd = 1e9; for (let i = 0; i < MW * MH; i++) if (okTile(S, i % MW, i / MW | 0)) { const d = Math.hypot(i % MW - gtx, (i / MW | 0) - gty); if (d < bd) { bd = d; best = i; } } g = best; }
   if (s === g) return [];
-  const ok = i => S.map[i] !== ROCK && S.map[i] !== WATER && (!dyn || i === g || S.occ[i] === 0 || S.occ[i] === u.id || sameTeam(S, u, S.occ[i]));
+  const gates = !retreating(u) && (u.team === S.attacker && u.cls !== 'cleric' || !S.map.breached) && S.map.gates || null;   // 닫힌 성문도 (돌아가는 셈 치고) 길로 본다. 칠 수 없는 쪽은 뚫린 곳이 생기면 그리로만 다닌다
+  const ok = i => (S.map[i] !== ROCK && S.map[i] !== WATER || gates && gates.has(i)) && (!dyn || i === g || S.occ[i] === 0 || S.occ[i] === u.id || sameTeam(S, u, S.occ[i]));
   const gc = new Float32Array(MW * MH).fill(1e9), from = new Int32Array(MW * MH).fill(-1), closed = new Uint8Array(MW * MH), heap = [[0, s]];
   gc[s] = 0;
   const h = i => { const dx = Math.abs(i % MW - g % MW), dy = Math.abs((i / MW | 0) - (g / MW | 0)); return Math.max(dx, dy) + 0.41 * Math.min(dx, dy); };
@@ -468,7 +479,7 @@ function astar(S, u, gtx, gty, dyn) {   // 타일 A* (8방향). dyn: 다른 유�
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dy) continue; const nx = cx + dx, ny = cy + dy; if (!inMap(nx, ny)) continue;
       const n = ti(nx, ny); if (!ok(n) || closed[n] || !diagOk(S, cx, cy, dx, dy)) continue;
-      const cost = gc[c] + (dx && dy ? 1.41 : 1) * (S.map[n] === FOREST ? 1.6 : 1);
+      const cost = gc[c] + (dx && dy ? 1.41 : 1) * (S.map[n] === FOREST ? 1.6 : 1) + (gates && gates.has(n) ? GATE.cost : 0);
       if (cost < gc[n]) { gc[n] = cost; from[n] = c; push([cost + h(n), n]); }
     }
   }
@@ -510,7 +521,7 @@ function createBattle(seed = 1, opts = {}) {
     if (unique.has(u.name)) throw new Error(u.name + ': 고유 장수는 한 명만 편성할 수 있습니다.');
     unique.add(u.name);
   }
-  const S = { t: 0, attacker: opts.attackingTeam || 'player', map: genMap(opts.mapSeed || 7, armyDefs, opts.theme, !!opts.wideRiver, opts.field, opts.attackingTeam === 'enemy' ? 'player' : 'enemy'), theme: opts.theme || 'riverside', occ: new Int32Array(MW * MH), units: [], armies: [], proj: [], later: [], fx: [], texts: [], events: [], talked: new Set(), over: null, rnd, nextId: 1, auto: !!opts.auto, routChance: opts.routChance ?? 0.065, tactics: opts.tactics ?? AIDEF.tactics, retreatScale: opts.retreatScale ?? AIDEF.retreat, surrenderSlots: opts.surrenderSlots || 0, lock: { player: 0, enemy: 0 }, lockAI: { player: 0, enemy: 0 }, stats: { kills: 0, lost: 0, fled: 0, levelups: 0 } };
+  const S = { t: 0, attacker: opts.attackingTeam || 'player', map: genMap(opts.mapSeed || 7, armyDefs, opts.theme, !!opts.wideRiver, opts.field, opts.attackingTeam === 'enemy' ? 'player' : 'enemy', !!opts.castle), theme: opts.theme || 'riverside', occ: new Int32Array(MW * MH), units: [], armies: [], proj: [], later: [], fx: [], texts: [], events: [], talked: new Set(), over: null, rnd, nextId: 1, auto: !!opts.auto, routChance: opts.routChance ?? 0.065, tactics: opts.tactics ?? AIDEF.tactics, retreatScale: opts.retreatScale ?? AIDEF.retreat, surrenderSlots: opts.surrenderSlots || 0, lock: { player: 0, enemy: 0 }, lockAI: { player: 0, enemy: 0 }, stats: { kills: 0, lost: 0, fled: 0, levelups: 0 } };
   const cnt = {}; let enemyField = 0, reserves = false;
   armyDefs.forEach((d, ai) => {
     const members = [];
@@ -774,7 +785,7 @@ function healTo(from, t, amt) { const was = t.hp; t.hp = Math.min(t.maxHp, t.hp 
 function hurt(S, from, t, dmg) {
   if (!live(t) || dmg <= 0) return;
   const opposed = from && from.team !== t.team, tier = opposed ? matchup(from.category, t.category) : 0;
-  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t); }
+  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t); if (t.team !== S.attacker && fortSide(S, t.ty) < 0 && fortSide(S, from.ty) > 0) dmg *= GATE.cover; }
   { const real = Math.min(dmg, t.hp); rp(t).t += real; if (opposed) rp(from).d += real; }
   t.hp -= dmg; t.flash = 0.12; t.lastHurt = S.t;
   if (opposed) gainCombatXp(S, from, 1);
@@ -888,7 +899,7 @@ const isBack = x => x.range > 0 || x.cls === 'cleric';   // 후열: 궁병·법�
 function canSwap(S, u, n) {   // 가만히 서 있는(이동·공격·돌진 중이 아니고 적과 맞붙지도 않은) 같은 편이 그 칸에 있으면 자리를 맞바꿔 지나갈 수 있다
   const o = n && S.units[S.occ[ti(n.tx, n.ty)] - 1];
   return o && o !== u && o.team === u.team && live(o) && (o !== o.army.ctrl || (S.auto && !o.manual)) && !(isBack(u) && !isBack(o) && u.order.type !== 'retreat' && u.order.type !== 'flee') &&   // 수동 조작 중인 캐릭터는 AI 가 밀지 못한다
-     !o.mv && !o.dashQ && o.anim <= 0 && o.stun <= 0 && !S.units.some(e => live(e) && e.team !== o.team && cheb(o, e) <= 1) && diagOk(S, u.tx, u.ty, n.tx - u.tx, n.ty - u.ty) ? o : null;
+     !o.mv && !o.dashQ && o.anim <= 0 && o.stun <= 0 && !(S.t - o.gateT < 0.5) && !S.units.some(e => live(e) && e.team !== o.team && cheb(o, e) <= 1) && diagOk(S, u.tx, u.ty, n.tx - u.tx, n.ty - u.ty) ? o : null;
 }
 function beginSwap(S, a, b) {   // 두 유닛이 서로의 칸으로 동시에 이동 (점유표는 도착할 때 한꺼번에 갱신) → 어느 순간에도 한 칸에 둘이 멈춰 있지 않다
   const dur = Math.max(stepDur(S, a, b.tx, b.ty), stepDur(S, b, a.tx, a.ty));
@@ -928,6 +939,22 @@ function advanceMove(S, u, dt) {
     const o = m.swap; fin(u); if (o && o.mv && o.mv.swap === u) fin(o);   // 맞바꾸기는 둘이 함께 끝난다
   }
 }
+function hitGate(S, u, g) {   // 닫힌 성문 앞: 공격 측은 성문을 친다. 성직자와 수비 측은 기다리고, 수비 측은 남은 적이 몇 안 되면(소탕) 열고 나간다
+  u.gateT = S.t; u.stuck = 0; if (u.team !== S.attacker && u.army.mop) return openGate(S, g, false);
+  if (u.team !== S.attacker || u.cls === 'cleric') { u.waitT = 0.3; return; }
+  const x = clamp(u.x, (g.x0 + 0.5) * TILE, (g.x1 + 0.5) * TILE), y = (g.y0 + 1) * TILE; u.face = Math.atan2(y - u.y, x - u.x); if (u.cdT > 0) return;
+  u.cdT = u.cd; u.attackT = S.t; u.anim = 0.28; u.actionKind = u.range > 0 ? 'melee' : 'attack'; tire(u, 'hit');
+  g.hp -= (u.named ? GATE.hero : 1) * (u.range > 0 ? GATE.shot : 1) * ftMul(u);
+  S.fx.push({ kind: 'spark', x, y: y - 14, ang: u.face, col: '#e0b070', count: 6, t: 0.24, max: 0.24 }); if (g.hp <= 0) openGate(S, g, true);
+}
+function openGate(S, g, broken) {   // 한 번 열린 성문은 그 전투 동안 열려 있다. broken: 부서지면 양옆 벽도 함께 무너져 틈이 넓어진다
+  const wide = broken ? GATE.fall : 0, first = !S.map.breached; g.hp = 0; g.broken = broken; S.map.breached = true;
+  for (const y of [g.y0, g.y0 + 1]) for (let x = Math.max(0, g.x0 - wide); x <= Math.min(MW - 1, g.x1 + wide); x++) { const i = ti(x, y); if (gateAt(S, i) === g || S.map.walls.has(i)) { S.map[i] = g.path; S.map.gates.delete(i); S.map.walls.delete(i); } }
+  for (const v of S.units) v.path = null;   // 모두 길을 다시 찾는다
+  const x = (g.x0 + g.x1 + 1) / 2 * TILE, y = (g.y0 + 1) * TILE; text(S, x, y - 50, broken ? '성문 파괴!' : '성문 열림', '#ffd34d'); if (!broken) return;
+  ring(S, x, y, 90, '#e0b070', 0.6); for (let i = g.x0 - wide; i <= g.x1 + wide; i += 2) S.fx.push({ kind: 'dust', x: tcx(i), y, r: 14, t: 0.7, max: 0.7 });
+  if (first) notice(S, S.attacker, S.attacker === 'player' ? '성문을 부쉈습니다! 성 안으로 들어가십시오.' : '성문이 부서졌습니다! 적이 성 안으로 들어옵니다.');
+}
 function sidestep(S, u, gx, gy) {   // 앞이 막혔을 때: 목표에 더 가까워지는 빈 인접 칸, 오래 막혔으면 아무 빈 칸
   let best = null, bd = u.stuck > 1.5 ? 1e9 : Math.hypot(u.tx - gx, u.ty - gy);
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -946,9 +973,9 @@ function stepToward(S, u, gx, gy) {   // 목표 칸 쪽으로 한 칸 내딛는�
   if (u.tx === gx && u.ty === gy) return 'arrived';
   if (u.waitT > 0 || u.root > 0) return 'blocked';
   const gk = ti(gx, gy), phasing = u.passT > 0, free = n => n && (S.occ[ti(n.tx, n.ty)] === 0 || !!canSwap(S, u, n));
-  let nxt = u.pathGoal === gk && u.path && u.path[0] || null;
+  let nxt = u.pathGoal === gk && u.path && u.path[0] || null, held = false;
   if (!free(nxt)) {
-    if (u.repathT > 0 && u.stuck < 1.5) { u.path = null; nxt = null; }   // 재탐색 간격 0.3초 (오래 막혔으면 무시)
+    if (u.repathT > 0 && (u.stuck < 1.5 || S.map.fort)) { u.path = null; nxt = null; held = !!S.map.fort; }   // 재탐색 간격 0.3초 (오래 막혔으면 무시). 성 전투는 성문 앞줄이 길어 넘어가기까지 늘 이 간격을 지킨다
     else {
       u.repathT = 0.3; u.path = astar(S, u, gx, gy, !phasing); u.pathGoal = gk; nxt = u.path && u.path[0];
       if (phasing && u.path) { while (u.path[0] && S.occ[ti(u.path[0].tx, u.path[0].ty)]) u.path.shift(); nxt = u.path[0] || null; }
@@ -958,7 +985,8 @@ function stepToward(S, u, gx, gy) {   // 목표 칸 쪽으로 한 칸 내딛는�
       }
     }
   }
-  let hop = false; if (!nxt) { const h = hopOver(S, u, gx, gy); if (h) { nxt = h; hop = true; u.path = null; } }
+  const gate = nxt && gateAt(S, ti(nxt.tx, nxt.ty)); if (gate) { hitGate(S, u, gate); return 'blocked'; }
+  let hop = false; if (!nxt && !held) { const h = hopOver(S, u, gx, gy); if (h) { nxt = h; hop = true; u.path = null; } }
   if (!nxt) { u.waitT = 0.05 + cur.rnd() * 0.05; u.stuck += u.waitT; return 'blocked'; }
   if (u.path && u.path[0] === nxt) u.path.shift();
   const ally = S.occ[ti(nxt.tx, nxt.ty)] ? canSwap(S, u, nxt) : null;
@@ -967,7 +995,7 @@ function stepToward(S, u, gx, gy) {   // 목표 칸 쪽으로 한 칸 내딛는�
 }
 const retreating = u => !!u.order && (u.order.type === 'retreat' || u.order.type === 'flee');   // 후퇴·도주 중: 다른 행동(공격·특수기·마법·이동 입력·집중 공격)을 할 수 없다
 function leave(S, u) {   // 후퇴(아군: 출발 시점에 가까운 위·아래 가장자리로 철수, 쪽은 고정 / 적: 위쪽 가장자리 도주) — 도착하면 필드에서 사라진다
-  if (u.team === 'player' && !u.order.side) u.order.side = u.ty < MH / 2 ? -1 : 1;   // 쪽은 명령 객체에 저장 → 새 명령이면 다시 정한다
+  if (u.team === 'player' && !u.order.side) u.order.side = S.attacker === 'player' && fortSide(S, u.ty) > 0 || u.ty >= MH / 2 ? 1 : -1;   // 성 밖의 공격군은 늘 아래(자기 쪽)로. 쪽은 명령 객체에 저장 → 새 명령이면 다시 정한다
   const side = u.order.side;   // 되돌리려면 이 줄을 -1 고정으로
   const gy = u.team === 'player' ? (side < 0 ? 1 : MH - 2) : 1;
   if (u.team === 'player' ? (side < 0 ? u.ty <= 1 : u.ty >= MH - 2) : u.ty <= 1) {
@@ -1092,19 +1120,19 @@ function flankTarget(S, u) {   // 명세 103: 군단은 접전 중인데 자리 
   if (!u.army.contact || !inLine(S, u)) return u.flank = null;
   if (S.t < (u.flankT || 0)) return u.flank && live(u.flank) && u.flank.team !== u.team ? u.flank : null;
   u.flankT = S.t + 0.8;
-  const cav = u.category === 'cavalry', r = cav && openEnemy(S, u, null, LINE.sortie, isBack) || openEnemy(S, u, null, cav ? LINE.sortie : LINE.wrap);
+  const cav = u.category === 'cavalry', r = cav && openEnemy(S, u, null, LINE.sortie, e => isBack(e) && !beyond(S, u, e)) || openEnemy(S, u, null, cav ? LINE.sortie : LINE.wrap, e => !beyond(S, u, e));
   return u.flank = r ? r.target : null;
 }
 function fightAtHome(S, u, h) {   // 자리(h)를 지키며 싸운다: 붙은 적은 그 자리에서, 자리 근처 적은 나가서, 그 밖이면 자리로 돌아간다
   if (u.range > 0) {   // 원거리: 사거리 안이면 쏘고, 자리에서 사거리+LINE.shoot 칸 안에 적이 있으면 그만큼만 다가가 쏜다
     const t = pickTarget(S, u, u.range / TILE, false); if (t && inReach(u, t)) { engage(S, u, t, false); return; }
-    if (cheb(u, h) <= LINE.shoot) { let n = null, bd = u.range / TILE + LINE.shoot; for (const e of S.units) if (live(e) && e.team !== u.team) { const d = Math.hypot(e.tx - h.tx, e.ty - h.ty); if (d < bd) { bd = d; n = e; } } if (n) { stepToward(S, u, n.tx, n.ty); return; } }
-    if (u.army.contact && inLine(S, u)) { const n = nearestEnemy(S, u, LINE.sortie * TILE); if (n) { stepToward(S, u, n.tx, n.ty); return; } }   // 명세 103: 전선이 옮겨 가 자리에서 닿는 적이 없으면 따라가 쏜다
+    if (cheb(u, h) <= LINE.shoot) { let n = null, bd = u.range / TILE + LINE.shoot; for (const e of S.units) if (live(e) && e.team !== u.team && !beyond(S, u, e, h)) { const d = Math.hypot(e.tx - h.tx, e.ty - h.ty); if (d < bd) { bd = d; n = e; } } if (n) { stepToward(S, u, n.tx, n.ty); return; } }
+    if (u.army.contact && inLine(S, u)) { const n = nearestEnemy(S, u, LINE.sortie * TILE); if (n && !beyond(S, u, n, h)) { stepToward(S, u, n.tx, n.ty); return; } }   // 명세 103: 전선이 옮겨 가 자리에서 닿는 적이 없으면 따라가 쏜다
   }
   else {
     const adj = pickTarget(S, u, 1.5, false); if (adj && cheb(u, adj) <= 1) { engage(S, u, adj, false); return; }
     const R = u.category === 'cavalry' ? LINE.reachCav : u.lineFront ? LINE.reach : LINE.reachBack;
-    if (cheb(u, h) <= R + 1) { let t = null, bd = R + 1; for (const e of S.units) if (live(e) && e.team !== u.team) { const d = cheb(h, e); if (d < bd || d === bd && t && cheb(u, e) < cheb(u, t)) { bd = d; t = e; } } if (t) { engage(S, u, t, true); return; } }
+    if (cheb(u, h) <= R + 1) { let t = null, bd = R + 1; for (const e of S.units) if (live(e) && e.team !== u.team && !beyond(S, u, e, h)) { const d = cheb(h, e); if (d < bd || d === bd && t && cheb(u, e) < cheb(u, t)) { bd = d; t = e; } } if (t) { engage(S, u, t, true); return; } }
     const f = flankTarget(S, u); if (f) { engage(S, u, f, true); return; }
   }
   h = standTile(S, h); if (!h) return;
@@ -1118,8 +1146,14 @@ function formation(S, u, t) {   // 앵커(조작 장수·대장)를 따르는 �
   fightAtHome(S, u, h);
 }
 function initOrg(A, m) { let x = 0, y = 0; for (const u of m) { x += u.tx - u.slot.dx; y += u.ty - u.slot.dy; } A.org = { tx: Math.round(x / m.length), ty: Math.round(y / m.length) }; A.lineT = 0; A.movedT = cur ? cur.t : 0; }   // 기준점 = 병사들 (현재 칸 - 자기 슬롯) 평균
+function fortLimit(S, A, y) {   // 명세 112: 수비 진형은 성벽 뒤에 서고 side 칸 안의 앞에 같은 편 군단이 있으면 세 줄씩 뒤로 물러 선다 (겹치면 자리다툼으로 병사들이 떤다). 공격 진형은 첫 성문이 부서질 때까지 앞 두 줄만 성 안에 자리를 둔다 (그 자리로 가려고 성문을 친다)
+  const F = S.map.fort, hold = A.team !== S.attacker; if (!F || !hold && S.map.breached) return y;
+  const s = F[2], reach = Math.max(...A.units.filter(live).map(u => (hold ? s : -s) * u.slot.dy)), edge = s > 0 ? F[0] - (hold ? 1 : 2) : F[1] + (hold ? 1 : 2);
+  const ahead = hold ? S.armies.filter(B => B !== A && B.team === A.team && B.org && Math.abs(B.org.tx - A.org.tx) < GATE.side && ((B.org.ty - A.org.ty) * s || A.id - B.id) > 0).length : 0, max = edge - (hold ? s : -s) * reach - s * 3 * ahead;
+  return s > 0 ? hold ? Math.min(y, max) : Math.max(y, max) : hold ? Math.max(y, max) : Math.min(y, max);
+}
 function marchArmies(S) {   // 진형 교전 중인 군단의 기준점: 적과 맞닿으면 멈추고, 병사 60% 가 자리에 있으면 가장 가까운 적 쪽으로 한 칸
-  const alive = { player: 0, enemy: 0 }; for (const u of S.units) if (live(u)) alive[u.team]++;
+  const alive = { player: 0, enemy: 0 }; for (const u of S.units) if (live(u) || !u.dead && !u.fled && (u.army.state === 'reserve' || u.army.state === 'support')) alive[u.team]++;   // 아직 오지 않은 예비대·지원군도 센다 — 선발대만 보고 성문을 열고 나가지 않게
   for (const A of S.armies) {
     A.mop = alive[A.team === 'player' ? 'enemy' : 'player'] <= Math.max(LINE.mop, Math.floor(alive[A.team] / 6));   // 소탕: 남은 적이 3명 이하이거나 우리 수의 1/6 이하 — 진형 자리만 지키다 끝나지 않는 전투를 막는다
     const m = A.units.filter(u => live(u) && inLine(S, u)); if (!m.length) { A.org = null; A.contact = false; continue; }
@@ -1131,11 +1165,11 @@ function marchArmies(S) {   // 진형 교전 중인 군단의 기준점: 적과 
     const contact = front.some(u => { const h = lineHome(A, u); return foes.some(e => melee.length ? cheb(h, e) <= 1 || cheb(u, e) <= 1 : Math.hypot(h.tx - e.tx, h.ty - e.ty) * TILE <= u.range * 0.9); });   // 근접 병사가 있으면 근접 접촉, 원거리뿐이면 사거리에서 멈춘다
     A.contact = contact;
     if (S.t - (A.movedT || 0) < LINE.wait && m.filter(u => cheb(u, lineHome(A, u)) <= 1).length < m.length * LINE.gather) continue;   // 모이기를 기다리되 2초 넘게 멈추지는 않는다 (가장자리에 눌린 자리 등으로 영영 못 모이는 교착 방지)
-    const B = S.armies.find(B => B !== A && B.team === A.team && B.org && Math.abs(B.org.tx - A.org.tx) < LINE.spread && Math.abs(B.org.ty - A.org.ty) < 3);   // 같은 편 군단과 겹치면 옆으로 비켜 전선을 넓힌다 (겹친 두 진형은 자리 다툼만 하고 절반이 놀았다)
+    const B = (!S.map.fort || A.team === S.attacker) && S.armies.find(B => B !== A && B.team === A.team && B.org && Math.abs(B.org.tx - A.org.tx) < LINE.spread && Math.abs(B.org.ty - A.org.ty) < 3);   // 같은 편 군단과 겹치면 옆으로 비켜 전선을 넓힌다 (겹친 두 진형은 자리 다툼만 하고 절반이 놀았다). 성을 지키는 군단은 비키지 않고 뚫린 곳 뒤로 모인다 (fortLimit) — 모두 성벽 뒤 한 줄이라, 비키면 먼 성문의 군단이 끝내 오지 못한다
     if (B) { const sx = Math.sign(A.org.tx - B.org.tx) || (A.id < B.id ? -1 : 1), nx = A.org.tx + sx; if (nx > LINE.edge && nx < MW - 1 - LINE.edge) { A.org = { tx: nx, ty: A.org.ty }; A.movedT = S.t; continue; } }
     if (contact && (!melee.length || front.some(u => { const h = lineHome(A, u); return foes.some(e => cheb(h, e) <= 1 || cheb(u, h) <= LINE.reach && cheb(u, e) <= 1); }))) continue;   // 자리 근처의 접전만 군단을 세운다 — 멀리 나간 병사 한 명이 군단 전체를 묶지 않게 (명세 103)
     let t = null, bd = 1e9; for (const e of foes) { const d = Math.hypot(e.tx - A.org.tx, e.ty - A.org.ty); if (d < bd) { bd = d; t = e; } }
-    A.org = { tx: clamp(A.org.tx + Math.sign(t.tx - A.org.tx), 0, MW - 1), ty: clamp(A.org.ty + Math.sign(t.ty - A.org.ty), 0, MH - 1) }; A.movedT = S.t;
+    A.org = { tx: clamp(A.org.tx + Math.sign(t.tx - A.org.tx), 0, MW - 1), ty: fortLimit(S, A, clamp(A.org.ty + Math.sign(t.ty - A.org.ty), 0, MH - 1)) }; A.movedT = S.t;
   }
 }
 // ---------- 군사 AI (치유 장수의 군단 추종 · 군사의 후열 유지) ----------
@@ -1302,7 +1336,7 @@ function updateProj(S, dt) {
     else { p.left -= st; if (p.left <= 0) { p.done = true; continue; } }
     p.x += sx; p.y += sy;
     if (p.kind === 'ball') continue;
-    if (S.map[tileOf(p.x, p.y + 12)] === ROCK) { p.done = true; continue; }   // 바위는 화살·마법을 막는다
+    { const i = tileOf(p.x, p.y + 12); if (S.map[i] === ROCK && !(S.map.walls && S.map.walls.has(i)) && !gateAt(S, i)) { p.done = true; continue; } }   // 바위는 화살·마법을 막는다. 성벽과 성문은 넘어간다 (명세 112)
     for (const e of S.units) {
       if (!live(e) || e.team === p.team || (p.hit && p.hit.has(e))) continue;
       if (Math.hypot(e.x - p.x, e.y - e.r * 1.4 - p.y) < e.r + 4) {
@@ -1341,6 +1375,7 @@ function enemyAI(S) {
     const tr = A.trig, ref = A.leader || A.units.find(live);
     let go = S.t >= tr.t || (tr.after != null && S.armies[tr.after].routed) || A.units.some(u => live(u) && u.hp < u.maxHp);
     if (!go && ref) for (const e of S.units) if (live(e) && e.team === 'player' && dist(ref, e) < tr.near * TILE) { go = true; break; }
+    if (!go && S.map.gateList && S.attacker === 'player') go = S.map.gateList.some(g => g.hp < g.maxHp);   // 명세 112: 성문이 맞으면 모두 나선다
     if (!go && S.map.walls && S.attacker === 'player') { if (S.wokeAt == null && S.armies.some(B => B.team === 'enemy' && B.state === 'advance')) S.wokeAt = S.t; go = S.t > S.wokeAt + 2; }   // 명세 106: 성·관문 수비군은 한 군단이 나서면 2초 뒤 모두 나선다 (하나씩 깨어나면 관문이 들판보다 뚫기 쉽고, 동시에 나서면 너무 어렵다)
     if (!go && ref && S.tactics >= 2) for (const B of S.armies) if (B.team === 'enemy' && B.state === 'advance' && B.leader && live(B.leader) && S.units.some(p => p.team === 'player' && live(p) && dist(B.leader, p) <= 8 * TILE && dist(ref, p) <= 12 * TILE)) { go = true; break; }   // 협공: 다른 군단이 교전 중이고 그 지점이 12칸 안이면 시간표보다 먼저 합류 (AI-B-07)
     // 시작 직후(1초 안) 참전은 멈춤 알림 없이 '진격!' 글자만 — 전투 시작 카드 뒤에 바로 또 누르지 않게
@@ -1402,8 +1437,9 @@ function takeControl(S, u) {
 }
 function control(S, u, dx, dy) { if (retreating(u)) return; takeControl(S, u); u.ctrlIn = { dx, dy, t: S.t }; }   // 자동 중 수동 입력 시 조작 장수 본인만 멈춘다
 function directMove(S, u, dx, dy) {
-  if (u.root > 0) return;   // 속박(거미줄) 중에는 걷지 못한다
+  if (u.root > 0 || !dx && !dy) return;   // 속박(거미줄) 중에는 걷지 못한다. 방향이 없으면 아래 통과 반복이 끝나지 않는다
   let nx = u.tx + dx, ny = u.ty + dy; u.face = Math.atan2(dy, dx);
+  const gate = inMap(nx, ny) && gateAt(S, ti(nx, ny)); if (gate) { cur = S; hitGate(S, u, gate); return; }
   let eid = inMap(nx, ny) ? S.occ[ti(nx, ny)] : 0;
   if (eid && u.passT > 0) while (eid && okTile(S, nx + dx, ny + dy) && diagOk(S, nx, ny, dx, dy)) { nx += dx; ny += dy; eid = S.occ[ti(nx, ny)]; }
   const e = eid && S.units.find(x => x.id === eid);
@@ -1483,6 +1519,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { HP_X, BATTLE_LIMIT, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, GROW, GROW_LV, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { HP_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, GROW, GROW_LV, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
