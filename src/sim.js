@@ -464,6 +464,7 @@ function combatStat(S, u, key) {
   if (u.dismounted) { if (key === 'aa') value += DISMOUNT.aa; else if (key === 'sp') value *= DISMOUNT.sp; }   // 명세 97 §8 병종 전환
   if (u.meleeMode && key === 'atk') value *= MELEE_MODE_ATK;
   const L = LEAD_KEYS[key] && u.army && u.army.leader; if (L && L !== u && live(L)) value *= 1 + leadPct(L, key) / 100;   // 명세 97 §6 리더쉽: 군단장이 전장에 있으면 군단원 AT·DF·AR·DR 가산
+  const C = u.army && u.army.court; if (C && C[key]) value *= 1 + C[key] / 100;   // 명세 105 관직: 대장군(AT)·거기장군(DF) 가산
   for (const a of S.units) if (a !== u && live(a) && a.team === u.team && dist(a, u) <= AURA_RANGE) { const A = (TITLE_EFFECT[a.subclass] || {}).aura; if (A && A.stats.includes(key) && (!A.cats || A.cats.includes(u.category))) value *= 1 + A.pct * (key === 'sp' ? 1 : titleMul(a)) / 100; }
   return value;
 }
