@@ -72,16 +72,32 @@ const MAP_MOUNTAINS = [
 const OLD_STAGE = { chenliu: ['조조군 수도', 5], ye: ['원소군 수도', 13], puyang: ['연주 전초', 17], xiaopei: ['서주 서쪽 관문 도시', 23], guangling: ['강가 관문', 37], xiapi: ['여포군 수도', 47], xuchang: ['예주 영천군', 43] };
 // 191년 10월 독립 도시의 실제 주인(표시용). 공백 = 주인 없는 땅 (삼국지14 PK 위키: 낙양·허창 공백, 복양 유대, 북해 공융, 광릉 장초, 여남 공주)
 const INDEP = '독립', INDEP_LORD = { puyang: '유대', changyi: '유대', dingtao: '유대', xiaopei: '도겸', langya: '도겸', donghai: '도겸', guangling: '장초', beihai: '공융', linzi: '초화', jinan: '초화', ji: '유우', zhuo: '유우', runan: '공주', qiao: '원술', xuchang: '공백', luoyang: '공백', hulao: '공백', hangu: '동탁', hongnong: '동탁', tongguan: '동탁', changan: '동탁' };
-// 전장 종류(명세 106): 주(州)마다 관문전·공성전·평지전이 하나 이상. 지형 f(성채)는 공성전, g(관문)는 관문전이고 아래 도시를 더한다 (설계 판단)
-const PASS_FIELDS = ['handan', 'yuyang', 'jinan', 'dingtao', 'guangling', 'runan'], SIEGE_FIELDS = ['jinyang', 'beiping', 'xiangping', 'pingyuan'];
+// 전장 종류(명세 106·111): 도시는 모두 공성전, 이름이 관(關)인 네 곳은 관문전. 야전은 도시 사이 들판(FIELDS)에서 한다
 const STAGES = STAGE_ROWS.map(([stage, id, name, region, faction, x, y, t, level, d, links]) => ({
   id, name, region, faction, stage, level, grade: { 초: '초급', 중: '중급', 상: '상급', 최: '최상' }[d], note: INDEP_LORD[id] ? (INDEP_LORD[id] === '공백' ? '주인 없는 땅' : INDEP_LORD[id] + ' 영지') : OLD_STAGE[id] ? OLD_STAGE[id][0] : `${region} 거점`,
   kind: t === 'g' ? 'gate' : 'city', theme: { p: 'plains', r: 'riverside', w: 'riverside', m: 'mountain', f: 'fortress', g: 'fortress' }[t], ...(t === 'w' ? { wideRiver: true } : {}),
-  field: t === 'g' || PASS_FIELDS.includes(id) ? 'gate' : t === 'f' && id !== 'hongnong' || SIEGE_FIELDS.includes(id) ? 'siege' : 'plain',
+  field: t === 'g' ? 'gate' : 'siege',
   x, y, owner: faction === '여포' ? 'player' : 'enemy', links: links ? links.split(' ') : [], mapSeed: OLD_STAGE[id] ? OLD_STAGE[id][1] : 100 + stage,
   ...(['xiapi', 'ye', 'chenliu', 'pingyuan', 'jinyang', 'beiping', 'xiangping'].includes(id) ? { capital: true } : {}),
 }));
 for (const s of STAGES) for (const id of s.links) { const t = STAGES.find(x => x.id === id); if (!t) throw new Error(`${s.id}: 없는 도시 ${id}`); if (!t.links.includes(s.id)) t.links.push(s.id); }   // 길은 양방향
+const MAP_ROAD_BENDS = {   // 명세84 굽은 길 경유점(v0.1.400: x −440 이동)
+  'huguan|luoyang': [[960,850],[830,940]],
+  'ji|nanpi': [[1330,500]], 'nanpi|beiping': [[1470,570]],
+  'beihai|xiapi': [[1680,1000]],   // 명세 94: 진양-계·업-진류·평원-북해 길을 지워 엇갈리거나 크게 도는 길이 없다
+  'xiapi|guangling': [[1690,1210]],
+};
+// 들판(명세 111): 길마다 가운데에 하나. 도시가 아니므로 STAGES(소유·승리 조건·저장)와 따로 둔다. 황하를 건너면 나루, 산맥 옆이면 산길, 관이 없는 여섯 주는 길 하나가 고개(관문전)
+const PASS_ROADS = ['handan|ye', 'beiping|yuyang', 'beihai|jinan', 'chenliu|dingtao', 'guangling|xiapi', 'runan|xuchang'];
+const FIELD_KIND = { gate: ['고개', 'mountain'], ferry: ['나루', 'riverside'], hill: ['산길', 'mountain'], plain: ['들판', 'plains'] };
+const FIELDS = STAGES.flatMap(a => a.links.filter(id => a.id < id).map(id => {
+  const b = STAGES.find(s => s.id === id), key = a.id + '|' + id, { x, y } = mapRoadMiddle(a, b), pairs = p => p.slice(1).map((q, i) => [p[i], q]), side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const ferry = pairs(mapRoadPoints(a, b)).some(([p, q]) => pairs(YELLOW_RIVER).some(([r, s]) => side(r, s, p) * side(r, s, q) < 0 && side(p, q, r) * side(p, q, s) < 0));
+  const hill = a.theme === 'mountain' && b.theme === 'mountain' || MAP_MOUNTAINS.some(m => Array.from({ length: m.n }, (_, i) => Math.hypot(m.x + i * m.dx - x, m.y + i * m.dy - 20 - y)).some(d => d < 120));
+  const [word, theme] = FIELD_KIND[PASS_ROADS.includes(key) ? 'gate' : ferry ? 'ferry' : hill ? 'hill' : 'plain'], low = a.level < b.level ? a : b;
+  return { id: 'f:' + key, name: `${a.name}·${b.name} ${word}`, kind: 'field', word, region: low.region, faction: null, owner: 'field', stage: low.stage, grade: low.grade, theme, field: word === '고개' ? 'gate' : 'plain', x, y, links: [a.id, id], mapSeed: 200 + a.stage * 40 + b.stage };
+}));
+const PLACES = new Map([...STAGES, ...FIELDS].map(s => [s.id, s]));
 const INITIAL_FACTIONS = STAGES.map(s => s.faction);
 // 주(州) 12개 (명세73·84): 표시·평정 표식용 파생 데이터. 이동·전투·외교·승리는 도시 단위 그대로이고 저장 필드는 없다.
 const PROVINCES = ['병주', '기주', '유주', '청주', '연주', '서주', '예주', '사례'].map(name => ({ name, ids: STAGES.filter(s => s.region === name).map(s => s.id) }));
@@ -130,7 +146,8 @@ const RECRUIT = { cost: 15, base: 0.4, kin: 0.3, max: 0.9, cool: 3, ai: 0.1, aiK
 const roninInit = () => Object.fromEntries(Object.entries(RONIN_191).map(([k, at]) => [k, { at, cool: 0 }]));
 const START_HEROES = Object.fromEntries(Object.entries(FACTION_HEROES).map(([f, l]) => [f, l.filter(k => debutTurn(k) <= 1)]));
 { const assigned = Object.values(FACTION_HEROES).flat(); if (new Set(assigned).size !== assigned.length || assigned.some(key => !Sim.U[key]) || Object.keys(HERO_191).some(k => !assigned.includes(k))) throw new Error('장수 세력 배치표가 중복되었거나 장수 정보가 없습니다.'); }
-const stageById = id => STAGES.find(s => s.id === id);
+const stageById = id => PLACES.get(id);   // 도시 또는 들판
+const isField = s => s.kind === 'field', fieldOf = (a, b) => stageById('f:' + [a, b].sort().join('|')), fieldsBy = id => FIELDS.filter(f => f.links.includes(id));
 // 군단 편성 (명세 55): 기동 군단 수 = 장수 수 × 30%(최소 1). 군주가 첫 군단장, 군단장은 나머지 중 등급 높은 순. 남는 장수는 등급순 snake 분배로 슬롯 6·12(7·13번째 칸)·1·2·3·4·5… 에 배치. 3번째마다 원정군.
 const CORPS_RATIO = 0.3, CORPS_COUNT = { '원소': 4, '조조': 2, '여포': 2, '유비': 2 }, MEMBER_SLOTS = [6, 12, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17];
 const gradeMul = k => Sim.GRADE_MUL[Sim.GRADE[k]];
@@ -176,7 +193,7 @@ const WAR_DECAY_EVERY = 2;   // 전쟁 중 호감도 -1 은 N턴마다 (명세 6
 const WAR_DRIFT_FLOOR = -80;   // 전쟁이 길어져도 시간만으로는 -80 까지만 내려간다 (-100 은 점령·파기 같은 사건으로만) — 장기전 포화 완화(설계값)
 const WAR_COST = { neutral: 5, truce: 25, ally: 40 };   // 선전포고·휴전 파기·동맹 파기가 호감도를 깎는 양 (영토 침범은 중립 10)
 const FACTION_ALLIES = {};   // 조조–유비는 초기 관계만 동맹. 고정하지 않아 외교로 파기 가능
-const FIELD_NAME = { gate: '관문전', siege: '공성전' }, fieldName = s => FIELD_NAME[s.field] || { mountain: '산악전', riverside: '강변전' }[s.theme] || '평지전';   // 명세 106: 전장 종류
+const FIELD_NAME = { gate: '관문전', siege: '공성전' }, fieldName = s => FIELD_NAME[s.field] || { mountain: '산악전', riverside: '강변전' }[s.theme] || '평지전';   // 명세 106·111: 전장 종류
 const FACTION_STYLE = {
   '여포': { main: '#202126', light: '#e5e7eb', dark: '#8a90a6' },
   '원소': { main: '#d2a82e', light: '#fff0a3', dark: '#705616' },
@@ -453,7 +470,9 @@ function restoreCampaign(data) {
     held.add(p.key);
   }
   const unavailable = new Set([...held, ...cp.fallen]);
-  if (data.roster.some(c => c.units.some(k => unavailable.has(k))) || data.enemyForces.some(f => !Array.isArray(f.army.units) || f.army.units.some(k => unavailable.has(k)))) return false;
+  if (data.enemyForces.some(f => !Array.isArray(f.army.units))) return false;
+  for (const c of data.roster) { c.growth ||= []; c.units.forEach((k, i) => { if (unavailable.has(k)) c.units[i] = c.growth[i] = null; }); fixCorpsLeader(c); }   // v0.1.468 까지는 포로가 등장 시기에 한 번 더 나올 수 있었다: 군단 쪽을 지우고 연다
+  for (const f of data.enemyForces) { const { units, growth = [] } = f.army; for (let i = units.length - 1; i >= 0; i--) if (unavailable.has(units[i])) { units.splice(i, 1); growth.splice(i, 1); } fixForceLeader(f); }
   const guardMax = (s, i, total) => Math.min(Sim.ARMY_MAX, total - i * Sim.ARMY_MAX), slotsFor = total => Math.ceil(total / Sim.ARMY_MAX);   // 수도 정원·도시 등급 정원·v0.1.352 이전 도시 크기 정원 어느 쪽이든 허용 — 수도 여부는 복원 뒤에야 알 수 있다 (크기 정원 저장은 아래 migrateGuardSizes 가 등급 정원으로 바꾼다)
   const stageSizes = s => [GUARD_GRADE[s.grade].units, CITY_SIZES[citySize(s)].units, ...capitalSizes()];
   const guardOk = f => { const s = stageById(f.home), i = +String(f.id).split(':')[2], sizes = s && stageSizes(s); return !!s && sizes.some(c => i < slotsFor(c) && f.maxUnits === guardMax(s, i, c)); };
@@ -560,7 +579,7 @@ function rosterArmies() {
   const armies = Sim.ARMIES.filter(a => a.team === 'player').map(a => ({ ...a, ...corpsData(active), name: corpsName(active), leader: active.units[0], corps: active.id }));
   roster.forEach((corps, corpsIndex) => {
     const battle = campaign.battle;
-    if (corps === active || !combatReadyCorps(corps) || battle && corps.at !== battle.id && !battle.links.includes(corps.at)) return;
+    if (corps === active || !combatReadyCorps(corps) || battle && !reaches(playerFaction(), corps.at, battle)) return;
     armies.push({ team: 'player', name: corpsName(corps), leader: corps.units[0], ...corpsData(corps), at: [18 + corpsIndex * 2, 58], corps: corps.id, support: true });
   });
   return armies;
@@ -671,7 +690,7 @@ function startBattle(stage) {
   if (startOrder !== 'idle') for (const A of S.armies) if (A.team === 'player' && !A.ally && !A.support) Sim.armyOrder(S, A, startOrder, A.ctrl);   // 명세 97 §9: 시작 명령 (원작 v1.10 '시작 시 부대 지시')
   for (const n of aiGuest.notes) S.events.push({ type: 'notice', team: 'enemy', text: n });
   if (helpIds.length) S.events.push({ type: 'notice', team: 'player', text: `동맹군 ${helpIds.length}군단이 함께 싸웁니다.` });
-  if (campaign.battle) S.events.push({ type: 'notice', team: 'enemy', text: campaign.invasion ? `적 군단이 ${campaign.battle.name}을 침공했습니다! (${fieldName(campaign.battle)})` : `${campaign.battle.stage}지역 ${campaign.battle.name} · ${campaign.battle.grade} · ${fieldName(campaign.battle)} · ${campaign.battle.note}` + ` · 전투력 아군 ⚔${S.armies.filter(A => A.team === "player" && !A.support).reduce((n, A) => n + Sim.battlePower(A), 0)} / 적 ⚔${S.armies.filter(A => A.team === "enemy").reduce((n, A) => n + Sim.battlePower(A), 0)}` });
+  if (campaign.battle) S.events.push({ type: 'notice', team: 'enemy', text: isField(campaign.battle) ? `${campaign.battle.name} 야전 (${fieldName(campaign.battle)}) · 도시 수비대 없이 ${campaign.battle.field === 'gate' ? '좁은 길목에서' : '성벽 밖에서'} 싸웁니다` : campaign.invasion ? `적 군단이 ${campaign.battle.name}을 침공했습니다! (${fieldName(campaign.battle)})` : `${campaign.battle.stage}지역 ${campaign.battle.name} · ${campaign.battle.grade} · ${fieldName(campaign.battle)} · ${campaign.battle.note}` + ` · 전투력 아군 ⚔${S.armies.filter(A => A.team === "player" && !A.support).reduce((n, A) => n + Sim.battlePower(A), 0)} / 적 ⚔${S.armies.filter(A => A.team === "enemy").reduce((n, A) => n + Sim.battlePower(A), 0)}` });
   { const start = S.events.filter(e => e.type === 'notice'); if (start.length) S.events = [{ type: 'notice', team: start.some(e => e.team === 'enemy') ? 'enemy' : 'player', title: '전투 시작', lines: [start[start.length - 1], ...start.slice(0, -1)].map(e => e.text) }, ...S.events.filter(e => e.type !== 'notice')]; }   // 시작 알림(전장 정보·수비군·동맹 참전)을 한 장으로 묶어 여러 번 누르지 않게 한다 — 전장 정보를 맨 위에
   mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = tutorialSeen ? -1 : 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
   layout(); snapCam(); saveCampaign();
@@ -746,8 +765,8 @@ const corpsPow = corps => Sim.corpsPower(corps.units, 'player', corps.growth);
 const forcePow = force => Sim.corpsPower(force.army.units, 'enemy', force.army.growth);
 const enemyPowerAt = stage => allForces().filter(f => f.active && f.at === stage.id && forceFaction(f) !== playerFaction()).reduce((n, f) => n + forcePow(f), 0);
 const enemyRolesAt = stage => { const n = guardsAt(stage).reduce((sum, f) => sum + f.army.units.length, 0), spec = { ...CITY_SIZES[citySize(stage)], units: guardCap(stage) }, mobile = enemyForces.filter(f => f.active && f.at === stage.id).length + roster.filter(c => c.at === stage.id && c.units.some(Boolean)).length; return `${spec.name} · 수비 ${n}/${spec.units}명 Lv${spec.level} · 기동 ${mobile}`; };
-// 어떤 도시에 개입할 수 있는 아군 군단(같은 도시 또는 연결된 도시)의 전투력 합 — 침공 대응 규칙과 같은 범위
-const playerPowerNear = stage => roster.filter(c => combatReadyCorps(c) && (c.at === stage.id || stage.links.includes(c.at))).reduce((n, c) => n + corpsPow(c), 0) + (stage.owner === "player" || isAllyCity(stage) ? guardsAt(stage).reduce((n, f) => n + forcePow(f), 0) : 0);
+// 어떤 곳에 개입할 수 있는 아군 군단(같은 곳, 또는 막히지 않은 이웃)의 전투력 합 — 침공 대응 규칙과 같은 범위
+const playerPowerNear = stage => roster.filter(c => combatReadyCorps(c) && reaches(playerFaction(), c.at, stage)).reduce((n, c) => n + corpsPow(c), 0) + (stage.owner === "player" || isAllyCity(stage) ? guardsAt(stage).reduce((n, f) => n + forcePow(f), 0) : 0);
 const AI_RULE = { attack: 1.2, defend: 0.8, retreat: 0.1, expedition: 5, tactics: 1 };   // AI 고정 규칙값 (명세 81, 옛 '보통'). attack: 침공은 집결 전력이 상대 대응 전력의 1.2배 이상일 때만 / defend: 위협 전력이 자기 도시 전력의 0.8배 이상이면 자리를 지킨다 / expedition: 원정 보충 주기(턴) / tactics·retreat: 전투 AI 기본값(Sim.AIDEF 초깃값과 같음)
 // 적 군단 한 부대의 행동 결정: 진군(advance) 또는 대기(hold). 판단 근거를 함께 돌려준다.
 const breaksPeace = s => !!s && s.owner === 'enemy' && !!s.faction && ['neutral', 'truce'].includes(relationOf(s.faction).status);   // 군단이 들어서면 전쟁이 되는 도시 (중립·휴전 세력)
@@ -759,6 +778,7 @@ function enemyTakesCity(stage) {   // 아군 도시가 적에게 넘어가면 �
   const f = enemyForces.find(x => x.active && x.at === stage.id && relationOf(forceFaction(x)).status === 'war');
   if (f) { for (const x of enemyForces) if (!x.fac) x.fac = forceFaction(x); stage.faction = forceFaction(f); captureAffinity(stage.faction, playerFaction(), stage, stage.id === playerCapital()); }
   stage.owner = 'enemy'; resetCityGuards(stage, captureRatio(stage)); relocateCapitals();
+  for (const c of roster) if (c.at === stage.id && c.units.some(Boolean)) sendBack(c);   // 싸울 장수가 없어 끼지 못한 군단도 빼앗긴 성에 남지 않는다
 }
 const isAllyCity = s => !!s && s.owner === 'enemy' && !!s.faction && relationOf(s.faction).status === 'ally';
 const hostsPlayer = s => !!s && s.owner === 'enemy' && s.faction && relationOf(s.faction).status === 'ally' && roster.some(c => c.units.some(Boolean) && c.at === s.id);   // 아군 군단이 주둔한 동맹 도시
@@ -767,9 +787,10 @@ function aiPassable(faction, s) {   // 이동 중 지나갈 수 있는 도시: �
   if (!s.faction || s.faction === faction || alliedFactions(faction, s.faction)) return true;
   return aiRel(faction, s.faction).status === 'war' && !factionDead(s.faction);
 }
-function routeVia(from, to, ok) {   // 중간 도시가 ok 를 만족하는 경로만 (도착 도시는 검사하지 않음)
+const nextOf = (id, to) => { const s = stageById(id), g = stageById(to); return g && isField(g) && g.links.includes(id) ? s.links.concat(to) : s.links; };   // 이웃한 곳. 들판은 지나는 길이라 목적지일 때만 센다
+function routeVia(from, to, ok, road = () => true) {   // 중간 도시가 ok 를, 모든 길이 road 를 만족하는 경로만 (도착 도시는 ok 를 검사하지 않음)
   const q = [[from]], seen = new Set([from]);
-  while (q.length) { const path = q.shift(), id = path[path.length - 1]; if (id === to) return path; for (const n of stageById(id).links) if (!seen.has(n) && (n === to || ok(stageById(n)))) { seen.add(n); q.push(path.concat(n)); } }
+  while (q.length) { const path = q.shift(), id = path[path.length - 1]; if (id === to) return path; for (const n of nextOf(id, to)) if (!seen.has(n) && (n === to || ok(stageById(n))) && road(id, n)) { seen.add(n); q.push(path.concat(n)); } }
   return [];
 }
 // 명세 63c 목표 도시 점수화: 플레이어와 전쟁 중인 세력은 수도 직행 대신 세력당 턴 1회 점수가 높은 플레이어 도시를 목표로 삼는다 (AI 끼리 목표는 그대로).
@@ -806,11 +827,11 @@ const AI_PLAYER_BIAS = { on: false, hops: 1 };
 function aiPickTarget(faction, here) {   // 이 세력이 전쟁 중인 상대의 도시 중 지나갈 수 있는 가장 가까운 곳 (같으면 플레이어 우선)
   const goals = [];
   if (relationOf(faction).status === 'war') goals.push({ id: AI_GOAL.on ? aiPlayerGoal(faction) : playerCapital(), kind: 'player' });
-  for (const c of roster) if (relievable(c, faction)) goals.push({ id: c.at, kind: 'player' });   // 구원: 우리 도시를 포위한 플레이어 군단
+  for (const s of factionStages(faction)) if (s !== here && sealed(s, faction)) goals.push({ id: s.id, kind: besiegersOf(s).some(x => !x.army) ? 'player' : 'ai', relief: true });   // 구원: 포위당한 우리 도시
   for (const other of aiFactions()) if (other !== faction && !factionDead(other) && !alliedFactions(faction, other) && aiRel(faction, other).status === 'war') for (const s of factionStages(other)) goals.push({ id: s.id, kind: 'ai' });
   for (const s of factionStages(INDEP)) goals.push({ id: s.id, kind: 'ai' });   // 독립 도시는 늘 목표
   let best = null;
-  for (const goal of goals) { const path = routeVia(here.id, goal.id, s => aiPassable(faction, s)), eff = path.length - (AI_PLAYER_BIAS.on && goal.kind === 'player' ? AI_PLAYER_BIAS.hops : 0); if (path.length > 1 && (!best || eff < best.eff || eff === best.eff && goal.kind === 'player')) best = { path, kind: goal.kind, eff }; }
+  for (const goal of goals) { const path = routeVia(here.id, goal.id, s => aiPassable(faction, s)), eff = path.length - (goal.relief ? 0.5 : 0) - (AI_PLAYER_BIAS.on && goal.kind === 'player' ? AI_PLAYER_BIAS.hops : 0); if (path.length > 1 && (!best || eff < best.eff || eff === best.eff && goal.kind === 'player')) best = { path, kind: goal.kind, eff }; }
   return best;
 }
 function aiPressure(key, ratio) {   // 같은 목표 앞에서 집결만 하며 교착한 턴 수가 늘면 요구 전력비를 낮춘다 (턴당 -0.08, 최저 ×0.7) — 호각인 두 수도가 영원히 마주 보는 교착 방지
@@ -834,18 +855,51 @@ function aiAdjMass(force, here, faction, next) {
   const cities = here.links.filter(id => id !== next.id).map(id => { const fs = enemyForces.filter(f => f.active && f !== force && f.at === id && forceFaction(f) === faction && f.role !== 'garrison' && !(f.rest > 0) && !aiEngaged(f)); return { fs, pow: fs.reduce((n, f) => n + forcePow(f), 0) }; }).filter(c => c.pow > 0).sort((a, b) => b.pow - a.pow).slice(0, AI_MASS.maxAdj);
   return cities.length ? { pow: Math.round(AI_MASS.adjW * cities.reduce((n, c) => n + c.pow, 0)), forces: cities.flatMap(c => c.fs) } : null;
 }
+const fieldFoe = (id, faction) => { const foes = hostileAt(id, faction); return (foes.some(x => !x.army) ? playerPowerNear(stageById(id)) : 0) + foes.reduce((n, x) => n + (x.army ? forcePow(x) : 0), 0); };   // 그 들판에서 맞붙을 상대 전력
+function siegeThreat(s, faction) {   // 포위군을 칠 수 있는 상대 전력: 성안 기동 군단 + 이웃에서 올 수 있는 가장 강한 한 무리
+  const by = {}; for (const x of mapArmies()) if (warring(faction, armyFaction(x)) && touches(x.at, s)) by[x.at] = (by[x.at] || 0) + armyPow(x);
+  const inside = by[s.id] || 0; delete by[s.id]; return inside + Math.max(0, ...Object.values(by));
+}
+const AI_LEAVE = 1.2;   // 명세 111 (설계값): 상대가 이 배수 이상 강하면 들판의 AI 군단이 물러난다
+const invadeRatio = (force, faction) => AI_RULE.attack * aiEase(force) * (grainOf(faction) < ECON.hungry ? 1.2 : 1) * aiAffF(faction) * aiStyle(faction).attack;   // 플레이어 도시를 칠 때 요구하는 전력비
+function fieldDecision(force, here, faction, base) {   // 들판에 섰거나 포위당한 AI 군단의 판단 (명세 111). 보통 때처럼 판단하면 되면 null
+  const { own } = base, ease = aiEase(force), home = () => refuge(faction, here.id, force.prevAt), leave = why => { const to = home(); return to ? { ...base, act: 'advance', mode: '철수', to, reason: why } : { ...base, act: 'hold', mode: '대기', reason: '돌아갈 도시 없음' }; };
+  if (!isField(here)) {   // 포위당한 도시 안: 포위군을 이길 만하면 출격, 아니면 버틴다. 다른 곳으로는 나갈 수 없다
+    const camp = campsAgainst(here, faction)[0]; if (!camp) return sealed(here, faction) ? { ...base, act: 'hold', mode: '방어', reason: '포위당함' } : null;
+    const def = fieldFoe(camp, faction), ratio = AI_RULE.attack * ease;
+    return own >= def * ratio ? { ...base, act: 'advance', mode: '출격', to: camp, def, reason: `성안 ${own} ≥ 포위군 ${def}×${ratio.toFixed(2)}` } : { ...base, act: 'hold', mode: '방어', def, reason: `포위당함 · 성안 ${own} < 포위군 ${def}×${ratio.toFixed(2)}` };
+  }
+  if (hostileAt(here.id, faction).length) return campaign.movement.some(m => m.to === here.id) ? { ...base, act: 'hold', mode: '교전', reason: '같은 들판에 적 군단' } : leave('같은 들판에 적 군단');   // 이번 턴에 들어온 적과는 싸운다. 관계가 바뀌어 갑자기 적이 된 상대에게서는 물러난다
+  const s = force.siege && stageById(force.siege); if (!s || !touches(here.id, s) || !warring(faction, stageFaction(s))) force.siege = null;
+  const vsMe = relationOf(faction).status === 'war'; if (vsMe && base.threat >= own * AI_LEAVE) return leave(`상대 ${base.threat} ≥ ${own}×${AI_LEAVE}`);
+  if (!force.siege) return null;
+  const mine = s.owner === 'player', def = mine ? playerPowerNear(s) : allForces().filter(f => f.active && f.at === s.id && forceFaction(f) === s.faction).reduce((n, f) => n + forcePow(f), 0), ratio = mine ? invadeRatio(force, faction) : Math.min(aiPressure(s.id + '|' + pairKey(faction, s.faction), AI_RULE.attack), AI_RULE.attack * ease);
+  if (own >= def * ratio) return { ...base, act: 'advance', mode: '침공', to: s.id, def, reason: `포위군 ${own} ≥ 수비 ${def}×${ratio.toFixed(2)}` };
+  const foe = siegeThreat(s, faction), town = force.prevAt && stageById(force.prevAt), risk = vsMe && town && stageFaction(town) === faction ? playerPowerNear(town) : 0;   // 비워 두고 온 도시가 위험하면 돌아간다
+  if (foe >= own * AI_LEAVE) return leave(`상대 ${foe} ≥ 포위군 ${own}×${AI_LEAVE}`);
+  if (risk > 0 && risk >= (own + guardsAt(town).reduce((n, f) => n + forcePow(f), 0)) * AI_RULE.defend / ease) return leave(`${town.name} 위협 ${risk}`);
+  return { ...base, act: 'hold', mode: '포위', to: s.id, def, reason: `포위군 ${own} < 수비 ${def}×${ratio.toFixed(2)}` };
+}
 function enemyDecision(force) {
   if (force.role === 'garrison') force.at = force.home;
   const here = stageById(force.at), own = enemyForces.filter(f => f.active && f.at === here.id && forceFaction(f) === forceFaction(force) && f.role !== 'garrison').reduce((n, f) => n + forcePow(f), 0), threat = playerPowerNear(here), mine = forcePow(force), faction = forceFaction(force), relation = relationOf(faction), base = { own, threat, mine, from: here.id, to: null };
   if (factionDead(faction)) return { ...base, act: 'hold', mode: '멸망', reason: '세력 소멸' };
   if (force.role === 'garrison') return { ...base, act: 'hold', mode: '수비', reason: '도시 방어 전담' };
-  if ((force.rest || 0) > 0) return { ...base, act: 'hold', mode: '휴식', reason: `패전 후 ${force.rest}턴 재정비` };
+  if ((force.rest || 0) > 0 && !isField(here)) return { ...base, act: 'hold', mode: '휴식', reason: `패전 후 ${force.rest}턴 재정비` };
+  const open = fieldDecision(force, here, faction, base); if (open) return open;
   const tgt = aiPickTarget(faction, here);
+  if (!tgt && isField(here)) { const to = refuge(faction, here.id, force.prevAt); if (to) return { ...base, act: 'advance', mode: '복귀', to, reason: '들판에서 할 일 없음' }; }
   if (!tgt) { const w = relation.status === 'neutral' ? '중립' : relation.status === 'ally' ? '동맹' : relation.status === 'truce' ? '휴전' : '대기'; return { ...base, act: 'hold', mode: w, reason: relation.status === 'war' ? '갈 수 있는 전쟁 상대 도시 없음' : '전쟁 상대 없음 · 도시 수비만 수행' }; }
   const next = stageById(tgt.path[1]); base.to = next.id;
-  if (tgt.kind === 'player' && threat > 0 && threat >= (own + guardsAt(here).filter(f => forceFaction(f) === faction).reduce((n, f) => n + forcePow(f), 0)) * AI_RULE.defend / aiEase(force)) return { ...base, act: 'hold', mode: '방어', reason: `아군 위협 ${threat} ≥ 주둔 ${own}×${(AI_RULE.defend / aiEase(force)).toFixed(2)}` };
+  if (tgt.kind === 'player' && !isField(here) && threat > 0 && threat >= (own + guardsAt(here).filter(f => forceFaction(f) === faction).reduce((n, f) => n + forcePow(f), 0)) * AI_RULE.defend / aiEase(force)) return { ...base, act: 'hold', mode: '방어', reason: `아군 위협 ${threat} ≥ 주둔 ${own}×${(AI_RULE.defend / aiEase(force)).toFixed(2)}` };
+  const stop = stepTo(faction, here.id, next.id);
+  if (stop !== next.id) {   // 길을 막은 군단이나 포위군이 있다: 이길 만하면 그 들판에서 싸운다
+    if (stop === here.id) return { ...base, act: 'hold', mode: '대기', reason: '길이 막힘' };
+    const def = fieldFoe(stop, faction), ratio = AI_RULE.attack * aiEase(force), relief = next.owner === 'enemy' && next.faction === faction;
+    return own >= def * ratio ? { ...base, to: stop, act: 'advance', mode: relief ? '구원' : '침공', def, reason: `집결 ${own} ≥ ${stageById(stop).name} ${def}×${ratio.toFixed(2)}` } : { ...base, act: 'hold', mode: '집결', def, reason: `집결 ${own} < ${stageById(stop).name} ${def}×${ratio.toFixed(2)}` };
+  }
   if (next.owner === 'player' || hostsPlayer(next)) {
-    const def = playerPowerNear(next), affF = aiAffF(faction), ratio = AI_RULE.attack * aiEase(force) * (grainOf(faction) < ECON.hungry ? 1.2 : 1) * affF * aiStyle(faction).attack, aff = affF === 1 ? '' : ' 호감도 ×' + affF.toFixed(2);
+    const def = playerPowerNear(next), affF = aiAffF(faction), ratio = invadeRatio(force, faction), aff = affF === 1 ? '' : ' 호감도 ×' + affF.toFixed(2);
     if (def === 0) return { ...base, act: 'advance', mode: '침공', def, reason: '무방비 지역' };
     if (own >= def * ratio) return { ...base, act: 'advance', mode: '침공', def, reason: `집결 ${own} ≥ 대응 ${def}×${ratio.toFixed(2)}${aff}` };
     const adj = AI_MASS.on && aiAdjMass(force, here, faction, next);
@@ -862,24 +916,33 @@ function enemyDecision(force) {
   return { ...base, act: 'advance', mode: '진군', reason: '자국·동맹 영토 이동' };
 }function route(from, to) {
   const q = [[from]], seen = new Set([from]);
-  while (q.length) { const path = q.shift(), id = path[path.length - 1]; if (id === to) return path; for (const next of stageById(id).links) if (!seen.has(next)) { seen.add(next); q.push(path.concat(next)); } }
+  while (q.length) { const path = q.shift(), id = path[path.length - 1]; if (id === to) return path; for (const next of nextOf(id, to)) if (!seen.has(next)) { seen.add(next); q.push(path.concat(next)); } }
   return [];
 }
-// 명세 93: 이동은 아군·동맹 도시로, 아군·동맹 도시만 지나서 간다. 적 도시로 가는 것은 공격(맞닿은 도시)
+// 명세 93·111: 이동은 아군·동맹 도시(아군·동맹 도시만 지나서)와 바로 옆 들판으로. 적 도시나 적 군단이 선 들판으로 가는 것은 공격. 포위망·길막에 걸리는 길로는 이동하지 않는다
 const friendlyCity = s => s.owner === 'player' || (!!s.faction && relationOf(s.faction).status === 'ally');
-const corpsRoute = (from, to) => friendlyCity(stageById(to)) ? routeVia(from, to, friendlyCity) : route(from, to);
-const attackCands = corps => stageById(corps.at).links.map(stageById).filter(s => !friendlyCity(s));   // 공격할 수 있는 맞닿은 적 도시
-const canMoveOn = corps => stageById(corps.at).links.some(id => friendlyCity(stageById(id)));   // 이동할 아군·동맹 도시가 이어져 있는가
+const openStep = (from, to) => stepTo(playerFaction(), from, to) === to;   // 내 군단이 싸우지 않고 갈 수 있는 한 칸
+function foeFields(at) {   // at 에서 바로 칠 수 있는 들판의 적: 옆 들판에 선 군단, 이 도시나 이웃 도시를 포위한 군단 (포위당한 도시에서는 포위군만)
+  const fac = playerFaction(), here = stageById(at), camps = isField(here) ? [] : campsAgainst(here, fac);
+  const ids = camps.length ? camps : (isField(here) ? [] : fieldsBy(at).map(f => f.id)).concat(here.links.flatMap(id => campsAgainst(stageById(id), fac)));
+  return [...new Set(ids)].filter(id => id !== at && hostileAt(id, fac).length).map(stageById);
+}
+const corpsRoute = (from, to) => { const g = stageById(to); return isField(g) ? touches(from, g) && openStep(from, to) || foeFields(from).includes(g) ? [from, to] : [] : friendlyCity(g) ? routeVia(from, to, friendlyCity, openStep) : route(from, to); };
+const attackCands = corps => stageById(corps.at).links.map(stageById).filter(s => !friendlyCity(s) && openStep(corps.at, s.id)).concat(foeFields(corps.at));   // 공격할 수 있는 맞닿은 적 도시와 들판의 적
+const marchable = s => friendlyCity(s) || isField(s) && !hostileAt(s.id, playerFaction()).length;   // 싸우지 않고 갈 수 있는 곳인가 (아군·동맹 도시, 적이 없는 들판)
+const canMoveOn = corps => stageById(corps.at).links.map(stageById).concat(isField(stageById(corps.at)) ? [] : fieldsBy(corps.at)).some(s => marchable(s) && openStep(corps.at, s.id));   // 바로 갈 수 있는 곳이 있는가
+const marching = corps => marchable(stageById(corps.target));   // 지금 계획이 공격이 아니라 이동인가
+const shutIn = corps => sealed(stageById(corps.at), playerFaction());   // 포위당한 도시 안의 군단
 const moveTurns = corps => corps.target ? Math.max(0, corpsRoute(corps.at, corps.target).length - 1) : 0;
 function moveCampaign(id, confirmed = false) {
   const corps = roster[campaign.corps], next = stageById(id); if (!corps || !next) return;
   const cancel = corps.target === next.id || corps.at === next.id;
-  if (!cancel && corpsRoute(corps.at, next.id).length < 2) { campaign.notice = `${next.name}: 아군·동맹 도시만 지나는 길이 없습니다.`; return; }
+  if (!cancel && corpsRoute(corps.at, next.id).length < 2) { campaign.notice = sealed(stageById(corps.at), playerFaction()) ? `${stageById(corps.at).name}이(가) 포위당해 나갈 수 없습니다. [군사 → 공격]으로 포위군을 치세요.` : `${next.name}: 아군·동맹 도시만 지나는 길이 없습니다.`; return; }
   if (!confirmed && !cancel) {   // 경로에 중립 세력 도시가 있으면 전쟁 경고를 먼저 띄운다 (이동 도시를 고르는 단계)
     const hit = corpsRoute(corps.at, next.id).slice(1).map(stageById).find(breaksPeace);
     if (hit) { warnMove = { id, stage: hit }; return; }
   }
-  corps.target = cancel ? null : next.id; campaign.destination = corps.target; if (corps.target) corps.siege = null;   // 움직이면 포위는 그만둔다
+  corps.target = cancel ? null : next.id; campaign.destination = corps.target; if (corps.target && corps.target !== corps.siege) corps.siege = null;   // 움직이면 포위는 그만둔다 (포위한 도시를 치는 동안에는 포위망이 남는다)
   campaign.notice = corps.target ? `${corpsName(corps)}: ${stageById(corps.at).name} → ${next.name} · ${moveTurns(corps)}턴.${breaksPeace(next) ? ` ※ ${peaceName(next.faction)} 도시에 진입하면 전쟁이 시작됩니다.` : ''}` : `${corpsName(corps)}의 이동 계획을 취소했다.`;
   saveCampaign();
 }
@@ -891,64 +954,102 @@ function advanceEnemyForces() {
   const pulled = new Set();   // 63e: 합류 요청을 받은 군단은 요청한 군단의 도시로 이동 (이미 진군·방어·다른 요청 중이면 합류하지 않고 요청만 다음 턴에 다시 한다)
   for (const x of decisions) if (x.d.pull) for (const f of x.d.pull) { const y = decisions.find(z => z.force === f); if (y && !pulled.has(f) && y.d.act === 'hold' && y.d.mode === '집결' && !y.d.pull) { pulled.add(f); y.d = { ...y.d, act: 'advance', to: x.force.at, mode: '합류', reason: `${stageById(x.force.at).name} 집결 합류`, joinWait: x.force.wait || 0 }; } }
   for (const { force, d } of decisions) attachPopups(() => {
-    const from = force.at; force.wait = d.joinWait != null ? d.joinWait : d.act === 'hold' && ['방어', '집결'].includes(d.mode) ? (force.wait || 0) + 1 : 0; if (d.act === 'advance' && d.to) { if (!aiEngaged(force)) { force.prevAt = from; force.at = d.to; aiEnterCity(force); } }
+    const from = force.at; force.wait = d.joinWait != null ? d.joinWait : d.act === 'hold' && ['방어', '집결', '포위'].includes(d.mode) ? (force.wait || 0) + 1 : 0; const to = d.act === 'advance' && d.to && !aiEngaged(force) ? stepTo(forceFaction(force), from, d.to) : from; if (to !== from) { moveArmy(force, to); if (to !== force.siege) force.siege = null; aiEnterCity(force); }   // 앞서 움직인 적이 길을 막았으면 그 들판에서 만난다
     const note = `적 ${force.army.name} [${force.role === 'garrison' ? '도시수비' : '기동'}] Lv${force.level} ⚔${d.mine} · ${stageById(from).name}${from !== force.at ? ' → ' + stageById(force.at).name + ' · 1턴 이동' : ''} · ${d.mode}(${d.reason})`;
     campaign.intel.push({ text: note, mode: d.mode, force: force.army.name, power: d.mine, from, to: force.at });
-    if (from !== force.at) campaign.movement.push({ text: note, name: `적 ${force.army.name}`, commander: Sim.U[force.army.leader] ? Sim.U[force.army.leader].name : force.army.name, from, to: force.at, team: 'enemy', faction: forceFaction(force), forceId: force.id });
+    if (from !== force.at) logMove(force, from, note);
   });
   aiSiege(decisions);   // 판단 확정 뒤 포위 소모 (수비군이 줄어든 상태로 이번 턴 진입 판정)
   const entries = aiEntries; aiEntries = null; aiResolveEntries(entries);
 }
 // 명세 63a 전선 증원: 플레이어와 전쟁 중인 세력의 기동 군단이 플레이어 도시와 맞닿은 자기 도시에 있으면 증원 주기를 줄이고 1회 수를 늘린다. 끄는 값 cut:0·add:3·lateDrop:0 (= v0.1.274 동작)
 const AI_FRONT = { cut: 0, add: 3, lateFrom: 40, lateDrop: 0 };   // 측정 결과 효과 없음·도시 변화 없는 판 증가 → 꺼 둠 (켜는 값 cut:2 add:4 lateDrop:1, 명세 63 구현 결과)
-// ── 포위 (명세 104): 아군·적 같은 규칙. 맞닿은 군단이 도시의 보급을 끊는다 — 산출·보충이 멈추고 식량이 군단 수만큼 줄며, 0 이면 굶주려 수비가 줄고 끝내 항복한다. 설계값 ──
+// ── 포위 (명세 104·111): 아군·적 같은 규칙. 도시 앞 들판에 진을 친 군단이 도시의 보급과 길을 끊는다 — 산출·보충이 멈추고 식량이 군단 수만큼 줄며, 0 이면 굶주려 수비가 줄고 끝내 항복한다. 설계값 ──
 // cost: 군단당 군량/턴 · capital: 수도 포위에 필요한 군단 수 · starve: 굶주림 턴당 수비 감소(정원 비율) · floor: 수비가 줄어드는 한계(정원 비율, 여기 닿으면 항복) · hunger: 안에 있는 군단의 턴당 병사 손실 · ft: 굶주린 병사의 전투 시작 피로 · wait: AI 군단이 집결하며 기다린 턴이 이만큼이면 포위 시작
 const SIEGE = { on: true, cost: 3, wait: 1, maxCorps: 3, capital: 3, starve: 0.2, floor: 0.4, hunger: 2, ft: 60, food: { small: 3, medium: 4, large: 5 }, foodKind: { granary: 2, fort: 3 }, foodCapital: 2 };
 const foodMax = s => SIEGE.food[citySize(s)] + (SIEGE.foodKind[CITY_KIND[s.id]] || 0) + (isDefenseCapital(s) ? SIEGE.foodCapital : 0) + (g => g && !g.civil ? half(g.p) : 0)(courtOf(stageFaction(s)).gov[s.id]);   // 무관 태수가 있으면 더 버틴다
 const siegeOf = s => campaign.siege[s.id];   // 식량이 가득 차지 않은 도시만 기록이 있다 { food, turn: 마지막으로 포위당한 턴, by, gave: 항복한 턴 }
 const foodOf = s => Math.min(foodMax(s), siegeOf(s)?.food ?? Infinity);
-const besieged = s => siegeOf(s)?.turn === campaign.turn;
+// ── 들판과 길 (명세 111): 군단은 도시나 들판에 선다. 들판에 선 군단은 전쟁 상대의 길을 막고, 포위군은 도시를 사방으로 닫는다. 아군·적 같은 규칙 ──
+const armyFaction = x => x.army ? forceFaction(x) : playerFaction(), armyPow = x => x.army ? forcePow(x) : corpsPow(x);
+const warring = (a, b) => !!a && !!b && a !== b && relBetween(a, b).status === 'war';
+const mapArmies = () => enemyForces.filter(f => f.active && f.role !== 'garrison' && f.army.units.length).concat(roster.filter(c => c.units.some(Boolean)));   // 지도 위의 모든 기동 군단
+const hostileAt = (id, fac) => mapArmies().filter(x => x.at === id && warring(fac, armyFaction(x)));   // 그곳에 선, fac 과 전쟁 중인 군단
+const touches = (at, s) => at === s.id || s.links.includes(at) || stageById(at).links.includes(s.id);   // 같은 곳이거나 바로 이어진 곳 (도시–도시, 도시–들판)
+const besiegersOf = s => mapArmies().filter(x => x.siege === s.id && (x.at === s.id || isField(stageById(x.at)) && touches(x.at, s)) && warring(armyFaction(x), stageFaction(s)));   // 진을 친 군단 + 그 진에서 막 쳐들어간 군단
+const besieged = s => siegeOf(s)?.turn >= campaign.turn - 1 && besiegersOf(s).length > 0;   // −1: 다음 진행에서 군단이 움직일 때도 지난 턴의 포위망이 살아 있다
+const sealed = (s, fac) => !isField(s) && besieged(s) && besiegersOf(s).some(x => warring(fac, armyFaction(x)));   // fac 에게 막힌 도시
+const campsAgainst = (s, fac) => sealed(s, fac) ? [...new Set(besiegersOf(s).filter(x => x.at !== s.id && warring(fac, armyFaction(x))).map(x => x.at))] : [];   // fac 이 뚫어야 할 포위군의 들판
+const campFor = (s, xs) => { const out = xs.filter(x => isField(stageById(x.at))), x = out.find(x => x.siege === s.id) || out[0]; return x ? x.at : fieldOf(xs[0].at, s.id).id; };   // 도시 s 를 포위할 군단들이 모일 들판 (이미 친 진이 먼저)
+function stepTo(fac, from, to) {   // fac 의 군단이 from 에서 바로 옆 to 로 갈 때 실제로 서는 곳: 포위망이나 길을 막은 적이 있으면 그 들판
+  for (const s of [stageById(from), stageById(to)]) if (sealed(s, fac)) { const camps = campsAgainst(s, fac); if (!camps.includes(to)) return camps[0] || from; }
+  const f = fieldOf(from, to); return f && hostileAt(f.id, fac).length ? f.id : to;
+}
+const reaches = (fac, at, s) => at === s.id || touches(at, s) && stepTo(fac, at, s.id) === s.id;   // at 의 fac 군단이 s 의 싸움에 낄 수 있는가
+function moveArmy(x, to) { if (!isField(stageById(x.at))) x.prevAt = x.at; x.at = to; }   // prevAt: 물러날 때 돌아갈 도시 (들판은 세지 않는다)
+function refuge(fac, at, prev) {   // 진 군단이 물러날 곳: 떠나온 자기(동맹) 도시 → 가장 가까운 자기 도시 (포위당한 곳은 마지막)
+  const own = id => !isField(stageById(id)) && stageFaction(stageById(id)) === fac, home = prev && prev !== at && stageById(prev);
+  if (home && !isField(home) && (own(prev) || stageFaction(home) && relBetween(fac, stageFaction(home)).status === 'ally')) return prev;
+  const q = [at], seen = new Set(q); let shut = null;
+  while (q.length) { const id = q.shift(); if (id !== at && own(id)) { if (!sealed(stageById(id), fac)) return id; shut ||= id; } for (const n of stageById(id).links) if (!seen.has(n)) { seen.add(n); q.push(n); } }
+  return shut;
+}
+function sendBack(x) {   // 싸움에 진 군단을 물린다 → 간 도시. 갈 곳이 없는 적 군단은 흩어진다
+  const to = refuge(armyFaction(x), x.at, x.prevAt); x.siege = null; if (!x.army) x.target = null; if (to) x.at = to; else if (x.army) x.active = false;
+  return to ? stageById(to) : null;
+}
+function logMove(x, from, text) {   // 이동 안내 한 장
+  const foe = !!x.army, lead = Sim.U[foe ? x.army.leader : x.units[0]], name = foe ? `적 ${x.army.name}` : corpsName(x);
+  campaign.movement.push({ text: text || `${name} · ${stageById(from).name} → ${stageById(x.at).name} · 1턴 이동`, name, commander: lead ? lead.name : foe ? x.army.name : name, from, to: x.at, ...(foe ? { team: 'enemy', faction: forceFaction(x), forceId: x.id } : { team: 'player', corpsIndex: roster.indexOf(x) }) });
+}
 const guardCount = s => cityGuards.filter(g => g.home === s.id && g.active).reduce((n, g) => n + g.army.units.length, 0);
 function siegeCut(s, n, floor) {   // 도시 s 의 수비군 병사를 n 명까지 줄인다(정원×floor 아래로는 안 내림). 줄인 수를 돌려준다
   const guards = cityGuards.filter(g => g.home === s.id && g.active && g.army.units.length), floorN = Math.floor(guardCap(s) * floor); let total = guards.reduce((k, g) => k + g.army.units.length, 0), cut = 0;
   while (cut < n && total > floorN) { const g = guards.filter(x => x.army.units.length).pop(); if (!g) break; g.army.units.pop(); g.army.growth.pop(); total--; cut++; }
   return cut;
 }
-function siegeCity(s, fac, corps) {   // 세력 fac 의 군단 corps 개가 도시 s 를 한 턴 포위 → { n, food, cut, lost, yielded }, 못 하면 사유 문자열
+function siegeCity(s, fac, corps) {   // 세력 fac 의 군단 corps 개가 도시 s 를 한 턴 포위 → { n, food, cut, lost, yielded }, 못 하면 포위망이 풀리고 사유 문자열
   const capital = isDefenseCapital(s), n = Math.min(corps, SIEGE.maxCorps, Math.floor(grainOf(fac) / SIEGE.cost));
-  if (capital && corps < SIEGE.capital) return `수도는 ${SIEGE.capital}개 군단 이상이 함께 포위해야 함`; if (n < (capital ? SIEGE.capital : 1)) return '군량 부족';
+  if (capital && corps < SIEGE.capital || n < (capital ? SIEGE.capital : 1)) { if (siegeOf(s)?.by === fac) siegeOf(s).turn = 0; return capital && corps < SIEGE.capital ? `수도는 ${SIEGE.capital}개 군단 이상이 함께 포위해야 함` : '군량 부족'; }
   spendGrain(fac, n * SIEGE.cost);
   const z = campaign.siege[s.id] = { food: Math.max(0, foodOf(s) - n), turn: campaign.turn, by: fac }, r = { n, food: z.food, cut: 0, lost: 0, yielded: false }; if (z.food) return r;
   const inside = enemyForces.filter(f => f.active && f.role !== 'garrison' && f.at === s.id && f.army.units.length).concat(roster.filter(c => c.at === s.id && c.units.some(Boolean)));
   r.cut = siegeCut(s, Math.ceil(guardCap(s) * SIEGE.starve), SIEGE.floor);
   for (const x of inside) for (let i = 0; i < SIEGE.hunger; i++) r.lost += desertCorps(x);
   for (const x of guardsAt(s).concat(inside)) for (const g of (x.army || x).growth) if (g) g.ft = Math.max(g.ft || 0, SIEGE.ft);
-  if (!capital && !inside.length && guardCount(s) <= Math.floor(guardCap(s) * SIEGE.floor)) { r.yielded = true; aiCaptureCity(s, fac, stageFaction(s), []); z.turn = 0; z.gave = campaign.turn; for (const c of roster) if (c.siege === s.id) c.siege = null; }
+  if (!capital && !inside.length && guardCount(s) <= Math.floor(guardCap(s) * SIEGE.floor)) { r.yielded = true; aiCaptureCity(s, fac, stageFaction(s), []); z.turn = 0; z.gave = campaign.turn; for (const x of mapArmies()) if (x.siege === s.id) { x.siege = null; if (armyFaction(x) === fac) moveArmy(x, s.id); } }   // 항복하면 포위군이 입성한다
   return r;
 }
 const siegeResult = (s, r) => r.yielded ? `${s.name} 항복` : r.food ? `${s.name} 식량 ${r.food}` : `${s.name} 굶주림 — 수비 −${r.cut}명(${guardCount(s)}명 남음)${r.lost ? ` · 군단 병사 −${r.lost}명` : ''}`;
-function aiSiege(decisions) {   // 전쟁 상대 도시 앞에서 집결하며 기다리는 AI 군단이 포위한다
+function aiSiege(decisions) {   // 전쟁 상대 도시 앞에서 집결하며 기다리는 AI 군단이 들판으로 나가 포위하고, 이미 진을 친 군단은 이어 간다
   if (!SIEGE.on) return; const by = {};
-  for (const { force, d } of decisions) if (force.active && force.role !== 'garrison' && d.act === 'hold' && d.mode === '집결' && d.to && d.to !== force.at && force.wait >= SIEGE.wait) (by[d.to + '|' + forceFaction(force)] ||= new Set()).add(force);
-  for (const [key, fs] of Object.entries(by)) {
-    const [id, fac] = key.split('|'), s = stageById(id); if (!s || stageFaction(s) === fac || grainRoom(fac, SIEGE.cost) < 1) continue;
-    const mine = s.owner === 'player', was = cityOwner(s), r = siegeCity(s, fac, fs.size); if (typeof r === 'string') continue;
-    if (mine) { campaign.siegeNote.push(`${siegeResult(s, r)}(${fac}군 ${r.n}개 군단)`); campaign.intel.push({ text: siegeResult(s, r), mode: '포위', force: [...fs][0].army.name, power: 0, from: [...fs][0].at, to: s.id }); }
+  for (const { force, d } of decisions) if (force.active && force.role !== 'garrison' && d.act === 'hold' && d.to && d.to !== force.at && (d.mode === '포위' || d.mode === '집결' && force.wait >= SIEGE.wait)) (by[d.to + ' ' + forceFaction(force)] ||= new Set()).add(force);
+  for (const [key, set] of Object.entries(by)) {
+    const [id, fac] = key.split(' '), s = stageById(id); if (!s || isField(s) || !warring(fac, stageFaction(s))) continue;
+    const camp = campFor(s, [...set]), fs = [...set].filter(x => x.at === camp || stepTo(fac, x.at, camp) === camp && !hostileAt(camp, fac).length);
+    const weak = fs.some(x => x.at !== camp) && siegeThreat(s, fac) >= fs.reduce((n, x) => n + forcePow(x), 0) * AI_LEAVE;   // 나가자마자 밀릴 곳에는 진을 치지 않는다
+    if (weak || grainRoom(fac, SIEGE.cost) < 1 || fs.length < (isDefenseCapital(s) ? SIEGE.capital : 1)) { for (const x of set) x.siege = null; if (siegeOf(s)?.by === fac) siegeOf(s).turn = 0; continue; }
+    const mine = s.owner === 'player', was = cityOwner(s), first = mine && !besieged(s);
+    for (const x of fs) { const from = x.at; x.siege = s.id; if (from !== camp) { moveArmy(x, camp); logMove(x, from, `적 ${x.army.name} · ${stageById(from).name} → ${stageById(camp).name} · ${s.name} 포위`); } }
+    const r = siegeCity(s, fac, fs.length); if (typeof r === 'string') continue;
+    if (first && !r.yielded) showDiplomacyResult(`${s.name} 포위당함`, [`${fac}군 ${fs.length}개 군단이 ${stageById(camp).name}에 진을 쳤습니다.`, `${siegeState(s)} · 산출과 보충이 멈추고, 식량이 떨어지면 수비가 굶주려 항복합니다.`, '안의 군단은 포위군을 쳐야 나갈 수 있고, 밖의 군단도 포위군을 이겨야 들어갑니다.', '푸는 법: 군사 → 공격 → 포위군이 선 들판'], false, '포위');
+    if (mine) { campaign.siegeNote.push(`${siegeResult(s, r)}(${fac}군 ${r.n}개 군단)`); campaign.intel.push({ text: siegeResult(s, r), mode: '포위', force: fs[0].army.name, power: 0, from: fs[0].at, to: s.id }); }
     if (r.yielded) aiNews(mine ? 'A' : nearPlayer(s) ? 'B' : 'C', `${s.name} 항복`, [`${fac}군의 포위로 식량이 떨어진 ${was}의 ${s.name}이(가) 성문을 열었습니다.`, `${s.name}: ${was} 소유 → ${fac}군 소유`], !mine, '포위');
   }
 }
 // 플레이어 포위: 도시를 고른 군단만 한다 (corps.siege = 도시 id, 자동 포위 없음 — 명세 93)
-const siegeCands = corps => SIEGE.on ? stageById(corps.at).links.map(stageById).filter(s => s.owner === 'enemy' && s.faction && relationOf(s.faction).status === 'war') : [];
+const siegeCands = corps => SIEGE.on ? stageById(corps.at).links.map(stageById).filter(s => s.owner === 'enemy' && s.faction && relationOf(s.faction).status === 'war' && openStep(corps.at, s.id)) : [];
 const siegeTarget = corps => { const s = corps.siege && !corps.target && corps.units.some(Boolean) && stageById(corps.siege); return s && siegeCands(corps).includes(s) ? s : undefined; };
-const relievable = (corps, faction) => { const s = siegeTarget(corps); return !!s && s.faction === faction && besieged(s); };   // faction 의 도시를 지금 포위 중인 플레이어 군단
 const siegeState = s => foodOf(s) ? `식량 ${foodOf(s)}` : `굶주림 · 수비 ${guardCount(s)}`;
 const siegeInfo = c => { const s = siegeTarget(c); return s ? ` · ${s.name} 포위(${siegeState(s)})` : ''; };   // 이동 창·오른쪽 패널
 const siegeMapInfo = s => besieged(s) || roster.some(c => siegeTarget(c) === s) ? `포위 · ${siegeState(s)}` : '';   // 지도 꼬리표 (내 도시가 포위당한 것도)
 function playerSiege() {
   const P = playerFaction(), by = {}, note = campaign.playerSiegeNote = [];
-  for (const c of roster) { if (!c.siege) continue; const s = siegeTarget(c); if (s) (by[s.id] ||= []).push(c); else { note.push(`${corpsName(c)} ${stageById(c.siege)?.name || ''} 포위 풀림`); c.siege = null; } }   // 옮김·점령·휴전 등으로 대상이 아니게 되면 푼다
+  for (const c of roster) { if (c.at === c.siege) c.siege = null; if (!c.siege) continue; const s = siegeTarget(c); if (s) (by[s.id] ||= []).push(c); else { if (stageById(c.siege)?.owner !== 'player') note.push(`${corpsName(c)} ${stageById(c.siege)?.name || ''} 포위 풀림`); c.siege = null; } }   // 옮김·점령·휴전·길막 등으로 대상이 아니게 되면 푼다
   for (const [id, cs] of Object.entries(by)) {
-    const s = stageById(id), was = cityOwner(s), r = siegeCity(s, P, cs.length); if (typeof r === 'string') { note.push(`${s.name} 포위 쉼 — ${r}`); continue; }
+    const s = stageById(id), was = cityOwner(s), camp = campFor(s, cs);
+    for (const c of cs) if (c.at !== camp) { const from = c.at; moveArmy(c, camp); logMove(c, from, `${corpsName(c)} · ${stageById(from).name} → ${stageById(camp).name} · ${s.name} 포위`); }   // 자기 도시를 비우고 도시 앞 들판에 진을 친다
+    const r = hostileAt(camp, P).length ? `${stageById(camp).name}에 적 군단` : siegeCity(s, P, cs.length); if (typeof r === 'string') { note.push(`${s.name} 포위 쉼 — ${r}`); continue; }
     note.push(`${siegeResult(s, r)} · 군량 −${r.n * SIEGE.cost}`);
     if (r.yielded) { const prize = captureReward(s); showDiplomacyResult(`${s.name} 항복`, [`식량이 떨어진 ${was}의 ${s.name}이(가) 성문을 열었습니다.`, '싸우지 않고 점령했습니다. 혼란 없이 바로 산출합니다.', ...(prize ? ['점령 보상: ' + prize] : [])], true, '포위'); }
   }
@@ -965,39 +1066,46 @@ function reinforceEnemies() {   // 원정 주기마다 자기 세력 도시에 �
   if (n) campaign.intel.push({ text: `적 ${n}개 군단이 병사를 보충했다.`, mode: '보충', force: '', power: 0, from: '', to: '' });
 }
 const intelSummary = () => { const n = {}; for (const i of campaign.intel || []) n[i.mode] = (n[i.mode] || 0) + 1; const t = Object.entries(n).map(([k, v]) => `${k} ${v}`).join('·'); return t ? ` 적 동향: ${t}` : ''; };
+const SORTIE = 1;   // 명세 111 (설계값): 성안 기동 군단의 전투력이 내 공격 전력(지원 포함)의 이 배수 이상이면 성 밖 들판으로 나와 맞선다
+function sortieOf(s, from) {   // 도시 from 에서 온 내 공격을 도시 s 의 군단이 들판에서 맞서는가 → { field, ids }. 이미 들판에 선 군단이 칠 때와 포위 중에는 나올 틈이 없다
+  const field = from && from !== s.id && fieldOf(from, s.id); if (!field || besieged(s)) return null;
+  const fs = enemyForces.filter(f => f.active && f.role !== 'garrison' && f.at === s.id && !(f.rest > 0) && f.met !== campaign.turn && forceFaction(f) === s.faction && relationOf(s.faction).status === 'war');
+  return fs.length && fs.reduce((n, f) => n + forcePow(f), 0) >= playerPowerNear(field) * SORTIE ? { field, ids: fs.map(f => f.id) } : null;
+}
 function movementEncounter(move) {
   const stage = stageById(move.to); if (!stage) return null;
+  if (move.team === 'player' && isField(stage)) return hostileAt(stage.id, playerFaction()).length && combatReadyCorps(roster[move.corpsIndex]) && roster[move.corpsIndex].at === stage.id ? { stage, responders: [move.corpsIndex], invasion: false, from: move.from, moverIndex: move.corpsIndex } : null;
   if (move.team === 'player') {
     if (stage.owner !== 'enemy') return null;
-    const forces = allForces().filter(f => f.active && f.at === stage.id), hostile = forces.some(f => relationOf(forceFaction(f)).status === 'war');
-    if (forces.length && !hostile || !forces.length && relationOf(stage.faction).status !== 'war') return null;
-    if (!forces.length) return { stage, invasion: false, capture: true };
-    const corps = roster[move.corpsIndex]; return combatReadyCorps(corps) ? { stage, responders: [move.corpsIndex], invasion: false, from: move.from, moverIndex: move.corpsIndex } : null;
+    if (!allForces().some(f => f.active && f.at === stage.id && f.army.units.length && relationOf(forceFaction(f)).status === 'war')) return relationOf(stage.faction).status === 'war' ? { stage, invasion: false, capture: true } : null;   // 지키는 적이 없으면 (중립 군단만 있어도) 무혈 점령
+    const corps = roster[move.corpsIndex], out = sortieOf(stage, move.from); return combatReadyCorps(corps) ? { stage: out ? out.field : stage, responders: [move.corpsIndex], invasion: false, from: move.from, moverIndex: move.corpsIndex, ...(out ? { sortie: stage.id, outIds: out.ids } : {}) } : null;
   }
   const invader = move.forceId == null ? enemyForces.find(f => f.active && f.at === stage.id && relationOf(forceFaction(f)).status === 'war') : enemyForces.find(f => f.id === move.forceId && f.active && f.at === stage.id && relationOf(forceFaction(f)).status === 'war');
-  if (stage.owner !== 'player' && !hostsPlayer(stage) || !invader) return null;
-  const responders = roster.map((c, index) => ({ c, index })).filter(({ c }) => combatReadyCorps(c) && (c.at === stage.id || stage.links.includes(c.at))).map(({ index }) => index);
+  if (!invader || (isField(stage) ? !roster.some(c => c.at === stage.id && combatReadyCorps(c)) : stage.owner !== 'player' && !hostsPlayer(stage))) return null;
+  const responders = roster.map((c, index) => ({ c, index })).filter(({ c }) => combatReadyCorps(c) && reaches(playerFaction(), c.at, stage)).map(({ index }) => index);
   if (!responders.length) return { stage, responders, invasion: true, from: move.from, unopposed: !guardsAt(stage).length, guardDefense: guardsAt(stage).length > 0 };
-  return { stage, responders, invasion: true, from: move.from };
+  const road = stage.owner === 'player' && !besieged(stage) && move.from && fieldOf(move.from, stage.id), meet = road && !hostileAt(road.id, playerFaction()).length && responders.some(i => roster[i].at === stage.id);   // 명세 111: 도시에서 온 침공군은 성 밖 들판에서 맞설 수 있다 (성안 군단만)
+  return { stage, responders, invasion: true, from: move.from, ...(meet ? { meet: road.id } : {}) };
 }
+const encounterForces = en => enemyForces.filter(f => f.active && f.at === (en.sortie || en.stage.id) && (en.sortie ? en.outIds.includes(f.id) : relationOf(forceFaction(f)).status === 'war') && (!en.open || f.prevAt === en.from));   // 이 교전에서 맞설 적 군단 (en.open: 들판에서 맞서기를 고름 → 그 길로 온 침공군만)
+const respondersOf = en => en.open ? en.responders.filter(i => roster[i].at === en.stage.id) : en.responders;
 function resolveGuardDefense(encounter) {
   const stage = encounter.stage, attackers = enemyForces.filter(f => f.active && f.at === stage.id && relationOf(forceFaction(f)).status === 'war'), guards = guardsAt(stage);
   if (!attackers.length) { finishMovementStep(); return; }
   const att = forceFaction(attackers[0]), attack = attackers.reduce((n, f) => n + forcePow(f), 0), defense = guards.reduce((n, f) => n + forcePow(f), 0), win = aiWinnerOverride ? aiWinnerOverride === playerFaction() : defense * (0.85 + 0.3 * aiRoll('guardD|' + stage.id)) >= attack * (0.85 + 0.3 * aiRoll('guardA|' + stage.id));
   aiAttrition(guards.map(f => f.id), win ? 0.1 : 0.35); aiAttrition(attackers.map(f => f.id), win ? 0.35 : 0.1);
   aiHeroFates({ stage: stage.id, att, def: playerFaction(), winner: win ? playerFaction() : att, aIds: attackers.map(f => f.id), dIds: guards.map(f => f.id), lossW: 0.1, lossL: 0.35 });
-  if (win) for (const f of attackers) { const back = f.prevAt && f.prevAt !== stage.id ? f.prevAt : route(stage.id, capitalFor(f))[1]; if (back) { f.at = back; f.prevAt = stage.id; f.rest = 3; } else f.active = false; }
+  if (win) for (const f of attackers) { sendBack(f); f.rest = 3; }
   else enemyTakesCity(stage);
   const message = stage.name + (win ? ' 도시수비군 방어 성공' : ' 도시수비군 패배·함락');
   if (!win && stage.id === playerCapital()) { defeatCampaign(message); return; }
   showDiplomacyResult(message, ['기동 군단의 개입 없이 도시 수비군이 방어했습니다.', '수비 ⚔' + defense + ' · ' + att + '군 공격 ⚔' + attack, win ? '침공 군단은 후퇴합니다.' : '도시는 ' + att + '군 소유로 바뀝니다.'], win, '도시수비군 전투'); finishMovementStep();
 }
-function retreatAll(stage) {   // 방어 포기: 그 도시에 있던 모든 군단이 직전 도시로 이동한다 (직전 도시가 없으면 연결된 아군 도시, 그것도 없으면 연결 도시)
+function retreatAll(stage) {   // 방어 포기: 그곳에 있던 모든 군단이 떠나온 도시나 가장 가까운 아군 도시로 물러난다
   const moved = [];
   roster.forEach(c => {
     if (!c.units.some(Boolean) || c.at !== stage.id) return;
-    const back = c.prevAt && c.prevAt !== stage.id && stageById(c.prevAt) ? c.prevAt : stage.links.find(l => stageById(l).owner === 'player') || stage.links[0]; if (!back) return;
-    c.at = back; c.target = null; moved.push({ c, back: stageById(back) });
+    const back = sendBack(c); if (back) moved.push({ c, back });
   });
   const active = roster[campaign.corps]; if (active) campaign.at = active.at;
   return moved;
@@ -1022,6 +1130,7 @@ function buildTurnSummary(turn, moves) {   // 새 턴 시작 요약: 모든 세�
   { const l = campaign.econLog[playerFaction()]; if (l && l.n) lines.push(`■ 군량 ${grainOf(playerFaction())} — 수입 +${l.income}${l.lump ? ' 점령 +' + l.lump : ''} 유지 −${l.upkeep}${l.decay ? ' 창고 넘침 −' + l.decay : ''}${l.capture ? ' 점령 −' + l.capture : ''} 보충 −${l.spent}(${l.refill}명) 탈영 ${l.desert}`); }
   if ((campaign.trainNews || []).length) { lines.push(...campaign.trainNews); campaign.trainNews = []; }   // 명세 83 R4: 군량 줄 바로 아래
   if (AI_GROW_TURN.includes(campaign.turn)) lines.push(`■ 다른 세력 장수들이 ${aiGrow()}차 병종 성장을 시작했습니다`);
+  if ((campaign.marchNote || []).length) lines.push(`■ 이동 멈춤 — ${campaign.marchNote.join(' · ')}`);
   if ((campaign.siegeNote || []).length) lines.push(`■ 포위당함 — ${campaign.siegeNote.join(' · ')}`);
   if ((campaign.playerSiegeNote || []).length) lines.push(`■ 아군 포위 — ${campaign.playerSiegeNote.join(' · ')}`);
   { const ci = capitalInfo(stageById(playerCapital())); if (ci && ci.low) lines.push(`■ 수도 수비 부족 (${ci.n}/${ci.cap}) — 보충은 ${CAPITAL_REFILL.every}턴마다 군량을 씁니다`); }
@@ -1041,6 +1150,7 @@ function buildTurnSummary(turn, moves) {   // 새 턴 시작 요약: 모든 세�
 }
 function continueCampaignTurn() {
   const encounter = campaign.pendingEncounter; campaign.pendingEncounter = null;
+  if (!encounter) for (const c of roster) if (c.units.some(Boolean) && !combatReadyCorps(c) && !friendlyCity(stageById(c.at))) sendBack(c);   // 장수를 모두 잃은 군단은 들판이나 적 도시에 남지 않는다
   if (!encounter && pendingSummary) { turnSummary = buildTurnSummary(pendingSummary.turn, pendingSummary.moves); pendingSummary = null; custodyPage = 0; } else if (!encounter) inTurnFlow = false;
   if (!encounter) { centerMap(); campaign.at = roster[campaign.corps].at; campaign.destination = roster[campaign.corps].target; campaign.notice = `${campaign.turn}턴 이동을 완료했다.${intelSummary()}`; saveCampaign(); return; }
   if (encounter.invasion) { campaign.pendingEncounter = encounter; campaign.notice = `${encounter.stage.name} 방어에 나설 군단을 선택하세요.`; saveCampaign(); return; }
@@ -1115,7 +1225,7 @@ function planAiBattle(att, def) {   // 공격 세력의 군단이 맞닿은 상�
   let best = null; const busy = new Set(campaign.aiBattles.flatMap(b => [...b.aIds, ...b.dIds]));
   for (const s of STAGES.filter(x => x.owner === 'enemy' && x.faction === def && !roster.some(c => c.at === x.id && c.units.some(Boolean)))) {
     const last = campaign.aiLast && campaign.aiLast[s.id + '|' + pairKey(att, def)]; if (last != null && campaign.turn - last <= 3) continue;
-    const a = enemyForces.filter(f => f.active && f.role !== 'garrison' && !busy.has(f.id) && !(f.rest > 0) && forceFaction(f) === att && f.army.units.length && (f.at === s.id || stageById(f.at).links.includes(s.id) && stageById(f.at).faction === att && !aiEngaged(f))), d = allForces().filter(f => f.active && !busy.has(f.id) && f.at === s.id && forceFaction(f) === def);
+    const a = enemyForces.filter(f => f.active && f.role !== 'garrison' && !busy.has(f.id) && !(f.rest > 0) && forceFaction(f) === att && f.army.units.length && (f.at === s.id || reaches(att, f.at, s) && (isField(stageById(f.at)) || stageById(f.at).faction === att) && !aiEngaged(f))), d = allForces().filter(f => f.active && !busy.has(f.id) && f.at === s.id && forceFaction(f) === def);
     if (!a.length || !d.length || aiPow(a.map(f => f.id)) < aiPow(d.map(f => f.id)) * AI_RULE.attack) continue;
     if (!best || a.length > best.a.length) best = { s, a, d };
   }
@@ -1139,7 +1249,7 @@ function aiSupporters(side, other, stageId, taken) {   // side 의 동맹이 연
   for (const f of enemyForces) {
     if (!f.active || f.role === 'garrison' || taken.has(f.id) || aiSupportUsed.has(f.id) || !f.army.units.length) continue;
     const fac = forceFaction(f); if (fac === side || fac === other || !alliedFactions(side, fac) || alliedFactions(other, fac)) continue;
-    const here = stageById(f.at); if (!(f.at === stageId || s.links.includes(f.at) && here.faction === fac) || aiEngaged(f)) continue;
+    const here = stageById(f.at); if (!(f.at === stageId || reaches(fac, f.at, s) && (isField(here) || here.faction === fac)) || aiEngaged(f)) continue;
     out.push(f);
   }
   return out.sort((a, b) => forcePow(b) - forcePow(a)).slice(0, 2);
@@ -1170,7 +1280,7 @@ function aiNews(level, title, lines, ok, kind) {   // A: 즉시 팝업 / B: 턴 
   if (mode !== 'off' && level !== 'C') (campaign.digest ||= []).push({ title, line: lines[0] || '' });   // 명세 95: A·B 모두 N턴 요약에 한 줄 (C 는 기록만) ('이번 턴 소식' 팝업은 없앴다)
   if (level === 'A' || (mode === 'all' && level === 'B')) showDiplomacyResult(title, lines, ok, kind);
 }
-const nearPlayer = s => !!s && (s.owner === 'player' || hostsPlayer(s) || roster.some(c => c.units.some(Boolean) && (c.at === s.id || s.links.includes(c.at))));   // 내 도시·내 군단이 있거나 연결된 도시
+const nearPlayer = s => !!s && (s.owner === 'player' || hostsPlayer(s) || roster.some(c => c.units.some(Boolean) && touches(c.at, s)));   // 내 도시·내 군단이 있거나 연결된 곳
 const aiNewsLevel = (stage, factions) => nearPlayer(stage) || isCapital(stage) || factions.some(f => relationOf(f).status === 'ally') ? 'A' : 'B';
 function relocateCapitals() {   // 수도를 잃은 세력은 천도하고, 도시가 하나도 없으면 멸망한다 (여러 번 불러도 같은 결과)
   campaign.dead ||= {}; campaign.capitals ||= { ...CAPITALS };
@@ -1190,12 +1300,14 @@ function relocateCapitals() {   // 수도를 잃은 세력은 천도하고, 도�
 function aiCaptureCity(st, att, def, defenders) {   // 아군이 점령할 때와 같은 규칙: 도시 소속이 바뀌고, 수비 군단은 수도 쪽으로 한 칸 물러나며 수도에서 밀리면 궤멸한다
   for (const f of enemyForces) if (!f.fac) f.fac = forceFaction(f);   // 소속이 바뀌기 전에 모든 군단의 소속을 고정
   const capital = campaignCapital(def); captureAffinity(att, def, st, capital === st.id);
-  for (const f of defenders) { if (f.role === 'garrison') { f.active = false; f.army.units = []; f.army.growth = []; continue; } const path = route(f.at, capital); if (path.length > 1 && f.at !== capital) { f.prevAt = f.at; f.at = path[1]; } else f.active = false; }
+  for (const f of defenders) { if (f.role === 'garrison') { f.active = false; f.army.units = []; f.army.growth = []; continue; } const path = route(f.at, capital); f.siege = null; if (path.length > 1 && f.at !== capital) { f.prevAt = f.at; f.at = path[1]; } else f.active = false; }
   st.faction = att; st.owner = att === playerFaction() ? 'player' : 'enemy'; resetCityGuards(st, captureRatio(st)); relocateCapitals();
 }
 function aiEnterCity(force) {
   if (!aiDiplomacyOn) return;
-  const s = stageById(force.at), fa = forceFaction(force); if (!s || s.owner !== 'enemy' || !s.faction || s.faction === fa) return;
+  const s = stageById(force.at), fa = forceFaction(force);
+  if (s && isField(s)) { if (aiEntries) (aiEntries[s.id] ||= []).push(force); else resolveAiEntry(s, fa, [force]); return; }
+  if (!s || s.owner !== 'enemy' || !s.faction || s.faction === fa) return;
   const key = pairKey(fa, s.faction), r = s.faction === INDEP ? INDEP_REL : campaign.aiRelations[key]; if (!r || FACTION_ALLIES[fa] === s.faction) return;
   const was = r.status; if (was === 'ally') return;
   if (was !== 'war') {
@@ -1207,6 +1319,10 @@ function aiEnterCity(force) {
 }
 let aiEntries = null;   // 이번 턴 이동으로 적대 도시에 들어간 군단 {도시 id: [군단]}
 function resolveAiEntry(s, fa, group) {   // 도시 하나에 들어온 한 세력의 군단들 — 같은 턴에 전투 시작·진행·결과·도시 상태 변경까지 처리
+  if (isField(s)) {   // 명세 111: 들판에서 마주친 전쟁 상대와 야전. 아군 군단이 있으면 아군과의 전투가 먼저다
+    const foes = hostileAt(s.id, fa), me = group.filter(f => f.active && f.at === s.id); if (!me.length || !foes.length || foes.some(x => !x.army)) return;
+    const def = forceFaction(foes.reduce((a, b) => forcePow(b) > forcePow(a) ? b : a)); announceAiBattle(makeAiBattle(fa, def, s.id, me, foes.filter(f => forceFaction(f) === def))); return;
+  }
   if (s.faction === fa || roster.some(c => c.at === s.id && c.units.some(Boolean))) return;
   const def = s.faction, key = pairKey(fa, def), all = allForces().filter(f => f.active && f.at === s.id && forceFaction(f) === def);
   if (!all.length) {   // 지키는 군단이 없으면 아군과 똑같이 바로 점령한다 (수도도 마찬가지)
@@ -1240,13 +1356,16 @@ function stepAiBattle(b) {   // 한 라운드: 1 → 진행 팝업, 2 → 결과
     aiAttrition(loserIds, b.lossL / 2); aiAttrition(winnerIds, b.lossW / 2); b.done = true; aiHeroFates(b);
     const capture = b.winner === b.att, aText = aiSideText(b, b.aIds, b.att), dText = aiSideText(b, b.dIds, b.def);
     let city, attLine, defLine;
-    if (capture) {   // 공격 성공: 수도를 포함해 도시 소속이 바뀌고, 공격 군단이 입성한다
-      const wasCap = isCapital(st), defs = aiForcesOf(b.dIds); aiCaptureCity(st, b.att, b.def, defs); for (const f of aiForcesOf(b.aIds).filter(x => forceFaction(x) === b.att)) { f.prevAt = f.at; f.at = st.id; }
+    if (isField(st)) {   // 들판: 이긴 쪽이 남고 진 쪽은 물러난다
+      const back = aiForcesOf(loserIds).filter(f => f.at === st.id).map(sendBack).filter(Boolean)[0], line = f => f === b.winner ? '들판을 차지' : back ? back.name + '(으)로 후퇴' : '흩어짐';
+      city = `${st.name}: ${b.winner}군이 길을 차지함`; attLine = `${b.att}군: ${line(b.att)} · ${aText}`; defLine = `${b.def}군: ${line(b.def)} · ${dText}`;
+    } else if (capture) {   // 공격 성공: 수도를 포함해 도시 소속이 바뀌고, 공격 군단이 입성한다
+      const wasCap = isCapital(st), defs = aiForcesOf(b.dIds); aiCaptureCity(st, b.att, b.def, defs); for (const f of aiForcesOf(b.aIds).filter(x => forceFaction(x) === b.att)) { f.siege = null; if (f.at !== st.id) moveArmy(f, st.id); }
       city = `${st.name}: ${b.def}군 소유 → ${b.att}군 소유로 바뀜 (${wasCap ? '수도 함락' : '점령'})`; attLine = `${b.att}군: ${st.name} 입성 · ${aText}`;
       const mobileDefs = defs.filter(f => f.role !== 'garrison'), back = mobileDefs.find(f => f.active);
       defLine = `${b.def}군: 도시수비군 해체${back ? ' · 기동군단 ' + stageById(back.at).name + '(으)로 후퇴' : mobileDefs.length ? ' · 기동군단 궤멸' : ''} · ${dText}`;
-    } else {   // 방어 성공: 공격 군단은 직전 도시로 물러난다
-      const back = f => { const to = f.prevAt && f.prevAt !== f.at ? f.prevAt : f.at; f.prevAt = f.at; f.at = to; return stageById(to).name; }, names = aiForcesOf(b.aIds).filter(f => f.at === st.id).map(back)[0] || '';
+    } else {   // 방어 성공: 쳐들어갔거나 앞 들판에 진을 쳤던 공격 군단은 떠나온 도시로 물러난다
+      const names = aiForcesOf(b.aIds).filter(f => f.at === st.id || isField(stageById(f.at))).map(sendBack).filter(Boolean).map(s => s.name)[0] || '';
       city = `${st.name}: ${b.def}군 소유 유지 (점령 실패)`; attLine = `${b.att}군: ${names}(으)로 후퇴 · ${aText}`; defLine = `${b.def}군: ${st.name} 방어 성공 · ${dText}`;
     }
     const level = aiNewsLevel(st, [b.att, b.def]), sup = b.sup && b.sup.length ? [`지원 요청: ${b.sup.join(' · ')}이(가) 연결된 도시에서 합류했습니다.`] : [];
@@ -1279,9 +1398,10 @@ function turnOptionButtons(x, y, gap = 8) {   // 턴 진행 중 팝업에서도 
 }
 const isTurnOpt = id => !!id && id.startsWith('campaign:opt:');
 const MOVE_MODES = ['detail', 'skip'], MOVE_NAME = { detail: '상세', skip: '건너뛰기' };   // 턴 진행 중 적 군단 이동 안내: 상세(군단마다 한 장씩) / 건너뛰기(아군과 상호작용하는 것만)
+const moveConcerns = m => { const s = stageById(m.to), mine = x => x.owner === 'player' || hostsPlayer(x); return m.team === 'player' || !!(m.popups && m.popups.length) || !!movementEncounter(m) || !!s && (mine(s) || isField(s) && warring(playerFaction(), m.faction) && s.links.some(id => mine(stageById(id)))); };   // 내 도시·군단과 맞닿는 이동 (전쟁 중인 적이 내 도시 앞 들판에 서는 것 포함)
 function skipEnemyMoves() {   // 건너뛰기: 적 군단 이동 안내는 생략하되, 아군(도시·군단·동맹 주둔)과 맞닿는 이동·팝업이 딸린 이동은 남겨 반드시 팝업으로 알린다
   if ((campaign.moveMode || 'skip') !== 'skip') return;
-  campaign.movement = campaign.movement.filter(m => m.team === 'player' || (m.popups && m.popups.length) || !!movementEncounter(m) || (stageById(m.to) && (stageById(m.to).owner === 'player' || hostsPlayer(stageById(m.to)))));
+  campaign.movement = campaign.movement.filter(moveConcerns);
   campaign.movementPage = 0;
 }
 function restFatigue() {   // 명세 97 §2: 진행하기 1턴마다 모든 군단의 저장 피로 −FT.rest (원작: 전략 턴 휴식)
@@ -1296,11 +1416,17 @@ function endCampaignTurn() {
   inTurnFlow = true;
   campaign.turn++; restFatigue(); hostageStep(); processCustodyTurn(); heroDebuts(); aiRecruitStep(); campaign.movement = []; campaign.movementPage = 0; campaign.pendingEncounter = null; aiSupportUsed = new Set();
   for (const [faction, relation] of Object.entries(campaign.relations)) if (relation.status === 'truce' && campaign.turn >= relation.truceUntil) { const A = affinityOf(playerFaction(), faction), calm = A >= TRUCE_RULE.calmA; relation.status = calm ? 'neutral' : 'war'; relation.truceUntil = 0; delete relation.truceSince; relation.since = campaign.turn; campaign.notice = `${faction}군과의 휴전이 끝나 ${calm ? '중립' : '전쟁'} 상태로 돌아갔다.`; showDiplomacyResult(`${faction}군과 ${calm ? '중립 복귀' : '전쟁 재개'}`, ['휴전 기간이 끝났습니다.', `호감도 ${A} (${affinityStage(A).name}) ${calm ? `≥ ${TRUCE_RULE.calmA}이라 중립으로 복귀` : `< ${TRUCE_RULE.calmA}이라 전쟁`}`, `관계: 휴전 → ${calm ? '중립' : '전쟁'}`], calm); }
-  roster.forEach((corps, index) => attachPopups(() => {
+  campaign.marchNote = [];
+  roster.forEach(corps => attachPopups(() => {
     const from = corps.at;
-    if (corps.target) { const path = corpsRoute(corps.at, corps.target); if (path.length < 2) corps.target = null; else { corps.prevAt = from; corps.at = path[1]; if (corps.at === corps.target) corps.target = null; } }
-    if (from !== corps.at) { corps.siege = null; enterNeutralCity(corps, stageById(corps.at)); }   // 옮기면 포위 선택은 자동으로
-    if (from !== corps.at) campaign.movement.push({ text: `${corpsName(corps)} · ${stageById(from).name} → ${stageById(corps.at).name} · 1턴 이동`, name: corpsName(corps), commander: corps.units[0] && Sim.U[corps.units[0]] ? Sim.U[corps.units[0]].name : corpsName(corps), from, to: corps.at, team: 'player', corpsIndex: index });
+    if (corps.target) {   // 포위망이나 길을 막은 적을 만나면 그 들판에서 멈추고 남은 명령은 다음 턴에 잇는다 (명세 111)
+      const path = corpsRoute(from, corps.target), to = path.length > 1 ? stepTo(playerFaction(), from, path[1]) : from;
+      if (to === from) { campaign.marchNote.push(`${corpsName(corps)}(${stageById(from).name}): ${sealed(stageById(from), playerFaction()) ? '포위당해 나가지 못함' : `${stageById(corps.target).name}(으)로 가는 길이 막힘`}`); corps.target = null; }
+      else { moveArmy(corps, to); if (to === corps.target) corps.target = null; }
+    }
+    if (from === corps.at) return;
+    if (corps.at !== corps.siege) corps.siege = null;   // 옮기면 포위는 그만둔다. 포위한 도시로 쳐들어갈 때는 싸움이 끝날 때까지 포위망이 남는다
+    enterNeutralCity(corps, stageById(corps.at)); logMove(corps, from);
   }));
   playerSiege();
   flushMovePopups();   // 아군 군단의 이동 때문에 생긴 팝업(첫 이동)은 AI 쪽 사건보다 먼저 띄운다
@@ -1346,18 +1472,20 @@ function detachHero(key) {
 }
 function placeCustodyHero(p, faction, ref, city) {
   if (heroCorpsRef(p.key) || campaign.fallen.includes(p.key) || !STAGES.some(s => stageFaction(s) === faction)) return false;
-  const preferred = custodyFaction(ref) === faction && (faction !== playerFaction() || ref.startsWith('p:')) ? custodyCorps(ref) : null;
+  const preferred = custodyFaction(ref) === faction && (faction !== playerFaction() || ref.startsWith('p:')) ? custodyCorps(ref) : null, base = isField(stageById(city)) ? refuge(faction, city) : city;   // 새 군단은 들판이 아니라 도시에 선다
   if (faction === playerFaction()) {
     let c = [preferred, ...roster].find(c => c && c.units.some(k => !k));
-    if (!c && roster.length < ROSTER_MAX) { c = { id: Math.max(0, ...roster.map(c => c.id)) + 1, name: Sim.U[p.key].name + ' 군단', at: city, target: null, units: Array(18).fill(null), growth: Array(18).fill(null) }; roster.push(c); }
+    if (!c && roster.length < ROSTER_MAX) { c = { id: Math.max(0, ...roster.map(c => c.id)) + 1, name: Sim.U[p.key].name + ' 군단', at: base, target: null, units: Array(18).fill(null), growth: Array(18).fill(null) }; roster.push(c); }
     if (!c) return false;
+    if (!c.units.some(Boolean)) c.at = base;   // 전멸하고 남은 빈 군단은 마지막 싸움터에 있다
     const slot = c.units.findIndex(k => !k); c.units[slot] = p.key; c.growth[slot] = { ...p.growth }; if (c === preferred) c.at = city;
     return true;
   }
   let f = [preferred, ...enemyForces.filter(f => forceFaction(f) === faction)].find(f => f && f.role !== 'garrison' && f.army.units.length < Sim.ARMY_MAX);
   if (!f) {
-    f = { id: Math.max(-1, ...enemyForces.map(f => f.id)) + 1, fac: faction, at: city, home: city, active: true, level: p.growth.lv, role: 'expedition', army: { team: 'enemy', role: 'expedition', name: '', at: [18, 18], leader: p.key, units: [], growth: [], formation: 'block', trig: { t: 60, near: 12 } } }; enemyForces.push(f);
+    f = { id: Math.max(-1, ...enemyForces.map(f => f.id)) + 1, fac: faction, at: base, home: base, active: true, level: p.growth.lv, role: 'expedition', army: { team: 'enemy', role: 'expedition', name: '', at: [18, 18], leader: p.key, units: [], growth: [], formation: 'block', trig: { t: 60, near: 12 } } }; enemyForces.push(f);
   }
+  if (!f.active || !f.army.units.length) f.at = base;   // 전멸해 쉬던 군단은 마지막 싸움터가 아니라 도시에서 다시 일어선다
   const leaderMissing = !f.army.units.some(namedRosterUnit);
   if (leaderMissing) { f.army.units.unshift(p.key); f.army.growth.unshift({ ...p.growth }); f.army.leader = p.key; } else { f.army.units.push(p.key); f.army.growth.push({ ...p.growth }); }
   f.active = true; if (f === preferred) f.at = city; f.army.name = faction + '군 · ' + Sim.U[f.army.leader].name + ' 부대'; return true;
@@ -1439,6 +1567,7 @@ function heroDebuts() {   // 명세85: 등장 시기가 된 장수는 자기 세
   const done = campaign.debuted ||= [], lines = [];
   for (const [f, list] of Object.entries(FACTION_HEROES)) for (const key of list) {
     if (done.includes(key) || debutTurn(key) <= 1 || debutTurn(key) > campaign.turn) continue;
+    if (campaign.prisoners.concat(campaign.hostages || []).some(p => p.key === key)) { done.push(key); continue; }   // 재야로 먼저 등용됐다가 포로·인질이 된 장수는 다시 나오지 않는다 (둘이 되면 저장이 열리지 않았다)
     const ronin = campaign.ronin?.[key], cap = f === playerFaction() ? playerCapital() : campaignCapital(f), st = stageById(cap);
     if (factionDead(f) || !st || stageFaction(st) !== f) { if (!ronin) done.push(key); continue; }   // 재야는 세력이 없어져도 재야로 남는다
     done.push(key); const growth = f === playerFaction() ? Sim.levelStats(key, 'player', 1) : enemyGrowth(key, st.level);
@@ -1534,10 +1663,11 @@ function applyBattleResults() {
   if (!S || !campaign.battle || S.custodyApplied) return; S.custodyApplied = true;
 
   const growthOf = u => ({ lv: u.lv, xp: Math.floor(u.xp), maxHp: u.maxHp, maxMp: u.maxMp, atk: Sim.itemBase(u, 'atk'), df: Sim.itemBase(u, 'df'), ad: Sim.itemBase(u, 'ad'), md: Sim.itemBase(u, 'md'), aa: u.aa, hr: u.hr, sp: u.sp, ar: Sim.itemBase(u, 'ar'), dr: Sim.itemBase(u, 'dr'), item: u.item, sg: u.sg || undefined, ft: Math.round(u.ft) || undefined, path: u.growPath || undefined });   // 아이템 보정은 빼고 저장 (떼면 사라지도록) · 피로는 다음 전투로 이어진다(명세 97 §2)
+  const foeFaction = campaign.battle.faction || S.armies.filter(A => A.team === 'enemy' && A.forceId != null).map(A => forceFaction(forceById(A.forceId)))[0];   // 들판은 주인이 없다
   const fates = S.units.filter(u => u.dead && namedRosterUnit(u.key)).map(u => {
-    const originRef = heroCorpsRef(u.key) || battleCorpsRef(u), origin = custodyFaction(originRef) || (u.originTeam === 'player' ? playerFaction() : campaign.battle.faction);
+    const originRef = heroCorpsRef(u.key) || battleCorpsRef(u), origin = custodyFaction(originRef) || (u.originTeam === 'player' ? playerFaction() : foeFaction);
     const captor = u.captor && { army: { corps: u.captor.corps }, forceId: u.captor.forceId };
-    const captorRef = captor ? battleCorpsRef(captor) : null, owner = custodyFaction(captorRef) || (u.captor?.team === 'player' ? playerFaction() : campaign.battle.faction);
+    const captorRef = captor ? battleCorpsRef(captor) : null, owner = custodyFaction(captorRef) || (u.captor?.team === 'player' ? playerFaction() : foeFaction);
     const heldBy = custodyCorps(captorRef) ? captorRef : custodyHolder(owner, campaign.battle.id);
     return { key: u.key, origin, originRef, home: custodyCorps(originRef)?.home || custodyCorps(originRef)?.at || campaign.battle.id, owner, heldBy, at: campaign.battle.id, captured: !!u.captured, growth: growthOf(u) };
   });
@@ -1561,7 +1691,7 @@ function applyBattleResults() {
         if (!donor) continue;
         units[0] = donor.c.units[donor.slot]; growth[0] = donor.c.growth[donor.slot]; donor.c.units[donor.slot] = null; donor.c.growth[donor.slot] = null; units[1] = u.key; growth[1] = growthOf(u); slot = -1;
       }
-      corps = { id: newId, name: `신규 군단 ${newId}`, at: campaign.battle.id, target: null, units, growth }; roster.push(corps);
+      corps = { id: newId, name: `신규 군단 ${newId}`, at: isField(campaign.battle) ? campaign.from && campaign.invasion ? campaign.from : roster[campaign.corps].at : campaign.battle.id, target: null, units, growth }; roster.push(corps);
     }
     if (corps && slot >= 0) { corps.units[slot] = u.key; corps.growth[slot] = growthOf(u); }
   }
@@ -1583,7 +1713,7 @@ function battleDrops() {   // S: 방금 승리한 전투
 }
 function captureReward(stage) { if (stage.stage < 2 || campaign.rewarded[stage.id]) return ''; campaign.rewarded[stage.id] = true; return addItem(CAPTURE_REWARD[(stage.stage - 2) % CAPTURE_REWARD.length]); }
 // 정찰은 인접 지역, 외교는 각 세력 수도에서만 진행한다.
-const corpsNear = stage => roster.map((c, i) => ({ c, i })).filter(({ c }) => c.units.some(Boolean) && (c.at === stage.id || stage.links.includes(c.at)));
+const corpsNear = stage => roster.map((c, i) => ({ c, i })).filter(({ c }) => c.units.some(Boolean) && touches(c.at, stage));
 const RELATION_NAME = { neutral: '중립', ally: '동맹', truce: '휴전', war: '전쟁' };
 const relationText = faction => { const r = relationOf(faction); return r.status === 'truce' ? `휴전 ${Math.max(0, r.truceUntil - campaign.turn)}턴` : RELATION_NAME[r.status]; };
 // ---- 호감도·성공 확률·제안 (명세 62 A1~A6) ----
@@ -1843,24 +1973,39 @@ function setDiplomacy(faction, status, silent = false, extra = []) {   // silent
   campaign.notice = `${faction}군과 ${status === 'truce' ? '20턴 휴전' : RELATION_NAME[status]} 상태가 되었다.`; diplomacyView = null; saveCampaign();
   if (!silent) showDiplomacyResult(`${faction}군과의 외교: ${status === 'war' ? '전쟁 선포' : status === 'truce' ? '휴전 성립' : '동맹 성립'}`, [`관계: ${before} → ${relationText(faction)}`, status === 'war' ? '즉시 서로 공격할 수 있습니다.' : status === 'truce' ? `20턴 동안(${campaign.turn + 20}턴까지) 서로 침공하지 않습니다.` : '동맹이 되었습니다.' + (FACTION_ALLIES[faction] ? ` ${FACTION_ALLIES[faction]}군과는 상호 동맹 관계입니다.` : ''), ...extra, ...evicted.map(e => `주둔 군단 철수: ${e}`)], status !== 'war');
 }
+function finishField(win, en) {   // 들판 싸움 뒤처리 (명세 111): 이긴 쪽이 들판에 남아 하던 명령을 잇고, 진 쪽은 물러난다. 도시 주인은 바뀌지 않는다
+  const F = campaign.battle, active = roster[campaign.corps], from = campaign.from, foes = new Map(S.armies.filter(A => A.team === 'enemy' && A.forceId != null).map(A => [A.forceId, A]));
+  for (const f of enemyForces.filter(f => f.active && f.at === F.id && foes.has(f.id))) if (en && en.sortie) { f.at = en.sortie; f.met = campaign.turn; } else if (win || foes.get(f.id).routed) sendBack(f);   // 마중 나온 군단은 성으로 돌아간다 (한 턴에 한 번)
+  if (win) { aidReward(); const drops = battleDrops(); campaign.notice = `${F.name}에서 이겼다.${drops.length ? ' 전리품: ' + drops.join(', ') + '.' : ''}`; }
+  else { campaign.notice = `${F.name}에서 졌다.`; for (const c of roster) if (c !== active && c.at === F.id) sendBack(c); }
+  if (campaign.invasion && from && from !== F.id) active.at = from;   // 성에서 마중 나갔거나 옆에서 도우러 온 군단은 제자리로
+  else if (!win) { const back = sendBack(active); if (back) campaign.notice += ` ${corpsName(active)}은 ${back.name}(으)로 물러났다.`; }
+}
 let capturedOnWin = false;   // 승리 화면이 뜨는 순간 도시가 먼저 내 것이 되므로, 원래 내 도시였는지(방어) 점령이었는지를 따로 기억한다
-function finishBattle() {
-  if (tutorialBattle) { if (S && S.over === 'win') finishTutorialBattle(); else startTutorialBattle(true); return; }   // 연습 전투: 승리면 전략 화면으로, 패배면 다시 도전 (캠페인 정산 없음)
-  const turnEncounter = campaign.pendingEncounter; applyBattleResults(); const active = roster[campaign.corps], lostHome = S && S.over !== 'win' && campaign.invasion && campaign.battle && campaign.battle.id === playerCapital();
+function finishCity(active) {   // 도시 싸움 뒤처리: 이기면 점령(또는 방어), 지면 후퇴하고 침공당한 도시는 빼앗긴다
   const routed = new Set(S ? S.armies.filter(A => A.team === 'enemy' && A.routed).map(A => A.forceId) : []);
   for (const force of enemyForces.filter(f => f.active && routed.has(f.id) && campaign.battle && f.at === campaign.battle.id)) {
+    if (campaign.invasion) { sendBack(force); continue; }
     const fallback = route(force.at, capitalFor(force)), back = force.prevAt && stageById(force.prevAt) ? force.prevAt : fallback[1]; if (back) force.at = back; else force.active = false; force.prevAt = null;
   }
   if (S && S.over === 'win' && campaign.battle) {
     aidReward();   // 동맹을 도와 이기면 호감도 +5 (명세 72 U6)
     const foeIds = new Set(S.armies.filter(A => A.team === 'enemy' && A.forceId != null).map(A => A.forceId));   // 적 편으로 싸운 군단만 물러난다 — 아군 편 동맹 수비군·원군은 그 도시에 남는다
-    for (const force of enemyForces.filter(f => f.active && f.at === campaign.battle.id && foeIds.has(f.id))) { const path = route(force.at, capitalFor(force)); if (path.length > 1) force.at = path[1]; else force.active = false; }
+    for (const force of enemyForces.filter(f => f.active && f.at === campaign.battle.id && foeIds.has(f.id))) { if (campaign.invasion) { sendBack(force); continue; } const path = route(force.at, capitalFor(force)); if (path.length > 1) force.at = path[1]; else force.active = false; }
     const keep = isAllyCity(campaign.battle), drops = battleDrops();   // keep: 동맹 중립 세력의 도시를 요격해 지킨 경우 — 점령하지 않고 그 세력의 도시로 유지
     if (keep) campaign.notice = `${campaign.battle.name} 방어에 성공했다. 동맹 ${campaign.battle.faction}군의 도시로 유지된다.${drops.length ? ' 전리품: ' + drops.join(', ') + '.' : ''}`;
     else if (campaign.battle.owner === 'player' && !capturedOnWin) campaign.notice = `${campaign.battle.name} 방어에 성공했다.${drops.length ? ' 전리품: ' + drops.join(', ') + '.' : ''}`;
     else { if (campaign.battle.faction && campaign.battle.faction !== playerFaction()) captureAffinity(playerFaction(), campaign.battle.faction, campaign.battle, campaignCapital(campaign.battle.faction) === campaign.battle.id); campaign.battle.owner = 'player'; resetCityGuards(campaign.battle, captureRatio(campaign.battle)); relocateCapitals(); const prize = captureReward(campaign.battle); campaign.notice = `${eulReul(campaign.battle.name)} 점령했다.${captureNote(campaign.battle)}${prize ? ' 점령 보상: ' + prize + '.' : ''}${drops.length ? ' 전리품: ' + drops.join(', ') + '.' : ''}`; }
+    return;
   }
-  else { campaign.notice = `${campaign.battle ? campaign.battle.name : '전장'}에서 후퇴했다.`; if (campaign.invasion && campaign.battle) enemyTakesCity(campaign.battle); if (campaign.from) active.at = campaign.from; }
+  const lost = campaign.invasion && campaign.battle && campaign.battle.owner === 'player' ? campaign.battle : null;
+  campaign.notice = `${campaign.battle ? campaign.battle.name : '전장'}에서 후퇴했다.`; if (lost) enemyTakesCity(lost); if (campaign.from) active.at = campaign.from;
+  for (const c of roster) if (lost && c.at === lost.id || c === active && isField(stageById(c.at))) sendBack(c);   // 성을 잃은 군단과, 포위 진에서 쳐들어갔다 진 군단은 가까운 아군 도시로
+}
+function finishBattle() {
+  if (tutorialBattle) { if (S && S.over === 'win') finishTutorialBattle(); else startTutorialBattle(true); return; }   // 연습 전투: 승리면 전략 화면으로, 패배면 다시 도전 (캠페인 정산 없음)
+  const turnEncounter = campaign.pendingEncounter; applyBattleResults(); const active = roster[campaign.corps], lostHome = S && S.over !== 'win' && campaign.invasion && campaign.battle && campaign.battle.id === playerCapital();
+  if (S && campaign.battle && isField(campaign.battle)) finishField(S.over === 'win', turnEncounter); else finishCity(active);
   if (lostHome) { defeatCampaign(`${stageById(playerCapital()).name} 방어에 실패하여 원정에 패배했습니다.`); return; }
   campaign.at = active.at; campaign.destination = active.target; campaign.from = null; campaign.battle = null; campaign.invasion = false; capturedOnWin = false; S = null; state = 'map'; overAt = 0; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; centerMap();
   if (completeCampaignIfWon()) return;
@@ -2347,7 +2492,8 @@ const STRAT_KEYS = ['campaign:scout', 'campaign:diplomacy', 'campaign:move', 'ca
 const STRAT_TUT = [
   ['목표', ['모든 도시를 점령하면 승리합니다.', `세력은 ${FACTIONS.join('·')} ${FACTIONS.length}곳입니다.`, '다른 세력과는 외교로 휴전·동맹을 맺을 수 있습니다.', ['아래 상자는 세력별 도시 수·관계, 위 버튼은 세력 장수 목록입니다.', '왼쪽 아래 세력 현황 버튼에서 도시 수·관계와 세력 장수를 봅니다.']], [[10, 604, 980, 102]], [[104, 630, 160, 86]]],
   ['지도 읽기', ['도시 색은 세력, 깃발 숫자는 주둔한 내 군단 수입니다.', ['★은 수도, 곡·병·요·교는 곡창·병영·요새·교역입니다.', '★은 수도입니다. 선택한 도시 위에만 유형 글자가 보입니다.'], ['글자가 없는 도시는 군현입니다.', '곡·병·요·교는 곡창·병영·요새·교역, 없으면 군현입니다.'], ['빈 곳 끌기·방향키·미니맵 클릭으로 지도를 움직입니다.', '빈 곳 끌기·왼쪽 위 미니맵 터치로 지도를 움직입니다.']], [[10, 10, 170, 120]], [[10, 10, 170, 120]]],
-  ['군사', ['군사 → 이동·공격·포위 → 군단을 고릅니다 (도시 두 번 탭도 됨).', '이동·포위·공격 모두 지도에서 빛나는 도시를 고릅니다.', `포위: 도시 식량이 떨어지면 굶주려 항복합니다 (군단당 군량 −${SIEGE.cost}).`, '정한 계획은 진행하기를 눌러야 한 턴으로 실행됩니다.'], [[1025, 400, 100, 36], [1025, 564, 210, 48]], [[1012, 308, 121, 86], [1012, 626, 250, 86]]],
+  ['군사', ['군사 → 이동·공격·포위 → 군단을 고릅니다 (도시 두 번 탭도 됨).', '이동·포위·공격 모두 지도에서 빛나는 곳을 고릅니다.', '이동은 아군·동맹 도시와 옆 들판으로, 공격은 맞닿은 적에게.', '정한 계획은 진행하기를 눌러야 한 턴으로 실행됩니다.'], [[1025, 400, 100, 36], [1025, 564, 210, 48]], [[1012, 308, 121, 86], [1012, 626, 250, 86]]],
+  ['들판과 포위', ['도시 사이 길마다 들판이 있습니다. 군단이 서면 적의 길을 막습니다.', '침공은 성에서 막거나, 져도 도시가 남는 들판에서 맞섭니다.', `포위: 도시 앞 들판에 진을 쳐 길을 막고 굶깁니다 (군단당 군량 −${SIEGE.cost}).`, '포위당하면 포위군이 선 들판을 공격해야 드나들 수 있습니다.'], [], []],
   ['외교', ['외교 버튼을 누르고 지도에서 세력 수도를 선택합니다.', '휴전·동맹·전쟁 중에서 고르고 성공 확률이 표시됩니다.', '거절당하면 그 세력과 3턴간 쿨다운이 있습니다.', '중립 세력의 도시에 들어가면 전쟁이 시작됩니다.'], [[1135, 338, 100, 36]], [[1141, 214, 121, 86]]],
   ['군량', ['군량 칩: 보유량/창고 용량. 창고가 차면 넘친 만큼 버려집니다.', '기동 군단은 병사 수만큼 유지비가 들고 이동하면 더 듭니다.', '이동하지 않고 아군 도시에 머문 군단은 병력이 보충됩니다.', '군량 0 이면 기근: 보충 중단, 2턴째부터 병사가 탈영합니다.'], [[1025, 220, 210, 44]], [[1012, 120, 250, 86]]],
   ['전투와 포로', ['적 도시를 공격하면 도착한 턴에 교전이 시작됩니다.', '이름 있는 장수는 체력 0 이 되면 전사하거나 포박됩니다.', '포박한 적 장수는 전투 뒤 처형·포로·투항을 고릅니다.', '일반 병사의 전사·투항은 결과 화면에서 정리됩니다.'], [], []],
@@ -2390,7 +2536,7 @@ function drawStratTutorial() {
 const STRAT_PRACTICE = { on: true, idle: 30 };   // on=false 면 읽기형 7쪽 자동 표시(긴급 롤백·시험). idle: 이 시간(초) 동안 행동이 없으면 배너가 깜박인다 (설계값)
 const SPR_STEPS = [   // [이름, PC 문구들, 모바일 문구들] — 문구가 둘 이상이면 하위 상태(practiceSub)로 고른다. 완료 감지는 practiceAfter·stratPracticeTick
   ['도시 선택', ['지도에서 내 도시(깃발이 있는 곳)를 눌러 정보를 보세요'], ['지도의 내 도시(깃발)를 터치하세요']],
-  ['이동 예약', ["오른쪽 '군사' 버튼을 누르세요", "'이동'(아군 도시) 또는 '공격'(맞닿은 적 도시)을 고르세요", '움직일 군단을 목록에서 고르세요', '갈 도시를 고르면 예약됩니다 (연습이라 실행되지 않아요)'], ["오른쪽 '군사' 버튼을 터치하세요", "'이동' 또는 '공격'을 터치하세요", '움직일 군단을 터치하세요', '갈 도시를 터치하세요 (연습이라 실행되지 않아요)']],
+  ['이동 예약', ["오른쪽 '군사' 버튼을 누르세요", "'이동'(아군 도시·옆 들판) 또는 '공격'(맞닿은 적)을 고르세요", '움직일 군단을 목록에서 고르세요', '갈 곳을 고르면 예약됩니다 (연습이라 실행되지 않아요)'], ["오른쪽 '군사' 버튼을 터치하세요", "'이동' 또는 '공격'을 터치하세요", '움직일 군단을 터치하세요', '갈 곳을 터치하세요 (연습이라 실행되지 않아요)']],
   ['진행하기', ["'진행하기'를 눌러 한 턴을 실행해 보세요 (예약한 이동은 취소되고, 끝나면 원래대로 돌아와요)", '한 턴이 진행됩니다. 안내 창을 읽고 닫으세요'], ["'진행하기'를 터치하세요 (끝나면 원래대로 돌아와요)", '안내 창을 읽고 닫으세요']],
   ['외교', ["'외교' 버튼을 누르고, 빛나는 다른 세력 수도를 선택하세요", '외교 창입니다. 휴전·동맹을 시도해 봐도 됩니다. 닫기를 누르세요'], ["'외교' 버튼을 터치하고 빛나는 수도를 터치하세요", '외교 창입니다. 닫기를 터치하세요']],
   ['군량', ['군량 칩을 눌러 보유량과 턴당 증감을 보세요. 닫기를 누르세요'], ['군량 칩을 터치해 보고, 닫으세요']],
@@ -2706,7 +2852,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.468', 24, 30, 16, COLORS.silver2);
+  label('v0.1.469', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -2764,14 +2910,23 @@ function capitalInfo(s) {   // 수도 수비 현황 (명세 62 B4): 정원·정�
   return { n, cap, low, line1: low ? `★ 수도 수비 부족 (${n}/${cap})` : `★ 수도 · 수비 ${n}/${cap}명 · 정예 B 9할`, line2: `수도 증원 +${guardRefill(s)}명/${CAPITAL_REFILL.every}턴(군량 소모)`, col: low ? (near ? '#ffb06a' : COLORS.goldSel) : COLORS.silver2 };
 }
 const diplomable = s => s.owner !== 'player' && isCapital(s) && !factionDead(s.faction);   // 외교 도구로 고를 수 있는 곳: 다른 세력의 수도
+const fieldFight = (c, s) => { const foes = hostileAt(s.id, playerFaction()); return `${shutIn(c) ? '출격' : foes.some(x => x.siege && stageById(x.siege).owner === 'player') ? '구원' : '야전'} · ⚔${foes.reduce((n, x) => n + armyPow(x), 0)}`; };   // 들판의 적을 칠 때의 표시
+const standText = s => {   // 그곳에 선 군단: 내 군단 수, 세력별 군단 수와 전투력
+  const n = roster.filter(c => c.at === s.id && c.units.some(Boolean)).length, by = {}; for (const f of enemyForces) if (f.active && f.at === s.id && f.army.units.length) (by[forceFaction(f)] ||= []).push(forcePow(f));
+  return [...(n ? [`내 군단 ${n}개`] : []), ...Object.entries(by).map(([f, l]) => `${f}군 ${l.length}개 ⚔${l.reduce((a, b) => a + b, 0)}`)].join(' · ') || '비어 있음';
+};
+function siegeLines(s) {   // 포위당한 도시를 골랐을 때 두 줄: 누가·얼마나 버티는지 / 푸는 법
+  const xs = besiegersOf(s), food = foodOf(s), camp = xs.find(x => x.at !== s.id);
+  return [`${[...new Set(xs.map(armyFaction))].join('·')}군 ${xs.length}개 군단 포위 · ${food ? `식량 ${food}(${Math.ceil(food / Math.min(xs.length, SIEGE.maxCorps))}턴)` : '굶주림'}`, s.owner === 'player' && camp ? `풀기: 공격 → ${stageById(camp.at).name}` : '안의 군단은 포위군을 쳐야 나온다'];
+}
 function mapPick(s) {   // 명세 95: 지도에서 도시를 고르는 모드(정찰·외교·이동·공격·포위)면 고를 수 있는 도시의 표시 글자, 고를 수 없으면 '', 모드가 아니면 null
   const c = roster[campaign.corps];
   if (mapTool === 'diplomacy') return diplomable(s) ? '외교 가능' : '';
-  if (mapTool === 'scout') return s.owner !== 'player' && corpsNear(s).length ? '정찰 가능' : '';
+  if (mapTool === 'scout') return s.owner !== 'player' && !isField(s) && corpsNear(s).length ? '정찰 가능' : '';
   if (!c || moveSelectOpen) return null;
-  if (moveMode === 'attack') return attackCands(c).includes(s) ? `공격 · 수비 ${guardCount(s)}/${guardCap(s)}${breaksPeace(s) ? ' · 전쟁' : ''}` : '';
+  if (moveMode === 'attack') return !attackCands(c).includes(s) ? '' : isField(s) ? fieldFight(c, s) : `공격 · 수비 ${guardCount(s)}/${guardCap(s)}${breaksPeace(s) ? ' · 전쟁' : ''}`;
   if (moveMode === 'siege') return siegeCands(c).includes(s) ? `포위 · 식량 ${foodOf(s)} · 수비 ${guardCount(s)}/${guardCap(s)}` : '';
-  if (moveMode === 'city') return friendlyCity(s) && s.id !== c.at && corpsRoute(c.at, s.id).length > 1 ? (s.id === c.target ? '이동 취소' : '이동') : '';
+  if (moveMode === 'city') return marchable(s) && s.id !== c.at && corpsRoute(c.at, s.id).length > 1 ? (s.id === c.target ? '이동 취소' : '이동') : '';
   return null;
 }
 const REL_COL = { war: '#ff7d6a', truce: '#79bfff', neutral: '#d0d0d0', ally: '#7dff9a' };
@@ -2791,13 +2946,14 @@ function drawRelationPanel() {
 // ---- 지도 카메라 (명세 43 1-4): 월드 1700×1200 중 왼쪽 1000×720 만 보인다. 빈 곳 드래그·방향키·휠·Home·미니맵으로 옮긴다 ----
 const MAP_VW = 1000, MAP_MINI = { x: 10, y: 10, w: 170, h: 118 };   // 월드 2160×1500 비율 유지
 // 원작 통로의 연결을 화면 좌표로 축약한다. 산길·황하 도하는 굽은 경유점으로 표시한다.
-const MAP_ROAD_BENDS = {   // 명세84 굽은 길 경유점(v0.1.400: x −440 이동)
-  'huguan|luoyang': [[960,850],[830,940]],
-  'ji|nanpi': [[1330,500]], 'nanpi|beiping': [[1470,570]],
-  'beihai|xiapi': [[1680,1000]],   // 명세 94: 진양-계·업-진류·평원-북해 길을 지워 엇갈리거나 크게 도는 길이 없다
-  'xiapi|guangling': [[1690,1210]],
-};
 function mapRoadPoints(a, b) {
+  if (b.kind === 'field') {   // 들판까지는 그 길의 절반. 바로 옆이 아니면 이어진 도시를 거쳐 그린다
+    const near = b.links.includes(a.id) ? a : stageById(b.links.find(id => touches(id, a)) || b.links[0]); if (near !== a) return mapRoadPoints(a, near).concat(mapRoadPoints(near, b).slice(1));
+    const p = mapRoadPoints(a, stageById(b.links.find(id => id !== a.id))), len = i => Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]), out = [p[0]];
+    for (let i = 1, left = p.slice(1).reduce((n, _, j) => n + len(j + 1), 0) / 2; i < p.length && left > len(i); left -= len(i), i++) out.push(p[i]);
+    return out.concat([[b.x, b.y]]);
+  }
+  if (a.kind === 'field') return mapRoadPoints(b, a).reverse();
   const forward = MAP_ROAD_BENDS[a.id + '|' + b.id], reverse = MAP_ROAD_BENDS[b.id + '|' + a.id];
   return [[a.x,a.y], ...(forward || (reverse ? [...reverse].reverse() : [])), [b.x,b.y]];
 }
@@ -2913,6 +3069,11 @@ function drawCityGate(s, style, on) {
   }
   ctx.restore();
 }
+const FIELD_COL = { 들판: '#d9cf95', 나루: '#9fd3de', 고개: '#d3a176', 산길: '#bdb39b' };
+function drawFieldMark(f, big) {   // 명세 111: 길 가운데 들판 표식 (임시 그림 — 아트는 Codex)
+  const r = big ? 7 : 4; ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#111b18'; ctx.fillRect(-r - 2, -r - 2, r * 2 + 4, r * 2 + 4); ctx.fillStyle = FIELD_COL[f.word]; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.restore();
+  if (big) label(f.name, f.x, f.y + 27, 13, '#f3eed8', 'center');
+}
 function drawCitySelection(x,y,r) {
   const arm=Math.max(3,Math.round(r*.36));
   ctx.save(); ctx.beginPath();
@@ -2926,6 +3087,7 @@ function drawCitySelection(x,y,r) {
 function drawSelectedCityHeader(city,faction,x,y,w) {
   ctx.fillStyle='#34332c'; ctx.fillRect(x,y-12,w,24);
   ctx.fillStyle=COLORS.goldSel; ctx.fillRect(x,y-12,3,24);
+  if (isField(city)) { label(`${city.name} · ${fieldName(city)}`,x+8,y,mb(14,17),COLORS.goldSel,'left',w-14); return; }
   const lord=faction===INDEP && INDEP_LORD[city.id];
   const owner=lord && lord!=='공백' ? '독립('+lord+')' : faction;
   const kind=city.kind==='gate'?'관문':CITY_SIZES[citySize(city)].name;
@@ -2995,38 +3157,46 @@ function drawStageMap() {
     mapRoadPath(s,stageById(id));ctx.strokeStyle='#111b18';ctx.lineWidth=9;ctx.stroke();ctx.strokeStyle='#bca873';ctx.lineWidth=3;ctx.stroke();
   }
   for (const [name, x, y] of MAP_PROVINCE_LABELS) if (vis(x, y)) { ctx.save(); ctx.shadowColor = '#080e16'; ctx.shadowBlur = 6; label(name, x, y, 28, provinceUnified(name) ? '#e7c879' : '#c4c7bb', 'center'); ctx.restore(); }
-  const targetRows = {};
-  for (const [corpsIndex, c] of roster.entries()) if (c.target) {
-    const path = corpsRoute(c.at, c.target).map(stageById), goal = path[path.length - 1], row = targetRows[c.target] || 0, atk = !friendlyCity(stageById(c.target)); targetRows[c.target] = row + 1; if (path.length < 2) continue;   // 명세 93: 공격은 붉은 선
+  for (const s of STAGES) if (besieged(s)) {   // 명세 111: 진을 친 들판에서 도시로 붉은 선, 도시 둘레에 붉은 띠
+    ctx.save(); ctx.strokeStyle = '#ff6b52'; ctx.lineWidth = 5; ctx.setLineDash([8, 5]);
+    for (const id of new Set(besiegersOf(s).map(x => x.at))) if (id !== s.id) { mapRoadPath(stageById(id), s); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(s.x, s.y, 34, 0, TAU); ctx.stroke(); ctx.restore();
+  }
+  const targetRows = {}, standing = s => stationedAt(s).length > 0 || enemyForces.some(f => f.active && f.at === s.id && f.army.units.length);
+  if (!campaign.movement.length) for (const [corpsIndex, c] of roster.entries()) if (c.target) {   // 이동 안내 중에는 지난 이동만 보인다
+    const path = corpsRoute(c.at, c.target).map(stageById), goal = path[path.length - 1], row = targetRows[c.target] || 0, atk = !marching(c); targetRows[c.target] = row + 1; if (path.length < 2) continue;   // 명세 93: 공격은 붉은 선
     ctx.save(); ctx.strokeStyle = atk ? '#ff8a70' : '#75dcff'; ctx.lineWidth = 4; ctx.setLineDash([10, 7]); ctx.beginPath(); ctx.moveTo(path[0].x, path[0].y); for (let i=1;i<path.length;i++) for(const [x,y] of mapRoadPoints(path[i-1],path[i]).slice(1))ctx.lineTo(x,y); ctx.stroke(); ctx.restore();
-    const a = path[0], b = path[1], mid = mapRoadMiddle(a,b), fx = mid.x, fy = mid.y - row * 24, commander = Sim.U[c.units[0]]?.name || corpsName(c);
+    const a = path[0], b = path[1], camp = fieldOf(a.id, b.id), mid = mapRoadMiddle(camp && standing(camp) ? camp : a, b), fx = mid.x, fy = mid.y - row * 24, commander = Sim.U[c.units[0]]?.name || corpsName(c);
     drawUnitIcon(c.units[0],fx-40,fy-40,36,48);drawMapFlag(fx, fy, playerFaction(), String(corpsIndex + 1)); label(commander, fx + 18, fy + 32, 12, FACTION_STYLE[playerFaction()].light, 'center');
     label(atk ? '공격 예정' : '이동 예정', goal.x, goal.y - 42 - row * 16, 13, atk ? '#ffc2b0' : '#bcecff', 'center');
   }
   campaign.movement.forEach((m, i) => { const a = stageById(m.from), b = stageById(m.to); if (!a || !b) return; const faction = m.team === 'player' ? playerFaction() : m.faction || a.faction, style = FACTION_STYLE[faction], highlight = i === campaign.movementPage; ctx.strokeStyle = style.light; ctx.lineWidth = highlight ? 11 : 7; mapRoadPath(a,b); ctx.stroke(); const mid = mapRoadMiddle(a,b), fx = mid.x, fy = mid.y; drawUnitIcon(m.team==='player'?roster[m.corpsIndex]?.units[0]:enemyForces.find(f=>f.id===m.forceId)?.army.leader,fx-40,fy-40,36,48,m.team); drawMapFlag(fx, fy, faction, String(m.team === 'player' ? (m.corpsIndex || 0) + 1 : (m.forceId ?? i) + 1), highlight); label(m.commander, fx + 20, fy + 32, 12, style.light, 'center'); });
-  const cityBtns = [];   // 도시 판정은 연출과 무관하게 원본 mcam 기준 (연출 중 입력은 팝업이 막는다)
-  for (const s of STAGES) {
+  const cityBtns = [], places = FIELDS.concat(STAGES), pick = new Map(places.map(s => [s, mapPick(s)]));   // 도시 판정은 연출과 무관하게 원본 mcam 기준 (연출 중 입력은 팝업이 막는다)
+  for (const s of places) {
     if (!(s.x >= mx - 70 && s.x <= mx + MAP_VW + 70 && s.y >= my - 70 && s.y <= my + VH + 70)) continue;
-    if (mapPick(s) === '') continue;   // 고르는 모드에서 대상이 아닌 도시는 누를 수 없다
+    const field = isField(s); if (pick.get(s) === '' || field && mobile && !pick.get(s) && !standing(s)) continue;   // 고르는 모드에서 대상이 아닌 곳은 누를 수 없다. 빈 들판은 이웃 도시를 누르는 데 방해되지 않게 모바일에서 뺀다
     if (mobile) { cityBtns.push({ id: 'stage:' + s.id, x: s.x - mx - TOUCH / 2, y: s.y - my - TOUCH / 2, w: TOUCH, h: TOUCH }); continue; }   // 모바일: 86×86 터치 영역 (이웃 도시와 겹치면 hitBtn 이 가까운 쪽을 고른다)
-    const x0 = Math.max(0, s.x - 36 - mx), x1 = Math.min(MAP_VW, s.x + 36 - mx), y0 = Math.max(0, s.y - 28 - my), y1 = Math.min(VH, s.y + 42 - my);
+    const x0 = Math.max(0, s.x - (field ? 18 : 36) - mx), x1 = Math.min(MAP_VW, s.x + (field ? 18 : 36) - mx), y0 = Math.max(0, s.y - (field ? 18 : 28) - my), y1 = Math.min(VH, s.y + (field ? 18 : 42) - my);
     if (x1 > x0 && y1 > y0) cityBtns.push({ id: 'stage:' + s.id, x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
   }
-  for (const s of STAGES) {
+  for (const s of places) {
     if (!vis(s.x, s.y)) continue;   // 화면 밖 도시는 그리지 않는다
-    const on = s === here, faction = stageFaction(s), style = FACTION_STYLE[faction], targeted = s.id === (campaign.destination || corps.target), stationed = stationedAt(s);
+    const on = s === here, faction = stageFaction(s), style = FACTION_STYLE[faction], targeted = s.id === (campaign.destination || corps.target), stationed = stationedAt(s), field = isField(s), pk = pick.get(s), small = field && !standing(s);
+    if (field) drawFieldMark(s, !small || !!pk || s === sel);
+    else {
     drawCityGate(s, style, on);
     if (faction === playerFaction()) { ctx.save(); ctx.strokeStyle = on ? COLORS.goldSel : '#7debd1'; ctx.lineWidth = 2.5; ctx.strokeRect(s.x - 22, s.y - 25, 44, 48); ctx.restore(); }
-    { const siege = siegeMapInfo(s), ty = s.y - 62 - (mapPick(s) ? mb(14, 24) : 0); if (siege) { ctx.save(); ctx.fillStyle = 'rgba(52,8,8,.84)'; ctx.fillRect(s.x - 52, ty, 104, 20); ctx.strokeStyle = '#ff8a70'; ctx.strokeRect(s.x - 52, ty, 104, 20); ctx.restore(); label(siege, s.x, ty + 10, 11, '#ffd5ca', 'center', 100); } }
+    { const siege = siegeMapInfo(s), ty = s.y - 62 - (pk ? mb(14, 24) : 0); if (siege) { ctx.save(); ctx.fillStyle = 'rgba(52,8,8,.84)'; ctx.fillRect(s.x - 52, ty, 104, 20); ctx.strokeStyle = '#ff8a70'; ctx.strokeRect(s.x - 52, ty, 104, 20); ctx.restore(); label(siege, s.x, ty + 10, 11, '#ffd5ca', 'center', 100); } }
     label(`${isCapital(s) ? '★ ' : ''}${s.name}`, s.x, s.y + (on ? 32 : 26), 15, on ? COLORS.goldSel : '#f3eed8', 'center');
     { const kd = cityKind(s); if ((s.kind === 'gate' || kd.letter) && (!mobile || s === sel)) label(s.kind === 'gate' ? '관' : kd.letter, s.x - 24, s.y - 16, 13, COLORS.goldSel, 'center'); }   // 도시 유형 글자 (모바일은 선택한 도시만)
+    }
     if (stationed.length) drawMapFlag(s.x + 12, s.y - 6, playerFaction(), String(stationed.length), stationed.some(({ i }) => i === campaign.corps));   // 주둔 아군: 깃발 + 군단 수
-    { const own=stationed.find(({i})=>i===campaign.corps)||stationed[0],foe=enemyForces.find(f=>f.active&&f.at===s.id);const key=own?.c.units[0]||foe?.army.leader;if(key)drawUnitIcon(key,s.x-42,s.y-48,36,48,own?'player':'enemy'); }
+    { const own=stationed.find(({i})=>i===campaign.corps)||stationed[0],foes=enemyForces.filter(f=>f.active&&f.at===s.id&&f.army.units.length),foe=foes[0],both=field&&own&&foe;if(field&&foe)drawMapFlag(both?s.x-58:s.x+12,s.y-6,forceFaction(foe),String(foes.length));const key=both?null:own?.c.units[0]||foe?.army.leader;if(key)drawUnitIcon(key,s.x-42,s.y-48,36,48,own?'player':'enemy'); }   // 들판에 양쪽이 마주 서면 왼쪽 적, 오른쪽 내 깃발만
     if (targeted) { ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(s.x, s.y, 27, 0, TAU); ctx.stroke(); }
-    if (s === sel) drawCitySelection(s.x,s.y-6,24);
-    { const pk = mapPick(s); if (pk !== null) {   // 고르는 모드: 대상만 강조하고 나머지는 어둡게 눌러 선택할 수 없게 한다
-      if (pk) { const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 220); ctx.save(); ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 4 + pulse * 3; ctx.beginPath(); ctx.arc(s.x, s.y, 32 + pulse * 4, 0, TAU); ctx.stroke(); ctx.restore(); label(pk, s.x, s.y - 40, 14, COLORS.goldSel, 'center'); }
-      else { ctx.save(); ctx.fillStyle = 'rgba(8,12,18,.32)'; ctx.beginPath(); ctx.arc(s.x, s.y, 24, 0, TAU); ctx.fill(); ctx.restore(); continue; }
+    if (s === sel) drawCitySelection(s.x,small?s.y:s.y-6,small?15:24);
+    { if (pk !== null) {   // 고르는 모드: 대상만 강조하고 나머지는 어둡게 눌러 선택할 수 없게 한다
+      if (pk) { const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 220); ctx.save(); ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 4 + pulse * 3; ctx.beginPath(); ctx.arc(s.x, s.y, (small ? 16 : 32) + pulse * 4, 0, TAU); ctx.stroke(); ctx.restore(); label(pk, s.x, s.y - (small ? 28 : 40), 14, COLORS.goldSel, 'center'); }
+      else if (!field) { ctx.save(); ctx.fillStyle = 'rgba(8,12,18,.32)'; ctx.beginPath(); ctx.arc(s.x, s.y, 24, 0, TAU); ctx.fill(); ctx.restore(); continue; }
     } }
   }
   ctx.restore();
@@ -3042,18 +3212,21 @@ function drawStageMap() {
   helpBtn();   // PC: 반투명 오른쪽 패널보다 나중에 그린다 (먼저 그리면 패널에 덮여 꺼진 버튼처럼 흐려 보였다)
   label('전략', 1130, 42, 24, COLORS.gold, 'center');
   label(`${campaign.turn}턴 · ${campaignDate(campaign.turn)}`, 1025, 78, 15, COLORS.silver, 'left', 210);   // 점령 수는 아래 목표 줄에만 (중복 제거)
-  { const mode = moveSelectOpen ? '' : moveMode === 'city' ? '지도에서 이동할 지역 선택' : moveMode === 'attack' ? '지도에서 공격할 적 도시 선택' : moveMode === 'siege' ? '지도에서 포위할 적 도시 선택' : mapTool === 'scout' ? '지도에서 정찰할 적 도시 선택' : mapTool === 'diplomacy' ? '지도에서 외교할 수도 선택' : '';   // 명세 80 R3: 모드 안내를 한 줄로 (세 모드 공통)
+  { const mode = moveSelectOpen ? '' : moveMode === 'city' ? '지도에서 이동할 지역 선택' : moveMode === 'attack' ? '지도에서 공격할 곳 선택' : moveMode === 'siege' ? '지도에서 포위할 적 도시 선택' : mapTool === 'scout' ? '지도에서 정찰할 적 도시 선택' : mapTool === 'diplomacy' ? '지도에서 외교할 수도 선택' : '';   // 명세 80 R3: 모드 안내를 한 줄로 (세 모드 공통)
     label(mode || `이동 예정 ${roster.filter(c => c.target).length}개 군단`, 1130, 100, 14, mode ? COLORS.gold : COLORS.silver2, 'center'); }
   label(`목표: 모든 거점 점령 ${STAGES.length - unclaimedCities().length}/${STAGES.length}`, 1025, 120, 13, COLORS.gold);
   { const f = stageFaction(sel), st = stationedAt(sel), foes = enemyForces.filter(x => x.active && x.at === sel.id), lead = c => c.units[0] ? Sim.U[c.units[0]].name : corpsName(c);   // 선택한 도시 정보
     drawSelectedCityHeader(sel,f,1017,146,230);
-    { const ci = capitalInfo(sel); if (ci) label(ci.line1, 1025, 163, 12, ci.col); else label(`도시수비 ${guardsAt(sel).reduce((n, g) => n + g.army.units.length, 0)}/${guardCap(sel)}명 · Lv${CITY_SIZES[citySize(sel)].level + cityKind(sel).lv} · 식량 ${foodOf(sel)}/${foodMax(sel)}`, 1025, 163, 12, sel.theme === 'fortress' ? '#ffb06a' : COLORS.silver2); }
-    { const ci = capitalInfo(sel); wrapText(kindLine(sel), 19).slice(0, ci ? 1 : 2).forEach((t, i) => label(t, 1025, 194 + i * 15, 12, COLORS.silver2)); if (ci) label(ci.line2, 1025, 209, 12, COLORS.silver2); }
-    label(st.length ? (st.length === 1 ? `${lead(st[0].c)} 군단` : `${lead(st[0].c)} 군단 외 ${st.length - 1}`) : foes.length ? `${Sim.U[foes[0].army.leader]?.name || foes[0].army.name} 부대${foes.length > 1 ? ' 외 ' + (foes.length - 1) : ''}` : '기동 군단 없음', 1025, 179, 12, COLORS.silver);
+    const out = isField(sel), ring = !out && besieged(sel), more = out ? wrapText('군단이 서 있으면 전쟁 상대의 길을 막습니다.', 19) : ring ? siegeLines(sel) : null;   // 명세 111: 들판·포위당한 도시는 셋째·넷째 줄이 다르다
+    { const ci = capitalInfo(sel); if (out) label(`도시수비대${sel.field === 'gate' ? '' : '·성벽'} 없이 싸우는 ${sel.word}`, 1025, 163, 12, COLORS.silver2); else if (ci) label(ci.line1, 1025, 163, 12, ci.col); else label(`도시수비 ${guardsAt(sel).reduce((n, g) => n + g.army.units.length, 0)}/${guardCap(sel)}명 · Lv${CITY_SIZES[citySize(sel)].level + cityKind(sel).lv} · 식량 ${foodOf(sel)}/${foodMax(sel)}`, 1025, 163, 12, sel.theme === 'fortress' ? '#ffb06a' : COLORS.silver2); }
+    if (more) more.slice(0, 2).forEach((t, i) => label(t, 1025, 194 + i * 15, 12, ring ? '#ffb9a8' : COLORS.silver2, 'left', 210));
+    else { const ci = capitalInfo(sel); wrapText(kindLine(sel), 19).slice(0, ci ? 1 : 2).forEach((t, i) => label(t, 1025, 194 + i * 15, 12, COLORS.silver2)); if (ci) label(ci.line2, 1025, 209, 12, COLORS.silver2); }
+    if (out) { const [t, size] = fitText(standText(sel), 12, 210); label(t, 1025, 179, size, COLORS.silver); }
+    else label(st.length ? (st.length === 1 ? `${lead(st[0].c)} 군단` : `${lead(st[0].c)} 군단 외 ${st.length - 1}`) : foes.length ? `${Sim.U[foes[0].army.leader]?.name || foes[0].army.name} 부대${foes.length > 1 ? ' 외 ' + (foes.length - 1) : ''}` : '기동 군단 없음', 1025, 179, 12, COLORS.silver);
   }
   drawGrainChip(1025, 220, 210, mobile ? 88 : 44);
   { const top = mobile ? 318 : 272, rows = mobile ? 0 : 2; label('내 군단', 1025, top, 11, COLORS.gold);
-    roster.slice(0, rows).forEach((c, i) => label(`${i + 1}. ${c.units[0] ? Sim.U[c.units[0]].name : '—'} · ${stageById(c.at).name}${c.target ? (friendlyCity(stageById(c.target)) ? ' → ' : ' ⚔ ') + stageById(c.target).name : siegeInfo(c)}`, 1025, top + 14 + i * 13, 10, i === campaign.corps ? COLORS.goldSel : COLORS.silver, 'left', 210));
+    roster.slice(0, rows).forEach((c, i) => label(`${i + 1}. ${c.units[0] ? Sim.U[c.units[0]].name : '—'} · ${stageById(c.at).name}${c.target ? (marching(c) ? ' → ' : ' ⚔ ') + stageById(c.target).name : siegeInfo(c)}`, 1025, top + 14 + i * 13, 10, i === campaign.corps ? COLORS.goldSel : COLORS.silver, 'left', 210));
     if (roster.length > rows) label(mobile ? `${roster.length}개 군단 (군단 편성)` : `외 ${roster.length - rows}개 군단`, 1025, top + 14 + rows * 13, 10, COLORS.silver2); }
   { const hd = (t, y) => { label(t, 1025, y, 11, COLORS.dim); const x0 = 1025 + Math.ceil(textPx(t, 11)) + 8; ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(x0, y, 1235 - x0, 1); }; hd('조사', 328); hd('행동', 390); hd('시스템', 494); }   // 명세 80 R2: 그룹 머리글 (그리기만)
   button('campaign:scout', 1025, 338, 100, 36, '정찰', mapTool === 'scout', 16, { key: 1, off: sprOff('campaign:scout') }); button('campaign:diplomacy', 1135, 338, 100, 36, '외교', mapTool === 'diplomacy', 16, { key: 2, off: sprOff('campaign:diplomacy') });
@@ -3098,8 +3271,11 @@ function drawMapPanelMobile(sel, stationedAt) {   // 모바일: 오른쪽 패널
   label(campaign.turn+'턴',1262,23,15,COLORS.silver,'right');
   label(campaignDate(campaign.turn),1016,23,15,COLORS.silver);
   drawSelectedCityHeader(sel,f,1012,50,256);
+  if (isField(sel) || besieged(sel)) (isField(sel) ? ['수비대·성벽 없는 길목', standText(sel)] : siegeLines(sel)).forEach((t, i) => label(t, 1016, 76 + i * 26, 15, isField(sel) ? COLORS.silver2 : '#ffb9a8', 'left', W));
+  else {
   { const ci = capitalInfo(sel); if (ci) label(ci.line1, 1016, 76, 15, ci.col, 'left', W); else label(`도시수비 ${guardsAt(sel).reduce((n, g) => n + g.army.units.length, 0)}/${guardCap(sel)}명 · Lv${CITY_SIZES[citySize(sel)].level + cityKind(sel).lv}`, 1016, 76, 15, sel.theme === 'fortress' ? '#ffb06a' : COLORS.silver2, 'left', W); }
   { const ci = capitalInfo(sel); label(ci ? ci.line2 : kindLine(sel).split(' · ').slice(0, 2).join(' · '), 1016, 102, 15, COLORS.silver2, 'left', W); }
+  }
   const rows = [120, 214, 308, 402, 502, 626], bw = 121, xs = [1012, 1141];
   drawGrainChip(1012, rows[0], 250, TOUCH);
   const o = id => ({ off: sprOff(id) });
@@ -3110,7 +3286,7 @@ function drawMapPanelMobile(sel, stationedAt) {   // 모바일: 오른쪽 패널
   button('campaign:end', 1012, rows[5], 250, TOUCH, '진행하기', false, 19, { primary: true, off: sprOff('campaign:end') });
   if (campaign.notice !== noticeSeen) { noticeSeen = campaign.notice; noticeUntil = T + NOTICE_SEC; }   // 알림은 글이 바뀔 때 6초만 띄운다 (같은 글이면 다시 안 띄움). 모드 안내는 아래 칩이 맡는다
   if (!(stratPractice && stratPractice.step >= 1 && stratPractice.step <= 6)) {   // 실습 1~6단계는 배너가 대신한다. 토스트·칩은 버튼이 아니므로 아래 도시·끌기 입력을 막지 않는다
-    const chip = moveSelectOpen ? '' : moveMode !== 'corps' ? `${{ city: '이동할 아군 도시', attack: '공격할 적 도시', siege: '포위할 적 도시' }[moveMode]}를 터치하세요 (빛나는 곳 · 군사 버튼 = 뒤로)` : mapTool === 'scout' ? '정찰할 적 도시를 터치하세요 (빛나는 곳 · 내 군단과 같거나 이어진 도시)' : mapTool === 'diplomacy' ? '외교할 세력의 수도를 터치하세요(빛나는 곳)' : '';
+    const chip = moveSelectOpen ? '' : moveMode !== 'corps' ? `${{ city: '이동할 곳을', attack: '공격할 곳을', siege: '포위할 적 도시를' }[moveMode]} 터치하세요 (빛나는 곳 · 군사 버튼 = 뒤로)` : mapTool === 'scout' ? '정찰할 적 도시를 터치하세요 (빛나는 곳 · 내 군단과 같거나 이어진 도시)' : mapTool === 'diplomacy' ? '외교할 세력의 수도를 터치하세요(빛나는 곳)' : '';
     if (!chip) chipNotice = null; else if (chipNotice === null) chipNotice = campaign.notice;   // 칩이 처음 보일 때의 알림은 칩이 같은 말을 하므로 토스트를 생략한다 (글이 바뀌면 다시 6초)
     if (chip) { panel(190, 6, 800, 44, UI_STYLE.border, 1, UI_STYLE.glass); label(chip, 200, 28, 15, COLORS.goldSel, 'left', 780); }
     if (campaign.notice && T < noticeUntil && !trainView && !recruitView && !(chip && campaign.notice === chipNotice)) { const lines = wrapText(campaign.notice, 36).slice(0, 2), ty = chip ? 56 : 6; panel(190, ty, 800, 12 + lines.length * 28, UI_STYLE.border, 1, UI_STYLE.glass); lines.forEach((t, i) => label(t, 200, ty + 18 + i * 28, 15, COLORS.silver, 'left', 780)); }
@@ -3145,7 +3321,7 @@ function drawInvasionIntel() {
 }
 function drawMovementNotice() {
   const x = 10, y = 10, w = mb(420, 600), h = mb(150, 330), pages = campaign.movement.length, move = campaign.movement[campaign.movementPage];
-  const encounter = movementEncounter(move), event = encounter ? encounter.capture ? '점령 발생' : move.team === 'enemy' ? '요격 발생' : '공격 발생' : '군단 이동 완료'; panel(x, y, w, h, move.team === 'enemy' ? COLORS.danger : COLORS.gold, 3, UI_STYLE.panel); label(`${event} · ${campaign.movementPage + 1}/${pages}`, x + w / 2, y + 28, 21, move.team === 'enemy' ? '#ff9a7d' : COLORS.gold, 'center');
+  const encounter = movementEncounter(move), event = encounter ? encounter.capture ? '점령 발생' : isField(encounter.stage) ? '들판 교전 발생' : move.team === 'enemy' ? '요격 발생' : '공격 발생' : '군단 이동 완료'; panel(x, y, w, h, move.team === 'enemy' ? COLORS.danger : COLORS.gold, 3, UI_STYLE.panel); label(`${event} · ${campaign.movementPage + 1}/${pages}`, x + w / 2, y + 28, 21, move.team === 'enemy' ? '#ff9a7d' : COLORS.gold, 'center');
   label(move.text, x + w / 2, y + 60, 14, COLORS.silver, 'center', w - 20);
   const nb = mb(132, 250), nh = tb(30), more = campaign.movementPage < pages - 1; turnOptionButtons(x + (w - (mb(112, 280) * 2 + 8)) / 2, y + h - mb(72, 2 * TOUCH + 18), mb(8, 12)); if (more) button('campaign:movement:skip', x + w / 2 + 8, y + h - nh - mb(8, 8), nb, nh, '건너뛰기', false, 14); button('campaign:movement:close', x + (more ? w / 2 - nb - 8 : w / 2 - nb / 2), y + h - nh - mb(8, 8), nb, nh, campaign.movementPage < pages - 1 ? '다음 군단' : campaign.pendingEncounter ? '계속' : '확인', true, 14);
 }
@@ -3153,28 +3329,33 @@ const respN = () => mobile ? 3 : 6;   // 대응 군단 선택 창 한 쪽에 보
 function forceLine(f) { const faction = forceFaction(f), lead = Sim.U[f.army.leader] ? Sim.U[f.army.leader].name : f.army.name; return faction + '군 ' + lead + ' · ' + (f.role === 'garrison' ? '도시수비' : '기동') + ' Lv' + f.level + ' · ' + f.army.units.length + '명 · ⚔' + forcePow(f); }
 function responseForces(encounter) {   // 요격 때 보여 줄 정보: 도시를 공격하는 적 군단 / 동맹 도시라면 지원 가능한 동맹 군단
   if (!encounter.invasion) return { attackers: [], allies: [] };
-  const at = enemyForces.filter(f => f.active && f.at === encounter.stage.id), allies = guestInfo(encounter.stage).allies;
-  return { attackers: at.filter(f => relationOf(forceFaction(f)).status === 'war'), allies };
+  return { attackers: encounterForces(encounter), allies: encounter.open ? [] : guestInfo(encounter.stage).allies };
 }
 const soloAttack = en => !!en && !en.invasion && en.responders.length === 1;   // 명세 95 F7: 이미 고른 군단 하나로 하는 공격 — 군단을 다시 고르게 하지 않는다
 function drawSoloAttack(en) {   // 공격 확인 작은 창: 전투 시작 / 공격 포기 (Enter = 전투 시작)
   const i = en.responders[0], corps = roster[i], allies = guestInfo(en.stage).allies, w = mb(620, 760), h = mb(250, 360), x = (VW - w) / 2, y = (VH - h) / 2;
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH); panel(x, y, w, h, COLORS.danger, 3, UI_STYLE.panel);
-  label(en.stage.name + ' 공격', x + w / 2, y + mb(42, 40), 27, '#ffb06a', 'center', w - 40);
-  label(`${corpsName(corps)} ${corps.units.filter(Boolean).length}/18명 ⚔${corpsPow(corps)}  vs  ${cityOwner(en.stage)} ⚔${enemyPowerAt(en.stage)}`, x + w / 2, y + mb(88, 96), 17, COLORS.silver, 'center', w - 40);
-  if (allies.length) label('전투 시작을 누르면 동맹군과 함께 싸울지 고릅니다.', x + w / 2, y + mb(122, 140), 15, COLORS.goldSel, 'center', w - 40);
+  const field = isField(en.stage), city = en.sortie && stageById(en.sortie), foes = encounterForces(en);   // 명세 111: 들판의 적, 또는 성을 나와 맞서는 군단
+  label(city ? city.name + ' 공격 — 성 밖으로 나와 맞섭니다' : en.stage.name + (field ? ' 야전' : ' 공격'), x + w / 2, y + mb(42, 40), 27, '#ffb06a', 'center', w - 40);
+  label(`${corpsName(corps)} ${corps.units.filter(Boolean).length}/18명 ⚔${corpsPow(corps)}  vs  ${field ? [...new Set(foes.map(forceFaction))].join('·') + `군 ${foes.length}개 군단` : cityOwner(en.stage)} ⚔${field ? foes.reduce((n, f) => n + forcePow(f), 0) : enemyPowerAt(en.stage)}`, x + w / 2, y + mb(88, 96), 17, COLORS.silver, 'center', w - 40);
+  if (field) label(city ? `${en.stage.name}: 수비대·성벽 없는 싸움. 이기면 다음 턴에 ${city.name}(으)로 나아갑니다.` : '수비대·성벽 없는 싸움. 이기면 들판을 차지하고 하던 명령을 잇습니다.', x + w / 2, y + mb(122, 140), 15, COLORS.goldSel, 'center', w - 40);
+  if (allies.length && !field) label('전투 시작을 누르면 동맹군과 함께 싸울지 고릅니다.', x + w / 2, y + mb(122, 140), 15, COLORS.goldSel, 'center', w - 40);
   button('campaign:response:' + i, x + w / 2 - mb(170, 250), y + h - mb(64, TOUCH + 20), mb(160, 240), tb(40), '전투 시작', true, 17); button('campaign:response:abandon', x + w / 2 + 10, y + h - mb(64, TOUCH + 20), mb(160, 240), tb(40), '공격 포기', false, 17);
 }
 function drawResponseSelect() {
   if (soloAttack(campaign.pendingEncounter)) { drawSoloAttack(campaign.pendingEncounter); return; }
-  const encounter = campaign.pendingEncounter, pageSize = respN(), pages = Math.max(1, Math.ceil(encounter.responders.length / pageSize)), info = responseForces(encounter);
-  campaign.responsePage = Math.max(0, Math.min(campaign.responsePage, pages - 1)); const shown = encounter.responders.slice(campaign.responsePage * pageSize, campaign.responsePage * pageSize + pageSize);
+  const encounter = campaign.pendingEncounter, list = respondersOf(encounter), open = !!encounter.open, field = isField(encounter.stage), shut = encounter.invasion && sealed(encounter.stage, playerFaction()), pageSize = respN(), pages = Math.max(1, Math.ceil(list.length / pageSize)), info = responseForces(encounter);
+  campaign.responsePage = Math.max(0, Math.min(campaign.responsePage, pages - 1)); const shown = list.slice(campaign.responsePage * pageSize, campaign.responsePage * pageSize + pageSize);
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH);
   const x = mb(240, 100), y = mb(12, 6), w = mb(800, 1080), h = mb(696, 708), lh = mb(22, 28), mw = w - 60; panel(x, y, w, h, COLORS.danger, 3, UI_STYLE.panel);
-  label(encounter.stage.name + ' ' + (encounter.invasion ? '요격' : '공격') + ' · 대응 군단 선택', x + w / 2, y + mb(38, 32), 26, '#ffb06a', 'center', w - 160);
-  if (!mobile) label(encounter.invasion ? '같은 도시 또는 연결된 도시의 군단이 요격할 수 있습니다.' : '도착한 군단으로 공격을 시작합니다.', x + w / 2, y + 70, 16, COLORS.silver, 'center');
-  label((encounter.invasion ? '침공 ⚔' + info.attackers.reduce((n, f) => n + forcePow(f), 0) + ' · ' : '') + '기동 대응 ⚔' + encounter.responders.reduce((n, i) => n + corpsPow(roster[i]), 0) + ' · 도시수비 ⚔' + guardsAt(encounter.stage).reduce((n, f) => n + forcePow(f), 0), x + w / 2, y + mb(96, 66), 15, COLORS.goldSel, 'center', mw);
+  label((open ? stageById(encounter.meet).name : encounter.stage.name) + ' ' + (field || open ? '야전' : encounter.invasion ? '요격' : '공격') + ' · 대응 군단 선택', x + w / 2, y + mb(38, 32), 26, '#ffb06a', 'center', w - 160);
+  if (!mobile) label(encounter.invasion ? shut ? '포위당한 도시입니다. 안의 군단만 막을 수 있습니다.' : field ? '들판과 양 끝 도시의 군단이 맞설 수 있습니다.' : open ? '성안의 군단이 나가 싸웁니다.' : '같은 도시 또는 연결된 도시의 군단이 요격할 수 있습니다.' : '도착한 군단으로 공격을 시작합니다.', x + w / 2, y + 70, 16, COLORS.silver, 'center');
+  label((encounter.invasion ? '침공 ⚔' + info.attackers.reduce((n, f) => n + forcePow(f), 0) + ' · ' : '') + '기동 대응 ⚔' + list.reduce((n, i) => n + corpsPow(roster[i]), 0) + (field || open ? ' · 수비대 없음' : ' · 도시수비 ⚔' + guardsAt(encounter.stage).reduce((n, f) => n + forcePow(f), 0)), x + w / 2, y + mb(96, 66), 15, COLORS.goldSel, 'center', mw);
   let cy = y + mb(124, 92);
+  if (encounter.meet) {   // 명세 111: 성에서 막기 / 들판에서 맞서기
+    const bw = (w - 90) / 2; button('campaign:response:castle', x + 40, cy, bw, tb(36), '성에서 막기', !open, 16); button('campaign:response:open', x + 50 + bw, cy, bw, tb(36), '들판에서 맞서기', open, 16); cy += mb(46, 94);
+    label(open ? '성벽·수비대 없이 싸웁니다. 져도 도시는 남고 적은 들판에 멈춥니다.' : '성벽과 도시수비대가 돕습니다. 지면 도시를 잃습니다.', x + w / 2, cy + 6, 14, COLORS.goldSel, 'center', mw); cy += lh + 4;
+  }
   const block = (title, list, col, maxRows) => {
     if (!list.length) return; label(title, x + 40, cy + 8, 15, col, 'left', mw); cy += lh + 2;
     list.slice(0, maxRows).forEach(f => { label(forceLine(f), x + 56, cy + 8, 14, COLORS.silver, 'left', mw - 16); cy += lh; });
@@ -3187,7 +3368,7 @@ function drawResponseSelect() {
   shown.forEach((index, row) => { const corps = roster[index]; button('campaign:response:' + index, x + 40, cy + row * mb(42, 90), w - 80, tb(36), corpsName(corps) + ' · ' + stageById(corps.at).name + ' · ' + corps.units.filter(Boolean).length + '/18명 · ⚔' + corpsPow(corps), false, 16); });
   const fy = y + h - mb(50, TOUCH + 8), bw = mb(90, 150);
   if (pages > 1) button('campaign:response:prev', x + 40, fy, bw, tb(36), '◀', false, 18);
-  button('campaign:response:abandon', x + w / 2 - mb(90, 130), fy, mb(180, 260), tb(36), encounter.invasion ? '기동군 철수' : '공격 포기', false, 16);
+  button('campaign:response:abandon', x + w / 2 - mb(90, 130), fy, mb(180, 260), tb(36), shut ? '포위됨 — 철수 불가' : encounter.invasion ? '기동군 철수' : '공격 포기', false, 16, { off: shut });
   if (pages > 1) { button('campaign:response:next', x + w - 40 - bw, fy, bw, tb(36), '▶', false, 18); label((campaign.responsePage + 1) + '/' + pages, x + w - 40, y + mb(38, 32), 15, COLORS.silver, 'right'); }
 }
 const dropHint = () => { if (/선택하세요|고르세요|외교 선택|정찰 보고|확인합니다|할 수 없습니다|없습니다./.test(campaign.notice || '')) campaign.notice = ''; };   // 명세 95 F10: 창을 닫은 뒤 그 창의 안내·오류 문구가 남지 않게
@@ -3196,8 +3377,8 @@ let moveStep = null;   // 명세 93·95: 이동 창 단계 — null(1. 군단 �
 let moveAct = null;   // 군사 창: 'menu'(이동·공격·포위 고르기) | 'go'·'attack'·'siege'(고른 행동 → 군단 목록 → 지도) | null(도시 두 번 탭: 군단 → 행동 선택)
 const ACT_NAME = { go: '이동', attack: '공격', siege: '포위' };
 const armyAct = () => ACT_NAME[moveAct] ? moveAct : null;
-const actWhy = (c, k) => !combatReadyCorps(c) ? '군단장 없음' : k === 'go' ? (canMoveOn(c) ? '' : '이어진 아군 도시 없음') : k === 'attack' ? (attackCands(c).length ? '' : '맞닿은 적 도시 없음') : siegeCands(c).length ? '' : '포위할 적 도시 없음';   // '' = 이 행동을 할 수 있다
-const planText = c => c.target ? `${friendlyCity(stageById(c.target)) ? '이동 →' : '공격 ⚔'} ${stageById(c.target).name}(${moveTurns(c)}턴)` : siegeInfo(c).slice(3) || '대기';   // 군단의 지금 계획
+const actWhy = (c, k) => !combatReadyCorps(c) ? '군단장 없음' : k === 'go' ? (canMoveOn(c) ? '' : shutIn(c) ? '포위당함 (공격으로 출격)' : '갈 수 있는 곳 없음') : k === 'attack' ? (attackCands(c).length ? '' : '맞닿은 적 없음') : siegeCands(c).length ? '' : shutIn(c) ? '포위당함 (공격으로 출격)' : '포위할 적 도시 없음';   // '' = 이 행동을 할 수 있다
+const planText = c => c.target ? `${marching(c) ? '이동 →' : '공격 ⚔'} ${stageById(c.target).name}(${moveTurns(c)}턴)` : siegeInfo(c).slice(3) || '대기';   // 군단의 지금 계획
 const cityOwner = s => s.faction === INDEP ? '독립 ' + (INDEP_LORD[s.id] || '') : s.faction + '군';
 function moveFrame(rows, title, sub) {   // 이동 창 틀 (세 단계 공통): 제목·설명 줄, 목록 시작 y(top)·아래 버튼 y(fy)
   const x = mb(300, 100), w = mb(680, 1080), pitch = mb(46, 90), h = mobile ? 708 : Math.min(580, 174 + rows * pitch), y = mobile ? 6 : (VH - h) / 2;
@@ -3210,21 +3391,21 @@ function drawMoveSelect() {
   const pick = moveStep && roster[moveStep.ci]; if (pick) return drawMoveActs(pick);
   if (moveAct === 'menu') return drawArmyMenu();
   const k = armyAct(), N = listN(), pages = Math.max(1, Math.ceil(roster.length / N)); movePage = Math.max(0, Math.min(movePage, pages - 1));
-  const page = roster.slice(movePage * N, movePage * N + N), F = k ? moveFrame(Math.min(N, roster.length), `${ACT_NAME[k]} · 군단 선택`, `${ACT_NAME[k]}할 군단을 고르면 지도에서 ${k === 'go' ? '갈 아군·동맹 도시' : ACT_NAME[k] + '할 적 도시'}를 고릅니다.`) : moveFrame(Math.min(N, roster.length), '1. 군단 선택', '군단을 고르면 이동·포위·공격 가운데 하나를 정합니다.');
+  const page = roster.slice(movePage * N, movePage * N + N), F = k ? moveFrame(Math.min(N, roster.length), `${ACT_NAME[k]} · 군단 선택`, `${ACT_NAME[k]}할 군단을 고르면 지도에서 ${{ go: '갈 도시나 옆 들판을', attack: '칠 도시나 들판의 적을', siege: '포위할 적 도시를' }[k]} 고릅니다.`) : moveFrame(Math.min(N, roster.length), '1. 군단 선택', '군단을 고르면 이동·포위·공격 가운데 하나를 정합니다.');
   page.forEach((corps, row) => { const i = movePage * N + row, why = k ? actWhy(corps, k) : ''; button(`campaign:move:${i}`, F.x + 40, F.top + row * F.pitch, F.w - 80, tb(38), `${corpsName(corps)}  ${stageById(corps.at).name} · ${why || planText(corps)}  · ${corps.units.filter(Boolean).length}/18명 · ⚔${corpsPow(corps)}`, campaign.corps === i && !why, 16, { off: !!why }); });
   button('campaign:move:close', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), '닫기', false, 16); if (k) button('campaign:move:back', F.x + F.w - 50 - F.bw * 2, F.fy, F.bw, tb(36), '뒤로', false, 16); if (pages > 1) { button('campaign:move:prev', F.x + 40, F.fy, F.bw, tb(36), '◀', false, 18); button('campaign:move:next', k ? F.x + 50 + F.bw : F.x + F.w - 50 - F.bw * 2, F.fy, F.bw, tb(36), '▶', false, 18); label(`${movePage + 1}/${pages}`, F.x + F.w / 2 - 40, F.fy + mb(18, TOUCH / 2), 14, COLORS.silver2, 'center'); }
 }
 function drawArmyMenu() {   // 군사 창: 이동·공격·포위 (고른 뒤 군단 → 지도 도시)
-  const F = moveFrame(3, '군사', '할 일을 고르면 군단을 고르고, 지도에서 도시를 고릅니다.'), n = k => roster.filter(c => !actWhy(c, k)).length;
-  [['go', `이동 — 아군·동맹 도시로 옮깁니다 (가능 ${n('go')}군단)`], ['attack', `공격 — 맞닿은 적 도시를 칩니다 (가능 ${n('attack')}군단)`],
-   ['siege', `포위 — 보급을 끊어 굶깁니다: 군단당 식량 −1 · 군량 −${SIEGE.cost}/턴 (가능 ${n('siege')}군단)`]].forEach(([k, text], i) => button('campaign:army:' + k, F.x + 40, F.top + i * F.pitch, F.w - 80, tb(38), text, false, 16, { off: !n(k) }));
+  const F = moveFrame(3, '군사', '할 일을 고르면 군단을 고르고, 지도에서 갈 곳을 고릅니다.'), n = k => roster.filter(c => !actWhy(c, k)).length;
+  [['go', `이동 — 아군·동맹 도시나 바로 옆 들판으로 옮깁니다 (가능 ${n('go')}군단)`], ['attack', `공격 — 맞닿은 적 도시나 들판의 적을 칩니다 (가능 ${n('attack')}군단)`],
+   ['siege', `포위 — 도시 앞 들판에 진을 쳐 굶깁니다: 군단당 식량 −1 · 군량 −${SIEGE.cost}/턴 (가능 ${n('siege')}군단)`]].forEach(([k, text], i) => button('campaign:army:' + k, F.x + 40, F.top + i * F.pitch, F.w - 80, tb(38), text, false, 16, { off: !n(k) }));
   button('campaign:move:close', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), '닫기', false, 16);
 }
 function drawMoveActs(corps) {   // 명세 93: 2. 행동 선택 — 이동(지도에서 아군·동맹 도시) · 포위 · 공격(맞닿은 적 도시 목록) · 대기
   const F = moveFrame(4, '2. 행동 선택', `${corpsName(corps)} · ${stageById(corps.at).name} · 지금: ${planText(corps)}`), go = canMoveOn(corps), ns = siegeCands(corps).length, na = attackCands(corps).length;
-  [['go', go ? '이동 — 지도에서 아군·동맹 도시 선택' : '이동 — 이어진 아군·동맹 도시 없음', !go],
-   ['siege', ns ? `포위 — 맞닿은 적 도시 ${ns}곳 중 선택 (군단당 식량 −1 · 군량 −${SIEGE.cost}/턴)` : '포위 — 전쟁 중인 맞닿은 적 도시 없음', !ns],
-   ['attack', na ? `공격 — 지도에서 맞닿은 적 도시 ${na}곳 중 선택` : '공격 — 맞닿은 적 도시 없음', !na],
+  [['go', go ? '이동 — 지도에서 아군·동맹 도시나 옆 들판 선택' : `이동 — ${actWhy(corps, 'go')}`, !go],
+   ['siege', ns ? `포위 — 적 도시 ${ns}곳 중 선택, 앞 들판에 진을 침 (군단당 식량 −1 · 군량 −${SIEGE.cost}/턴)` : `포위 — ${actWhy(corps, 'siege')}`, !ns],
+   ['attack', na ? `공격 — 지도에서 ${shutIn(corps) ? '포위군' : '맞닿은 적'} ${na}곳 중 선택` : '공격 — 맞닿은 적 없음', !na],
    ['wait', '대기 — 이동·포위 계획 취소', false]].forEach(([k, text, off], i) => button('campaign:move:act:' + k, F.x + 40, F.top + i * F.pitch, F.w - 80, tb(38), text, false, 16, { off }));
   button('campaign:move:back', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), moveFromCity ? '닫기' : '뒤로', false, 16);
 }
@@ -3233,7 +3414,8 @@ function drawGrainChip(x, y, w, h) {   // 군량 칩: 순수입 음수면 주황
   const f = playerFaction(), e = econNow(f), bal = e.income - e.upkeep, famine = campaign.famine[f] || 0, col = famine ? COLORS.danger : bal < 0 ? '#ffb06a' : COLORS.gold;
   const hover = !mobile && hoverId === 'campaign:econ', press = pressId === 'campaign:econ' && T - pressT < 0.12, off = sprOff('campaign:econ');   // 명세 80: 호버·눌림·실습 비활성 (켜짐 상태는 없다)
   panel(x, y, w, h, col, 2, UI_STYLE.glass); if (press || hover) { ctx.fillStyle = press ? 'rgba(223,190,128,.28)' : 'rgba(255,255,255,.10)'; ctx.fillRect(x + 1, y + 1, w - 2, h - 2); }
-  label(`군량 ${grainOf(f)}/${storeCap(f)} (${bal >= 0 ? '+' : '−'}${Math.abs(bal)}/턴${e.decay ? ` · 넘침 −${e.decay}` : ''})${famine ? ' 기근' : ''}`, x + w / 2, y + h / 2, mobile ? 18 : 15, col, 'center', w - 12); if (off) dimOver({ x, y, w, h }); btns.push({ id: 'campaign:econ', x, y, w, h, on: false, primary: false, off, hover, press });
+  const text = `군량 ${grainOf(f)}/${storeCap(f)} (${bal >= 0 ? '+' : '−'}${Math.abs(bal)}/턴${e.decay ? ` · 넘침 −${e.decay}` : ''})${famine ? ' 기근' : ''}`, [t, size] = mobile ? [text, 18] : fitText(text, 15, w - 12);
+  label(t, x + w / 2, y + h / 2, size, col, 'center', w - 12); if (off) dimOver({ x, y, w, h }); btns.push({ id: 'campaign:econ', x, y, w, h, on: false, primary: false, off, hover, press });
 }
 const TRAIN_PER = 10;
 const trainShort = why => /최대 레벨/.test(why) ? '최대 레벨' : /기근/.test(why) ? '기근 중' : /최대 \d+명/.test(why) ? `인원 한도 ${TRAIN.max}명` : /군량 부족/.test(why) ? '군량 부족' : why;
@@ -3778,7 +3960,7 @@ function draw() {
   if (menuOpen) drawMenu();
   if (supportOpen) drawSupport();
   if (tutorialBattle && S.over) { const sec = Math.round(S.t); drawOverlay(S.over === 'win' ? '훈 련 완 료' : '패 배', [S.over === 'win' ? '연습 전투입니다. 기록·경험치·전리품은 반영되지 않습니다.' : '같은 편성으로 다시 도전할 수 있습니다. (연습이라 기록은 반영되지 않습니다)', `${sec}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost}`, S.over === 'win' ? '아래 [전략 화면으로] 버튼 (R 키)' : '아래 [다시 도전] 버튼 (R 키)'], S.over === 'win' ? COLORS.gold : COLORS.danger); }
-  else if (S.over === 'win') drawOverlay('승 리', [`${!campaign.battle ? '적 군단을 모두 물리쳤다!' : campaign.invasion || isAllyCity(campaign.battle) ? campaign.battle.name + ' 방어에 성공했다!' : eulReul(campaign.battle.name) + ' 점령했다!'}`, `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 도주 ${S.stats.fled} · 전사 ${S.stats.lost} · 레벨업 ${S.stats.levelups}${growNote()}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.gold);
+  else if (S.over === 'win') drawOverlay('승 리', [`${!campaign.battle ? '적 군단을 모두 물리쳤다!' : isField(campaign.battle) ? campaign.battle.name + '에서 이겼다!' : campaign.invasion || isAllyCity(campaign.battle) ? campaign.battle.name + ' 방어에 성공했다!' : eulReul(campaign.battle.name) + ' 점령했다!'}`, `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 도주 ${S.stats.fled} · 전사 ${S.stats.lost} · 레벨업 ${S.stats.levelups}${growNote()}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.gold);
   else if (S.over === 'lose') drawOverlay('패 배', [S.overWhy === 'retreat' ? '전군이 후퇴하여 전투에서 패배했다…' : S.overWhy === 'timeout' ? '시간이 다 되어 군을 물렸다…' : '출전 병력이 전투를 계속할 수 없다…', `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost}${growNote()}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.danger);
   else if (paused && !menuOpen) drawOverlay('일시정지', [mobile ? '화면을 탭하면 계속' : 'P 로 계속'], COLORS.silver);
 }
@@ -3945,15 +4127,17 @@ function uiClickCore(id) {
   if (id === 'campaign:heroes:prev' || id === 'campaign:heroes:next') { const pages = Math.max(1, Math.ceil(FACTION_HEROES[heroView.faction].length / heroN())), d = id.endsWith('next') ? 1 : -1; heroView.page = (heroView.page + d + pages) % pages; return; }
   if (id === 'campaign:intel:continue') { const encounter = campaign.pendingEncounter; if (!encounter) return; if (encounter.guardDefense) { resolveGuardDefense(encounter); return; } if (encounter.unopposed) { enemyTakesCity(encounter.stage); if (encounter.stage.id === playerCapital()) { defeatCampaign(`${encounter.stage.name}이 함락되어 원정에 패배했습니다.`); return; } campaign.notice = `${encounter.stage.name}이 무방비로 함락되었습니다.`; finishMovementStep(); return; } encounter.intelSeen = true; campaign.notice = `${encounter.stage.name} 방어에 나설 군단을 선택하세요.`; saveCampaign(); return; }
   if (id === 'campaign:movement:skip') {   // 남은 적 군단 이동 안내를 건너뛴다 — 아군 이동·교전·팝업·아군 도시로 오는 이동은 남겨 반드시 알린다
-    const keepFrom = campaign.movementPage + 1; campaign.movement = campaign.movement.filter((m, i) => i < keepFrom || m.team === 'player' || (m.popups && m.popups.length) || !!movementEncounter(m) || (stageById(m.to) && (stageById(m.to).owner === 'player' || hostsPlayer(stageById(m.to)))));
+    const keepFrom = campaign.movementPage + 1; campaign.movement = campaign.movement.filter((m, i) => i < keepFrom || moveConcerns(m));
     campaign.notice = '아군과 상호작용하지 않는 적 군단 이동 안내를 건너뛰었습니다.'; id = 'campaign:movement:close';
   }
-  if (id === 'campaign:movement:close') { const encounter = movementEncounter(campaign.movement[campaign.movementPage]); if (state !== 'map') return; if (encounter && encounter.capture) { encounter.stage.owner = 'player'; resetCityGuards(encounter.stage, captureRatio(encounter.stage)); relocateCapitals(); const prize = captureReward(encounter.stage); campaign.notice = `${encounter.stage.name}을 무혈 점령했습니다.${captureNote(encounter.stage)}${prize ? ' 점령 보상: ' + prize + '.' : ''}`; if (!completeCampaignIfWon()) finishMovementStep(); return; } if (encounter) { campaign.pendingEncounter = encounter; campaign.responsePage = 0; campaign.notice = encounter.invasion ? (needsIntel(encounter) ? `${encounter.stage.name} 침공군 정보를 확인하세요.` : `${encounter.stage.name} 방어에 나설 군단을 선택하세요.`) : soloAttack(encounter) ? `${encounter.stage.name} 공격 — 전투를 시작하거나 공격을 포기하세요.` : `${encounter.stage.name}에서 공격할 군단을 선택하세요.`; saveCampaign(); return; } finishMovementStep(); return; }
-  if (id === 'campaign:response:prev' || id === 'campaign:response:next') { const pages = Math.ceil(campaign.pendingEncounter.responders.length / respN()), d = id.endsWith('next') ? 1 : -1; campaign.responsePage = Math.max(0, Math.min(pages - 1, campaign.responsePage + d)); return; }
-  if (id === 'campaign:response:abandon') { const encounter = campaign.pendingEncounter; if (encounter.invasion) { if (encounter.stage.owner === 'player' && guardsAt(encounter.stage).length) { retreatAll(encounter.stage); resolveGuardDefense(encounter); return; } enemyTakesCity(encounter.stage); if (encounter.stage.id === playerCapital()) { defeatCampaign(`${encounter.stage.name} 방어를 포기하여 원정에 패배했습니다.`); return; } const moved = retreatAll(encounter.stage); campaign.notice = `${encounter.stage.name} 방어를 포기했다.${moved.length ? ' ' + moved.map(m => `${corpsName(m.c)} → ${m.back.name}`).join(', ') + ' 퇴각.' : ''}`; } else { const mover = roster[encounter.moverIndex]; if (mover) mover.at = encounter.from; campaign.notice = `${encounter.stage.name} 공격을 포기하고 철수했다.`; } finishMovementStep(); return; }
+  if (id === 'campaign:movement:close') { const encounter = movementEncounter(campaign.movement[campaign.movementPage]); if (state !== 'map') return; if (encounter && encounter.capture) { encounter.stage.owner = 'player'; resetCityGuards(encounter.stage, captureRatio(encounter.stage)); relocateCapitals(); const prize = captureReward(encounter.stage); campaign.notice = `${encounter.stage.name}을 무혈 점령했습니다.${captureNote(encounter.stage)}${prize ? ' 점령 보상: ' + prize + '.' : ''}`; if (!completeCampaignIfWon()) finishMovementStep(); return; } if (encounter) { campaign.pendingEncounter = encounter; campaign.responsePage = 0; campaign.notice = encounter.invasion ? (needsIntel(encounter) ? `${encounter.stage.name} 침공군 정보를 확인하세요.` : `${encounter.stage.name}에서 싸울 군단을 선택하세요.`) : soloAttack(encounter) ? `${encounter.stage.name} ${isField(encounter.stage) ? '야전' : '공격'} — 전투를 시작하거나 공격을 포기하세요.` : `${encounter.stage.name}에서 공격할 군단을 선택하세요.`; saveCampaign(); return; } finishMovementStep(); return; }
+  if (id === 'campaign:response:prev' || id === 'campaign:response:next') { const pages = Math.ceil(respondersOf(campaign.pendingEncounter).length / respN()), d = id.endsWith('next') ? 1 : -1; campaign.responsePage = Math.max(0, Math.min(pages - 1, campaign.responsePage + d)); return; }
+  if (id === 'campaign:response:castle' || id === 'campaign:response:open') { const en = campaign.pendingEncounter; if (en && en.meet) { en.open = id.endsWith('open'); campaign.responsePage = 0; } return; }   // 명세 111: 성에서 막기 / 들판에서 맞서기
+  if (id === 'campaign:response:abandon') { const encounter = campaign.pendingEncounter; if (encounter.invasion && sealed(encounter.stage, playerFaction())) { campaign.notice = `${encounter.stage.name}은(는) 포위되어 철수할 수 없습니다.`; return; } if (encounter.invasion) { if (encounter.stage.owner === 'player' && guardsAt(encounter.stage).length) { retreatAll(encounter.stage); resolveGuardDefense(encounter); return; } enemyTakesCity(encounter.stage); if (encounter.stage.id === playerCapital()) { defeatCampaign(`${encounter.stage.name} 방어를 포기하여 원정에 패배했습니다.`); return; } const moved = retreatAll(encounter.stage); campaign.notice = `${encounter.stage.name}${isField(encounter.stage) ? '에서 물러났다.' : ' 방어를 포기했다.'}${moved.length ? ' ' + moved.map(m => `${corpsName(m.c)} → ${m.back.name}`).join(', ') + ' 퇴각.' : ''}`; } else { const mover = roster[encounter.moverIndex]; if (mover) { mover.at = encounter.from; mover.target = null; } campaign.notice = `${encounter.stage.name} 공격을 포기하고 철수했다.`; } finishMovementStep(); return; }
   if (/^campaign:response:\d+$/.test(id)) {
-    const encounter = campaign.pendingEncounter, index = +id.slice(18), corps = roster[index]; if (!encounter || !encounter.responders.includes(index) || !corps) return;
-    const from = encounter.invasion || index !== encounter.moverIndex ? corps.at : encounter.from; corps.at = encounter.stage.id; campaign.corps = index; campaign.at = encounter.stage.id; campaign.from = from; campaign.destination = corps.target; campaign.invasion = encounter.invasion; campaign.responsePage = 0; campaign.notice = `${corpsName(corps)}이 ${encounter.stage.name} ${encounter.invasion ? '요격' : '공격'}에 나선다.`; startBattle(encounter.stage); return;
+    const encounter = campaign.pendingEncounter, index = +id.slice(18), corps = roster[index]; if (!encounter || !respondersOf(encounter).includes(index) || !corps) return;
+    if (encounter.sortie || encounter.open) { const field = encounter.open ? stageById(encounter.meet) : encounter.stage; for (const f of encounterForces(encounter)) f.at = field.id; if (encounter.sortie) corps.target = encounter.sortie; encounter.stage = field; encounter.open = false; }   // 양쪽이 성 밖 들판에서 만난다. 이긴 공격 군단은 다음 턴에 도시로 나아간다
+    const from = encounter.invasion || index !== encounter.moverIndex ? corps.at : encounter.from; corps.at = encounter.stage.id; campaign.corps = index; campaign.at = encounter.stage.id; campaign.from = from; campaign.destination = corps.target; campaign.invasion = encounter.invasion; campaign.responsePage = 0; campaign.notice = `${corpsName(corps)}이 ${encounter.stage.name} ${isField(encounter.stage) ? '야전' : encounter.invasion ? '요격' : '공격'}에 나선다.`; startBattle(encounter.stage); return;
   }
   if (id === 'campaign:scout' || id === 'campaign:diplomacy') { const tool = id.slice(9); mapTool = mapTool === tool ? null : tool; moveSelectOpen = false; diplomacyView = null; moveMode = 'corps'; campaign.notice = mapTool ? (tool === 'scout' ? '정찰할 적 도시를 지도에서 고르세요 (빛나는 곳: 내 군단과 같거나 이어진 도시)' : '외교할 세력의 수도를 지도에서 고르세요 (빛나는 곳)') : ''; if (mapTool && !STAGES.some(st => mapPick(st))) { mapTool = null; campaign.notice = tool === 'scout' ? '정찰할 수 있는 적 도시가 없습니다 (내 군단과 같거나 이어진 적 도시가 없음).' : '외교할 수 있는 세력이 없습니다.'; } return; }
   if (id === 'campaign:scout:close') { scoutView = null; campaign.notice = ''; return; }
@@ -3994,16 +4178,16 @@ function uiClickCore(id) {
   if (id === 'campaign:move:back') { if (moveFromCity) { uiClickCore('campaign:move:close'); return; } if (!moveStep && armyAct()) moveAct = 'menu'; moveStep = null; return; }   // 명세 93·95: 행동 선택 → 군단 목록 (도시 선택 → 행동 선택은 campaign:move:pickback)
   if (id.startsWith('campaign:move:act:')) {
     const corps = moveStep && roster[moveStep.ci], k = id.slice(18); if (!corps) return;
-    if (k === 'go') { if (!canMoveOn(corps)) { campaign.notice = '이어진 아군·동맹 도시가 없어 이동할 수 없습니다. 적 도시는 공격을 고르세요.'; return; } moveStep = null; moveMode = 'city'; moveSelectOpen = false; centerMap(); campaign.notice = `${corpsName(corps)}이 이동할 아군·동맹 도시를 지도에서 고르세요 (빛나는 곳).`; return; }
+    if (k === 'go') { if (!canMoveOn(corps)) { campaign.notice = shutIn(corps) ? `${stageById(corps.at).name}이(가) 포위당해 나갈 수 없습니다. 공격을 골라 포위군을 치세요.` : '갈 수 있는 곳이 없습니다. 적은 공격을 고르세요.'; return; } moveStep = null; moveMode = 'city'; moveSelectOpen = false; centerMap(); campaign.notice = `${corpsName(corps)}이 이동할 도시나 들판을 지도에서 고르세요 (빛나는 곳).`; return; }
     if (k === 'wait') { corps.target = null; corps.siege = null; campaign.destination = null; moveStep = null; campaign.notice = `${corpsName(corps)}: 대기합니다.`; saveCampaign(); return; }
     if (k !== 'siege' && k !== 'attack') return;
-    if (!(k === 'siege' ? siegeCands(corps).length : attackCands(corps).length)) { campaign.notice = k === 'siege' ? '전쟁 중인 맞닿은 적 도시가 없어 포위할 수 없습니다.' : '맞닿은 적 도시가 없습니다.'; return; }
-    campaign.corps = moveStep.ci; moveStep = null; moveSelectOpen = false; moveMode = k; centerMap(); campaign.notice = `${corpsName(corps)}이 ${k === 'siege' ? '포위' : '공격'}할 적 도시를 지도에서 고르세요 (빛나는 곳).`; return;   // 명세 95: 목록 대신 지도에서 고른다
+    if (!(k === 'siege' ? siegeCands(corps).length : attackCands(corps).length)) { campaign.notice = k === 'siege' ? '전쟁 중인 맞닿은 적 도시가 없어 포위할 수 없습니다.' : '맞닿은 적이 없습니다.'; return; }
+    campaign.corps = moveStep.ci; moveStep = null; moveSelectOpen = false; moveMode = k; centerMap(); campaign.notice = `${corpsName(corps)}이 ${k === 'siege' ? '포위할 적 도시를' : '공격할 곳을'} 지도에서 고르세요 (빛나는 곳).`; return;   // 명세 95: 목록 대신 지도에서 고른다
   }
   if (id.startsWith('campaign:move:siege:')) {
     const corps = roster[moveStep ? moveStep.ci : campaign.corps], s = stageById(id.slice(20)); moveStep = null; moveMode = 'corps'; if (!corps || !s || !siegeCands(corps).includes(s)) return;
     corps.siege = s.id; corps.target = null; campaign.destination = null; const n = roster.filter(c => siegeTarget(c) === s).length;
-    campaign.notice = `${corpsName(corps)}: ${s.name} 포위 · ` + (isDefenseCapital(s) && n < SIEGE.capital ? `수도라 군단 ${SIEGE.capital - n}개가 더 포위해야 합니다.` : `군단 ${n}개 · 식량 ${foodOf(s)} · 군량 −${n * SIEGE.cost}/턴`);
+    campaign.notice = `${corpsName(corps)}: ${stageById(campFor(s, [corps])).name}에 진을 치고 ${s.name} 포위 · ` + (isDefenseCapital(s) && n < SIEGE.capital ? `수도라 군단 ${SIEGE.capital - n}개가 더 포위해야 합니다.` : `군단 ${n}개 · 식량 ${foodOf(s)} · 군량 −${n * SIEGE.cost}/턴`);
     saveCampaign(); return;
   }
   if (id.startsWith('campaign:move:attack:')) {
@@ -4054,13 +4238,13 @@ function uiClickCore(id) {
   if (id.startsWith('stage:') && mapTool) { useMapTool(stageById(id.slice(6))); return; }
   if (id.startsWith('stage:') && (moveMode === 'attack' || moveMode === 'siege')) { const k = moveMode, ci = campaign.corps; moveStep = { ci, kind: k }; uiClickCore(`campaign:move:${k}:${id.slice(6)}`); if (!warnMove) { moveSelectOpen = true; movePage = Math.floor(ci / listN()); } return; }   // 명세 95: 지도에서 고른 공격·포위 도시 → 다음 군단 선택으로
   if (id.startsWith('stage:') && moveMode === 'corps' && !stratPractice && stratTutStep < 0) {   // 명세 95 S2: 내 군단이 있는 도시를 누르면 그 군단의 명령 창 (한 군단이면 행동 선택부터)
-    const here = roster.map((c, i) => i).filter(i => roster[i].at === id.slice(6) && combatReadyCorps(roster[i])), hint = '한 번 더 누르면 이 도시 군단에 명령합니다.';   // QA 2026-12-07 O1: 첫 탭은 선택(도시 정보), 두 번째 탭이 명령 창
+    const here = roster.map((c, i) => i).filter(i => roster[i].at === id.slice(6) && combatReadyCorps(roster[i])), hint = '한 번 더 누르면 이곳 군단에 명령합니다.';   // QA 2026-12-07 O1: 첫 탭은 선택(도시 정보), 두 번째 탭이 명령 창
     if (!here.length) { if (campaign.notice === hint) campaign.notice = ''; }
     else if (!tapAgain) campaign.notice = hint;
     else { const ci = here.includes(campaign.corps) ? campaign.corps : here[0]; campaign.corps = ci; campaign.at = roster[ci].at; moveSelectOpen = true; moveAct = null; movePage = Math.floor(ci / listN()); moveStep = here.length === 1 ? { ci, kind: 'act' } : null; moveFromCity = here.length === 1; campaign.notice = here.length === 1 ? '' : `${stageById(id.slice(6)).name}에 군단 ${here.length}개 — 명령할 군단을 고르세요.`; }
     return;
   }
-  if (id.startsWith('stage:')) { if (moveMode === 'city') { const mc = roster[campaign.corps], ms = stageById(id.slice(6)); if (mc && ms && ms.id !== mc.at && ms.id !== mc.target && !friendlyCity(ms)) { campaign.notice = `${ms.name}은 적 도시입니다. 이동은 아군·동맹 도시로만 — 적 도시는 [군사 → 공격]에서 고르세요.`; return; }   /* 명세 93 */ moveCampaign(id.slice(6), !!stratPractice); /* 도시를 고르면 군단 선택으로 돌아가 다음 군단을 이어서 지정 */ if (!warnMove) { moveMode = 'corps'; moveSelectOpen = true; movePage = Math.floor(campaign.corps / listN()); } } return; }   // 명세 95 F6: 도시 정보만 볼 때는 안내 문구를 띄우지 않는다
+  if (id.startsWith('stage:')) { if (moveMode === 'city') { const mc = roster[campaign.corps], ms = stageById(id.slice(6)); if (mc && ms && ms.id !== mc.at && ms.id !== mc.target && !marchable(ms)) { campaign.notice = isField(ms) ? `${ms.name}에 적 군단이 있습니다. [군사 → 공격]에서 고르세요.` : `${ms.name}은 적 도시입니다. 이동은 아군·동맹 도시로만 — 적 도시는 [군사 → 공격]에서 고르세요.`; return; }   /* 명세 93 */ moveCampaign(id.slice(6), !!stratPractice); /* 도시를 고르면 군단 선택으로 돌아가 다음 군단을 이어서 지정 */ if (!warnMove) { moveMode = 'corps'; moveSelectOpen = true; movePage = Math.floor(campaign.corps / listN()); } } return; }   // 명세 95 F6: 도시 정보만 볼 때는 안내 문구를 띄우지 않는다
   if (id === 'tut:prev') { tutorialStep = Math.max(0, tutorialStep - 1); return; }
   if (id === 'tut:next') { if (tutorialStep >= 4) finishTutorial(); else tutorialStep++;   /* 4 = drawTutorial pages(5쪽)의 마지막 쪽 번호 */ return; }
   if (id === 'tut:skip') { if (!tutorialBattle) finishTutorial(); return; }
@@ -4290,7 +4474,7 @@ function frame(now) {
       while (r > 0 && steps++ < MAX_SIM_STEPS && !S.over && !S.events.length) { const s = Math.min(r, 1 / 60); if (d && u && alive(u)) Sim.control(S, u, d[0], d[1]); Sim.step(S, s); r -= s; }
     }
     tutorialTick();
-    if (S.over && !overAt) { overAt = T; if (S.over === 'win' && campaign.battle && !isAllyCity(campaign.battle)) { capturedOnWin = campaign.battle.owner !== 'player'; campaign.battle.owner = 'player'; } }
+    if (S.over && !overAt) { overAt = T; if (S.over === 'win' && campaign.battle && !isField(campaign.battle) && !isAllyCity(campaign.battle)) { capturedOnWin = campaign.battle.owner !== 'player'; campaign.battle.owner = 'player'; } }
     if (!ctrlOf() || !alive(ctrlOf())) { const next = activePlayerArmies().find(A => corpsKey(A) === corpsKey(army())) || activePlayerArmies()[0]; if (next) armyIdx = next.id; }
     snapCam();   // 조작 캐릭터를 전장 표시 영역의 정확한 중앙에 고정
   }
