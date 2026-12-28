@@ -9,6 +9,7 @@ const GRASS = 0, FOREST = 1, ROCK = 2, WATER = 3, ROAD = 4;
 const SOLDIER_HP = 1.25;   // 일반 병사 HP 누적 배율 정리: 물리 교전이 20~45초 안에 끝나도록 조정
 const FRONTLINE_HP = 1.5;  // 보병·방패병은 같은 HP, 방패병 생존력은 DF·AD·정면 방패로 확보
 const SIZE = 0.6;   // 캐릭터 크기 배율 (몸·무기·체력바·피격 판정 반지름에 모두 적용)
+const HP_X = 3;   // 명세 110: 모든 장수·병사(적·수비대 포함) 최대 체력 3배. 피해량은 그대로라 전투가 그만큼 길어지므로, 횟수·시간마다 쌓이는 경험치와 피로는 이 배율로 나눠 한 판이 남기는 양을 예전과 같게 둔다
 const HP_SCALE = 0.7;   // v0.1.259: 전 세력 장수·병사 최대 HP만 30% 감소
 const HP_MUL = 2.5;   // v0.1.216: 모든 장수·병사 체력 2배 (1.25→2.5, 고정 회복량도 동일 비율)
 const DMG = 0.45;   // 물리 피해 배율. 적도 아군과 같은 능력치 기준 — 강도는 군단 수·레벨·AI로 맞춘다
@@ -174,7 +175,8 @@ const DYING = { normal: [0.25, 0.5], timid: [0.4, 0.7] }, DYING_REGEN = 3, DYING
 // 명세 97 §8 병종 전환: 기병 하마(회피 +8, 이동 ×0.75, 상성 검병) · 궁병 근접(사거리 0, 공격 ×0.5)
 const DISMOUNT = { aa: 8, sp: 0.75 }, MELEE_MODE_ATK = 0.5;
 const REDEPLOY_COOL = 15, SHIELD_SIDE = 0.12;
-const BATTLE_LIMIT = 360;   // 명세 98 A2: 교착 전투는 6분에 공격 측이 물러난다 (설계값, 원작 근거 없음)   // 명세 97 §1 철수 후 재출진 대기(초) · §7 방패 측후방 화살 방어 확률
+const BATTLE_LIMIT = 720;   // 명세 98 A2 → 110: 교착 전투는 12분에 공격 측이 물러난다 (설계값, 원작 근거 없음. 체력 3배 뒤에도 시간 초과가 예전만큼, 252판에 4판쯤 나오는 값)
+// 명세 97 §1 철수 후 재출진 대기(초) · §7 방패 측후방 화살 방어 확률
 const unitSubclass = key => SUBCLASS[key] || CLS_NAME[U[key].cls];
 const matchup = (attacker, defender) => classMultiplier(attacker, defender) < 1 ? 1 : classMultiplier(attacker, defender) > 1 ? -1 : 0;
 const FORMATION_NAME = { block: '기본', line: '횡대', wedge: '쐐기', guard: '호위' };
@@ -353,10 +355,10 @@ for (let i = 0; i < 0; i++) ARMIES[2 + i % 9].units.push(['esword', 'eshield', '
 // 모든 장수·군단장급 유닛은 등급 HP를 보존하되 같은 병종 일반 병사보다 최소 50% 높다.
 function baseHpInfo(key, team) {   // floored: 등급 HP 가 "병사 ×1.5" 바닥보다 낮아 바닥이 적용됨 (등급이 HP 에 반영되지 않은 장수 — 명세 82 마일스톤 HP 계수 판단에 쓴다)
   const T = U[key], frontline = T.generic && (T.cls === 'warrior' || T.cls === 'shield'), ownHp = Math.round(T.hp * HP_MUL * (frontline ? FRONTLINE_HP : T.generic ? SOLDIER_HP : 1));
-  if (T.generic) return { hp: Math.round(ownHp * HP_SCALE), floored: false };
+  if (T.generic) return { hp: HP_X * Math.round(ownHp * HP_SCALE), floored: false };
   const peerKey = (team === 'enemy' ? { warrior: 'esword', shield: 'eshield', cavalry: 'ecav', archer: 'earcher', mage: 'emage', cleric: 'emage' } : { warrior: 'sword', shield: 'shield', cavalry: 'cav', archer: 'archer', mage: 'mage', cleric: 'mage' })[T.cls], peer = peerKey && U[peerKey];
   const peerHp = peer && Math.round(peer.hp * HP_MUL * (['sword', 'shield', 'esword', 'eshield'].includes(peerKey) ? FRONTLINE_HP : SOLDIER_HP)), floor = peer ? Math.round(peerHp * 1.5) : 0;
-  return { hp: Math.round((!peer ? ownHp : Math.max(ownHp, floor)) * HP_SCALE), floored: !!peer && floor > ownHp };
+  return { hp: HP_X * Math.round((!peer ? ownHp : Math.max(ownHp, floor)) * HP_SCALE), floored: !!peer && floor > ownHp };
 }
 const baseMaxHp = (key, team) => baseHpInfo(key, team).hp;
 
@@ -369,9 +371,9 @@ const soldierTier = level => level >= 5 ? 'high' : level >= 3 ? 'mid' : 'low';
 function soldierGradeAt(level, index, capital = false) { return GRADE_PATTERN[capital ? 'cap' : soldierTier(level)][index % 10]; }
 const validGrade = sg => SOLDIER_GRADE[sg] ? sg : 'C';
 // ---------- 전투력 ----------
-// 한 유닛의 능력치를 가중합해 하나의 수로 환산한다 (체력 100당 1, 공격·방어·명중 계열은 반영, 이동 속도는 약하게). 군단 전투력은 소속 유닛 전투력의 합.
+// 한 유닛의 능력치를 가중합해 하나의 수로 환산한다 (체력 300당 1, 공격·방어·명중 계열은 반영, 이동 속도는 약하게). 군단 전투력은 소속 유닛 전투력의 합.
 // 장수는 일반 병사의 약 3~10배가 되도록 능력치가 설계돼 있으므로 환산값도 그 비율을 따른다.
-const POWER_W = { maxHp: 0.01, atk: 1, df: 1, ad: 0.5, md: 1.5, aa: 0.5, hr: 1, sp: 0.1 };
+const POWER_W = { maxHp: 0.01 / HP_X, atk: 1, df: 1, ad: 0.5, md: 1.5, aa: 0.5, hr: 1, sp: 0.1 };
 // 군사/치유 보정(명세 52 §7): 이름 있는 군사는 주문 위력(spellPower)이 등급으로 크게 오르는데 능력치 합으로는 안 보이므로 A급(3배) 초과분에 비례해 더하고, 치유는 단독 전투력이 약해 절반으로 본다.
 const SPELL_POWER_W = 300, HEALER_POWER = 0.5;
 const statPower = s => {
@@ -548,7 +550,7 @@ function createBattle(seed = 1, opts = {}) {
 // 피로도(FT 0~100) 설정 — 한 곳에서 조절한다. 효율(eff) = 쌓이는 속도 1/eff · 회복 속도 eff배 (1 이면 교전 1분에 100 가까이, 10 이면 거의 안 쌓임; 3 이면 격렬한 교전 뒤에만 50~70까지 오르고 쉬면 내려감)
 const FT = { eff: 3, gain: { hit: 1.8, spell: 2, special: 3, step: 0.1 }, recover: 0.02, penalty: 0.004, max: 100, rest: 20 };   // gain: 행동 한 번당 상승량 / recover: 초당 회복 / penalty: FT 1 당 능력 감소 (100 이면 -40%) / rest: 진행하기 1턴 휴식 회복 (명세 97: 피로는 전투 사이에 이어진다)
 const ftGainMul = u => { const drum = u.army && u.army.units.find(m => m !== u && live(m) && (itemOf(m.item).fx || {}).armyFt); return ((itemOf(u.item).fx || {}).ftGain ?? 1) * (drum ? itemOf(drum.item).fx.armyFt : 1) * (1 - (u.army ? u.army.units.reduce((n, m) => m.grow && live(m) ? Math.max(n, growSum(m, 'corpsFt')) : n, 0) : 0) / 100); };   // 명세 97 §10: 보검(착용자)·전고(같은 군단원)
-const tire = (u, kind) => { u.ft = Math.min(FT.max, u.ft + FT.gain[kind] / FT.eff * ftGainMul(u)); };
+const tire = (u, kind) => { u.ft = Math.min(FT.max, u.ft + FT.gain[kind] / FT.eff / HP_X * ftGainMul(u)); };
 const effectiveFt = u => Math.min(FT.max, u.ft + (u.ftDebuffT > 0 ? (u.ftDebuffAmt || 10) : 0));
 const ftMul = u => 1 - effectiveFt(u) * FT.penalty;   // 공격·이동 속도 배율
 const ftDef = u => 1 - effectiveFt(u) * FT.penalty;   // 방어 배율 (설계값, ftMul 과 별개로 둘 수 있게 분리)
@@ -697,7 +699,7 @@ function gainXp(S, u, n) {
   }
   if (u.lv >= MAX_LEVEL) u.xp = 0;
 }
-const gainCombatXp = (S, u, base) => gainXp(S, u, Math.max(1, Math.round(base * (u.named ? 1.5 : 1))));
+const gainCombatXp = (S, u, base) => gainXp(S, u, Math.max(1, Math.round(base * (u.named ? 1.5 : 1))) / HP_X);
 function tryRout(S, A) {
   if (S.rnd() >= S.routChance) { A.nextRoutCheck = S.t + 15; return false; }
   let fleeing = false; for (const m of A.units) if (live(m) && !m.fanatic) { m.surrenderChecked = false; m.order = { type: 'flee' }; m.path = null; fleeing = true; }
@@ -777,7 +779,7 @@ function hurt(S, from, t, dmg) {
   t.hp -= dmg; t.flash = 0.12; t.lastHurt = S.t;
   if (opposed) gainCombatXp(S, from, 1);
   t.hitState = tier; t.hitDuration = tier > 0 ? 0.24 : tier < 0 ? 0.48 : 0.35; t.hitT = t.hitDuration;
-  t.hitMag = clamp(dmg / (t.maxHp * 0.06), 0.5, 1.6) * (tier > 0 ? 0.65 : tier < 0 ? 1.35 : 1); t.hitAng = from && from !== t ? Math.atan2(t.y - from.y, t.x - from.x) : cur.rnd() * 6.283;
+  t.hitMag = clamp(dmg * HP_X / (t.maxHp * 0.06), 0.5, 1.6) * (tier > 0 ? 0.65 : tier < 0 ? 1.35 : 1); t.hitAng = from && from !== t ? Math.atan2(t.y - from.y, t.x - from.x) : cur.rnd() * 6.283;
   S.fx.push({ kind: tier > 0 ? 'guard' : 'spark', x: t.x, y: t.y - t.r * 1.6, ang: t.hitAng, col: tier < 0 ? '#ff654d' : tier > 0 ? '#75d8ff' : '#fff3c0', count: tier < 0 ? 10 : 6, t: 0.24, max: 0.24 });
   if (tier) text(S, t.x, t.y - t.r * 4, tier > 0 ? '상성 방어' : '상성 불리', tier > 0 ? '#75d8ff' : '#ff654d', 'buff');
   if (t.isLeader || dmg >= 18) text(S, t.x, t.y - t.r * 4, Math.round(dmg), tier < 0 ? '#ff9a32' : tier > 0 ? '#999999' : '#ffffff', 'dmg');
@@ -1238,7 +1240,7 @@ function updateUnit(S, u, dt) {
   const HT = (TITLE_EFFECT[u.subclass] || {}).hp; if (HT) lowHp(S, u, HT, 'hpTrig', 'hp', titleMul(u)); if (u.grow) for (const f of u.grow) if (f.hp) lowHp(S, u, f.hp, 'growTrig', 'grow', 1, 6);
   if (!u.mv && !u.dashQ && !u.knockQ && u.anim <= 0 && u.hitT <= 0 && S.t - u.lastHurt > 3 && u.hp < u.maxHp) healTo(u, u, u.maxHp * combatStat(S, u, 'hr') * 0.001 * dt * (u.dying ? DYING_REGEN : 1));   // HR: 서 있는 동안 체력이 조금씩 찬다 (빈사 중 ×3, 명세 97 §3)
   if (u.maxMp && u.mp < u.maxMp) u.mp = Math.min(u.maxMp, u.mp + 0.6 * dt);
-  u.ft = Math.max(0, u.ft - FT.recover * FT.eff * dt);
+  u.ft = Math.max(0, u.ft - FT.recover * FT.eff / HP_X * dt);
   if (u.stun > 0) { u.stun -= dt; return; }
   promoteIdle(S, u);
   if (u.mv) { advanceMove(S, u, dt); if (u.mv) { if (U[u.key].movingShot && !u.dismounted && u.cdT <= 0) { const t = pickTarget(S, u, u.range / TILE, false); if (t) attack(S, u, t); } return; } }   // 기마궁병만 이동 중 사격, 나머지는 도착 후 행동
@@ -1481,6 +1483,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { BATTLE_LIMIT, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, GROW, GROW_LV, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { HP_X, BATTLE_LIMIT, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, GROW, GROW_LV, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
