@@ -321,13 +321,19 @@ function economyStep() {   // 턴 종료: 점령 감지(혼란·일시금) → �
   for (const [id, z] of Object.entries(campaign.siege)) if (z.turn !== campaign.turn && ++z.food >= foodMax(stageById(id))) delete campaign.siege[id];   // 포위가 풀린 도시는 식량이 1씩 찬다
 }
 const REFILL_TROOPS = ['sword', 'shield', 'archer', 'cav', 'sword', 'shield', 'mage'];
-function replenishPlayer() {   // 이동하지 않고 아군 도시에 머문 군단이 도시 유형만큼 빈 병사 칸을 군량으로 채운다 (등급 C 고정, 장수 칸·군단장 제외)
+const refillSlots = corps => { const away = (campaign.hostages || []).filter(h => h.corpsId === corps.id).map(h => h.slot); return corps.units.map((k, i) => i).filter(i => i && !corps.units[i] && !away.includes(i)); };   // 명세 107: 채울 빈 칸 — 군단장 칸과 사절·인질로 나간 장수 자리는 비워 둔다
+const refillRate = corps => cityKind(stageById(corps.at)).corps + half(courtOf(playerFaction()).post.cav);
+const refillBlock = corps => { const st = stageById(corps.at); return !combatReadyCorps(corps) ? '군단장 없음' : st.owner !== 'player' ? '아군 도시 밖' : besieged(st) ? '포위당함' : ''; };
+function refillNote(corps) {   // 편성 화면: 다음 진행에 채울 병사 수 또는 못 채우는 이유
+  const n = refillSlots(corps).length, room = grainRoom(playerFaction(), refillCost(cityKind(stageById(corps.at)))), why = refillBlock(corps) || (corps.target ? '이동 예약' : room ? '' : '군량 부족');
+  return !n ? '' : why ? `보충 안 됨(${why})` : `보충 +${Math.min(n, room, refillRate(corps))}명/턴`;
+}
+function replenishPlayer() {   // 이동하지 않고 아군 도시에 머문 군단이 도시 유형만큼 빈 칸을 군량으로 채운다 (등급 C 고정)
   const f = playerFaction(), moved = new Set(campaign.movement.filter(m => m.team === 'player').map(m => m.corpsIndex)); let total = 0;
   roster.forEach((corps, idx) => {
-    const st = stageById(corps.at), tpl = FACTION_MEMBERS[f][corps.id - 1];
-    if (moved.has(idx) || !tpl || st.owner !== 'player' || besieged(st)) return;
-    const k = cityKind(st), slots = []; for (let i = 1; i < corps.units.length; i++) if (!corps.units[i] && !(i in tpl.slots)) slots.push(i);
-    let healers = corps.units.filter(x => x === 'healer').length; const n = Math.min(k.corps + half(courtOf(f).post.cav), slots.length, grainRoom(f, refillCost(k)));
+    if (moved.has(idx) || refillBlock(corps)) return;
+    const k = cityKind(stageById(corps.at)), slots = refillSlots(corps);
+    let healers = corps.units.filter(x => x === 'healer').length; const n = Math.min(refillRate(corps), slots.length, grainRoom(f, refillCost(k)));
     for (const i of slots.slice(0, n)) {
       const key = healers < Math.ceil(corps.units.length * 0.1) ? (healers++, 'healer') : factionKey(f, REFILL_TROOPS[(i + corps.id - 1) % REFILL_TROOPS.length], i);
       corps.units[i] = key; corps.growth[i] = Sim.levelStats(key, 'player', 1, 'C');
@@ -519,6 +525,10 @@ const STAT_NOTE = '피로가 높을수록 전투 효율 감소 · 회복은 정�
 const namedRosterUnit = key => { const u = Sim.U[key]; return u && !u.generic && !u.name.startsWith('적 '); };
 const fixForceLeader = f => { if (f.active && !f.army.units.includes(f.army.leader)) { const next = f.army.units.find(namedRosterUnit); if (next) f.army.leader = next; else f.active = false; } };   // 명세 98 A1: 군단장이 빠진 적 군단은 다음 이름 있는 장수가 맡고, 없으면 해산한다 (빠진 채로 전투를 만들면 createBattle 이 멈춘다)
 const combatReadyCorps = corps => !!corps && namedRosterUnit(corps.units[0]);
+function fixCorpsLeader(c) {   // 명세 107: 내 군단도 군단장 칸이 비거나 병사면 남은 장수가 이어받는다 → 이어받은 장수 이름 (바뀌지 않으면 '')
+  const i = combatReadyCorps(c) ? -1 : c.units.findIndex(namedRosterUnit); if (i < 0) return '';
+  [c.units[0], c.units[i]] = [c.units[i], c.units[0]]; [c.growth[0], c.growth[i]] = [c.growth[i], c.growth[0]]; return Sim.U[c.units[0]].name;
+}
 const corpsName = corps => corps.units[0] ? Sim.U[corps.units[0]].name + ' 군단' : corps.name;
 function rosterError() {
   const unique = new Set();
@@ -1273,7 +1283,7 @@ function restFatigue() {   // 명세 97 §2: 진행하기 1턴마다 모든 군�
 function endCampaignTurn() {
   if (pendingPrisoners().length) return;
   autoDisbandEmpty();   // 전투 손실 등으로 완전히 비어 버린 군단은 진행 시작 때 해제한다
-  enemyForces.forEach(fixForceLeader);
+  enemyForces.forEach(fixForceLeader); roster.forEach(fixCorpsLeader);
   processTraining();   // 명세 83 D3: 예약한 훈련은 진행하기 맨 앞(turn++ 전)에 경험치로 바뀐다
   inTurnFlow = true;
   campaign.turn++; restFatigue(); hostageStep(); processCustodyTurn(); heroDebuts(); aiRecruitStep(); campaign.movement = []; campaign.movementPage = 0; campaign.pendingEncounter = null; aiSupportUsed = new Set();
@@ -1553,7 +1563,7 @@ function applyBattleResults() {
     const bench = survivors.length ? benched.get(f.id) : null; benched.delete(f.id);   // 덜어 두었던 병사는 싸우지 않았으니 수비군이 살아남았을 때만 그대로 남는다 (전멸하면 함께 무너진 것으로 본다)
     f.army.units = survivors.map(u => u.key).concat(bench ? bench.units : []); f.army.growth = survivors.map(growthOf).concat(bench ? bench.growth : []); f.active = f.army.units.length > 0;
   }
-  fates.forEach(recordHeroFate);
+  fates.forEach(recordHeroFate); roster.forEach(fixCorpsLeader);
 }
 // 아이템 획득 (명세 12 보강): 전투 승리 시 쓰러뜨린 적에게서 드롭 + 지역 첫 점령 보상. 확률·보상표는 설계 추정.
 const DROP_POOL = Object.keys(Sim.ITEMS).filter(k => !Sim.ITEMS[k].unique), DROP_RATE = { soldier: 0.02, captain: 0.15, hero: 0.35 };
@@ -2680,7 +2690,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.463', 24, 30, 16, COLORS.silver2);
+  label('v0.1.464', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3561,12 +3571,12 @@ function autoDisbandEmpty() {   // 장수·병사가 하나도 없는 군단은 
     if (roster[i].units.some(Boolean) || i === rosterNew) continue;   // 편성 중인 새 군단은 나갈 때(roster:back) 정리한다
     roster.splice(i, 1); removedCount++;
     if (campaign.corps === i) campaign.corps = 0; else if (campaign.corps > i) campaign.corps--;
-    if (rosterSource === i) rosterSource = 0; else if (rosterSource > i) rosterSource--;
     if (rosterTarget !== null) { if (rosterTarget === i) rosterTarget = null; else if (rosterTarget > i) rosterTarget--; }
+    if (rosterSource === i) rosterSource = rosterTarget ?? 0; else if (rosterSource > i) rosterSource--;
     if (rosterNew !== null) { if (rosterNew === i) rosterNew = null; else if (rosterNew > i) rosterNew--; }
     if (rosterDetailCorps > i) rosterDetailCorps--; else if (rosterDetailCorps === i) rosterDetailCorps = 0;
   }
-  if (removedCount) { rosterPage = 0; const active = roster[campaign.corps]; if (active) { campaign.at = active.at; campaign.destination = active.target; } campaign.notice = `비어 있는 군단 ${removedCount}개가 자동으로 해제되었습니다.`; }
+  if (removedCount) { rosterPage = 0; if (rosterMode === 'exchange' && (rosterTarget === null || rosterTarget === rosterSource)) { rosterMode = 'select'; rosterTarget = null; } const active = roster[campaign.corps]; if (active) { campaign.at = active.at; campaign.destination = active.target; } campaign.notice = (state === 'roster' && campaign.notice ? campaign.notice + ' ' : '') + `빈 군단 ${removedCount}개는 해제했습니다.`; }
   return removedCount;
 }
 function drawHeroInfo(key, unit, growth, stats, item) {   // 장수 상세 오른쪽 정보 (모바일은 패널 위치에 맞춰 평행이동)
@@ -3575,7 +3585,7 @@ function drawHeroInfo(key, unit, growth, stats, item) {   // 장수 상세 오�
   const main = CATEGORY_NAME[Sim.unitCategory(key)], sub = Sim.unitSubclass(key), grade = Sim.GRADE[key] || '일반', lv = growth.lv || 1, xp = growth.xp || 0;
   label(unit.name, 590, 130, 30, COLORS.goldSel); label(unit.generic ? `레벨 ${lv} · 경험 ${xp}/${Sim.XP_NEED(lv)} · 등급 ${grade}` : lv >= Sim.MAX_LEVEL ? `레벨 ${lv} 최고 · 등급 ${grade}` : `레벨 ${lv} / ${Sim.MAX_LEVEL} · 경험 ${xp}/${Sim.XP_NEED(lv)} · 등급 ${grade}`, 590, 166, 18, COLORS.silver, 'left', 640);
   label(`병종 ${main} · 칭호 ${titleOf(key) || '없음'}`, 590, 200, 21, COLORS.gold, 'left', 640); label(`상성 ${matchupLine(Sim.unitCategory(key))}`, 1230, 258, 15, COLORS.silver2, 'right', 560); label(`전투력 ⚔${Sim.statPower(stats)} · 장비 ${item ? item.name : '없음'}`, 590, 234, 17, COLORS.silver2, 'left', 640);
-  const values = [['체력', stats.maxHp], ['기력', growth.maxMp ?? unit.mp ?? 0], ['피로', 0], ['공격', stats.atk], ['방어', stats.df], ['궁방', stats.ad], ['술방', stats.md], ['회피', stats.aa], ['회복', stats.hr], ['기동', stats.sp], ['공효', stats.ar], ['방효', stats.dr]];
+  const values = [['체력', stats.maxHp], ['기력', growth.maxMp ?? unit.mp ?? 0], ['피로', Math.round(growth.ft || 0)], ['공격', stats.atk], ['방어', stats.df], ['궁방', stats.ad], ['술방', stats.md], ['회피', stats.aa], ['회복', stats.hr], ['기동', stats.sp], ['공효', stats.ar], ['방효', stats.dr]];
   const gp = mobile ? 44 : 50, ey0 = mobile ? 430 : 448;
   if (!(mobile && heroGrowthView && !unit.generic)) values.forEach(([name, value], i) => { const col = i % 4, row = Math.floor(i / 4); panel(438 + col * 194, 282 + row * gp, 178, 38, COLORS.silver2, 1, UI_STYLE.button); label(name, 448 + col * 194, 301 + row * gp, 15, COLORS.gold); if (!mobile) label(STAT_DESC[name], 480 + col * 194, 302 + row * 50, 11, COLORS.silver2); label(String(Math.round(value * 10) / 10), 606 + col * 194, 301 + row * gp, 17, COLORS.silver, 'right'); });
   if (heroGrowthView && !unit.generic) {   // 성장 정보: 마일스톤 표 + 등급 계수 + 칭호 티어 + Lv1 대비 증가량
@@ -3599,24 +3609,57 @@ function drawHeroInfo(key, unit, growth, stats, item) {   // 장수 상세 오�
   ctx.restore();
 }
 let rosterSlotPage = { left: 0, right: 0 }, rosterEquipPage = 0, rosterItemPick = null;   // rosterItemPick: 명세 90 장비 고르기 창을 연 칸(slot) — 저장하지 않는다   // 모바일 교환 화면: 양쪽 군단이 한 번에 6칸(1~6·7~12·13~18 쪽)만 보인다
-function corpsGrid(corps, x, y, cw, ch, gap) {   // 군단원 18칸 아이콘 격자(6열×3줄)
+const corpsMix = corps => { const n = {}; for (const k of corps.units) if (k) { const c = namedRosterUnit(k) ? '장수' : CATEGORY_NAME[Sim.unitCategory(k)]; n[c] = (n[c] || 0) + 1; } return ['장수', '검병', '창병', '궁병', '군사', '기병'].filter(c => n[c]).map(c => `${c} ${n[c]}`).join(' · '); };
+const corpsFt = corps => { const live = corps.growth.filter((g, i) => corps.units[i]); return live.length ? Math.round(live.reduce((n, g) => n + (g?.ft || 0), 0) / live.length) : 0; };   // 군단 평균 피로
+const corpsState = corps => [stageById(corps.at).name, ...(combatReadyCorps(corps) ? [planText(corps), refillNote(corps)] : ['군단장 없음(이동·보충 불가)'])].filter(Boolean).join(' · ');
+function corpsGrid(corps, x, y, cw, ch, gap) {   // 군단원 18칸(6열×3줄) — 누르면 고르고, 고른 뒤 다른 칸을 누르면 자리를 바꾼다
   for (let slot = 0; slot < 18; slot++) {
-    const key = corps.units[slot], cx = x + (slot % 6) * (cw + gap), cy = y + Math.floor(slot / 6) * (ch + gap);
-    panel(cx, cy, cw, ch, key ? COLORS.silver2 : COLORS.dim, 1, UI_STYLE.button);
-    if (key) { drawUnitIcon(key, cx + 8, cy + 2, cw - 16, ch - 20); label(Sim.U[key].name, cx + cw / 2, cy + ch - 9, 12, COLORS.silver, 'center', cw - 4); }
+    const key = corps.units[slot], g = corps.growth[slot] || {}, hero = namedRosterUnit(key), cx = x + (slot % 6) * (cw + gap), cy = y + Math.floor(slot / 6) * (ch + gap), id = `roster:unit:left:${slot}`, on = !!rosterPick && rosterPick.slot === slot;
+    drawButtonFace(cx, cy, cw, ch, on, false, !mobile && hoverId === id, pressId === id && T - pressT < .12); btns.push({ id, x: cx, y: cy, w: cw, h: ch });
+    if (key) { drawUnitIcon(key, cx + 8, cy + mb(16, 6), cw - 16, ch - mb(38, 32)); label(Sim.U[key].name, cx + cw / 2, cy + ch - 13, 13, on ? COLORS.goldSel : hero ? COLORS.gold : COLORS.silver, 'center', cw - 8); }
     else label('—', cx + cw / 2, cy + ch / 2, 14, COLORS.dim, 'center');
+    if (slot === 0) label('군단장', cx + 7, cy + mb(12, 16), 11, COLORS.goldSel); if (mobile || !key) continue;
+    if (hero) label('Lv' + (g.lv || 1), cx + cw - 7, cy + 12, 11, COLORS.silver2, 'right'); else { const sg = Sim.validGrade(g.sg); label(sg, cx + cw - 7, cy + 12, 11, Sim.SOLDIER_GRADE_COLOR[sg], 'right'); }
+    if (g.ft >= 1) label(`피로 ${Math.round(g.ft)}`, cx + cw - 7, cy + 26, 11, '#ffb04d', 'right');
   }
 }
-const rosterTargetN = () => mobile ? 4 : 10, rosterDetailN = () => mobile ? 8 : 16, rosterEquipN = () => mobile ? 4 : 99;
-function button2(id, x, y, w, h, line1, line2, on, col1 = COLORS.silver, col2 = COLORS.silver2) {   // 두 줄 버튼 (모바일 목록 칸)
-  drawButtonFace(x,y,w,h,on);
-  label(line1, x + 12, y + h * 0.32, 16, on ? COLORS.goldSel : col1, 'left', w - 24); if (line2) label(line2, x + 12, y + h * 0.7, 14, col2, 'left', w - 24);
+function drawRosterSelect() {   // 명세 107: 첫 화면에서 바로 편성한다. 장수·병사를 고르고 같은 군단의 칸 / 오른쪽 군단 / 새 군단을 누른다. 고르지 않고 군단을 누르면 나란히 비교(교환)
+  const corps = roster[rosterSource], full = `${corps.units.filter(Boolean).length} / 18명 · 전투력 ⚔${corpsPow(corps)}`, ft = corpsFt(corps), mix = corpsMix(corps) + (ft ? ` · 피로 ${ft}` : ''), key = pickedKey(), hero = namedRosterUnit(key);
+  if (mobile) {
+    panel(6, 108, 610, 552, COLORS.gold, 3, UI_STYLE.panel);
+    button('roster:source:prev', 14, 116, 86, TOUCH, '◀', false, 18); button('roster:source:next', 522, 116, 86, TOUCH, '▶', false, 18);
+    label(`${rosterSource + 1}군단 · ${corpsName(corps)}`, 311, 140, 21, COLORS.gold, 'center', 400); label(full, 311, 178, 15, COLORS.silver, 'center', 400);
+    label(corpsState(corps), 20, 222, 14, COLORS.silver, 'left', 584); label(mix, 20, 252, 14, COLORS.silver2, 'left', 584);
+    corpsGrid(corps, 16, 272, 95, TOUCH, 4); button('roster:sort', 16, 566, 288, TOUCH, '자동 정렬', false, 17);
+  } else {
+    panel(28, 94, 570, 536, COLORS.gold, 3, UI_STYLE.panel);
+    label(`${rosterSource + 1}군단 · ${corpsName(corps)}`, 52, 124, 24, COLORS.gold); label(full, 576, 125, 16, COLORS.silver, 'right');
+    label(corpsState(corps), 52, 154, 15, COLORS.silver); label(mix, 52, 178, 14, COLORS.silver2);
+    button('roster:source:prev', 52, 196, 258, 36, '◀ 이전 군단', false, 16); button('roster:source:next', 318, 196, 258, 36, '다음 군단 ▶', false, 16);
+    corpsGrid(corps, 52, 244, 84, 100, 4); button('roster:sort', 52, 572, 245, 42, '자동 정렬', false, 16);   // 명세 90
+  }
+  const x = mb(622, 626), N = rosterTargetN(), targets = roster.map((c, index) => ({ c, index })).filter(t => t.index !== rosterSource), pages = Math.max(1, Math.ceil(targets.length / N)), fy = mb(564, 566);
+  rosterPage = Math.max(0, Math.min(rosterPage, pages - 1));
+  panel(x, mb(94, 108), mb(630, 648), mb(536, 552), key ? COLORS.gold : COLORS.silver2, 2, UI_STYLE.panel); label(key ? `${eulReul(Sim.U[key].name)} 보낼 군단` : '다른 군단', x + mb(24, 14), mb(126, 130), 20, COLORS.gold);
+  targets.slice(rosterPage * N, rosterPage * N + N).forEach(({ c, index }, row) => {
+    const y = mb(146 + row * 51, 152 + row * 90), h = mb(47, TOUCH);
+    button2(`roster:target:${index}`, x + mb(24, 12), y, mb(582, 624), h, `${index + 1}군단  ${corpsName(c)}`, `${c.units.filter(Boolean).length}/18명 · ⚔${corpsPow(c)} · ${corpsState(c)}`, false, undefined, undefined, 80);
+    drawUnitIcon(c.units[0], x + mb(556, 570), y + mb(3, 6), mb(42, 54), h - mb(6, 12));
+  });
+  if (!targets.length) label('다른 군단이 없습니다.', x + mb(315, 324), mb(300, 300), 17, COLORS.dim, 'center');
+  button('roster:new', x + mb(24, 12), fy, 280, mb(42, TOUCH), roster.length >= ROSTER_MAX ? '군단 보유 한도 100' : hero ? `${Sim.U[key].name}의 새 군단` : '새 군단 생성', false, 16);
+  if (pages > 1) { button('roster:page:prev', mb(944, 930), fy, mb(132, 160), mb(42, TOUCH), '◀', false, 18); button('roster:page:next', mb(1096, 1102), fy, mb(132, 160), mb(42, TOUCH), '▶', false, 18); label(`${rosterPage + 1}/${pages}쪽`, x + mb(606, 636), mb(126, 130), 15, COLORS.silver2, 'right'); }
+}
+const rosterTargetN = () => mobile ? 4 : 8, rosterDetailN = () => mobile ? 8 : 16, rosterEquipN = () => mobile ? 4 : 99;
+function button2(id, x, y, w, h, line1, line2, on, col1 = COLORS.silver, col2 = COLORS.silver2, icon = 0) {   // 두 줄 버튼 (목록 칸). icon: 오른쪽 그림이 차지하는 폭
+  drawButtonFace(x,y,w,h,on,false,!mobile && hoverId===id,pressId===id && T-pressT<.12);
+  label(line1, x + 12, y + h * 0.32, 16, on ? COLORS.goldSel : col1, 'left', w - 24 - icon); if (line2) label(line2, x + 12, y + h * 0.7, 14, col2, 'left', w - 24 - icon);
   btns.push({ id, x, y, w, h });
 }
 function drawRosterMobile() {   // 모바일 군단 편성: 모든 버튼 86px 이상, 글자 22 가상 px 이상 — 교환 화면은 열(병과·능력치)을 줄이고 6칸씩 쪽으로 본다
   drawArtBackdrop();
   panel(6, 4, 1268, 98, COLORS.gold, 3, UI_STYLE.panel);
-  label(rosterMode === 'select' ? '군단 편성 · 교환 선택' : rosterMode === 'equip' ? '군단 편성 · 장비 관리' : rosterMode === 'detail' ? '군단 편성 · 장수 상세' : '군단 편성 · 군단 간 교환', 20, 34, 19, COLORS.gold, 'left', 470);
+  label(rosterMode === 'select' ? '군단 편성' : rosterMode === 'equip' ? '군단 편성 · 장비 관리' : rosterMode === 'detail' ? '군단 편성 · 장수 상세' : '군단 편성 · 군단 간 교환', 20, 34, 19, COLORS.gold, 'left', 470);
   label(`보유 ${roster.length} / ${ROSTER_MAX}군단`, 20, 76, 12, COLORS.silver, 'left', 470);
   const sel = rosterMode === 'select', bx = sel ? [500, 668, 866, 1074] : [866, 1074], by = 10, bh = TOUCH;
   if (sel) { button('roster:equip', bx[0], by, 160, bh, '장비 관리', false, 16); button('roster:detail', bx[1], by, 190, bh, '장수 상세 ' + rosterHeroes().length, false, 16); }
@@ -3625,23 +3668,7 @@ function drawRosterMobile() {   // 모바일 군단 편성: 모든 버튼 86px �
   button('roster:back', bx[sel ? 3 : 1], by, 190, bh, sel ? '전략으로' : '군단 선택', false, 16);
   const top = 108, bottom = 660;
   if (rosterMode === 'select') {
-    const corps = roster[rosterSource], count = corps.units.filter(Boolean).length;
-    panel(6, top, 610, bottom - top, COLORS.gold, 3, UI_STYLE.panel);
-    label('교환할 군단', 20, top + 22, 15, COLORS.silver2); label(`${rosterSource + 1}군단 · ${corpsName(corps)}`, 20, top + 56, 21, COLORS.gold, 'left', 580);
-    label(`${count} / 18명 · 전투력 ⚔${corpsPow(corps)}`, 20, top + 90, 15, COLORS.silver, 'left', 580);
-    button('roster:source:prev', 16, top + 110, 288, TOUCH, '◀ 이전 군단', false, 17); button('roster:source:next', 316, top + 110, 288, TOUCH, '다음 군단 ▶', false, 17);
-    corpsGrid(corps, 20, top + 222, 94, 50, 2);
-    button('roster:sort', 16, bottom - TOUCH - 8, 288, TOUCH, '자동 정렬', false, 17);   // 명세 90
-    panel(626, top, 648, bottom - top, COLORS.silver2, 2, UI_STYLE.panel);
-    label('교환 대상 군단', 640, top + 22, 20, COLORS.gold);
-    const N = rosterTargetN(), targets = roster.map((c, index) => ({ c, index })).filter(x => x.index !== rosterSource), pages = Math.max(1, Math.ceil(targets.length / N));
-    rosterPage = Math.max(0, Math.min(rosterPage, pages - 1));
-    targets.slice(rosterPage * N, rosterPage * N + N).forEach(({ c, index }, row) => button2(`roster:target:${index}`, 638, top + 44 + row * 90, 624, TOUCH, `${index + 1}군단  ${corpsName(c)}`, `${c.units.filter(Boolean).length}/18명 · ⚔${corpsPow(c)}`, false));
-    targets.slice(rosterPage*N,rosterPage*N+N).forEach(({c},row)=>drawUnitIcon(c.units[0],1196,top+50+row*90,54,TOUCH-12));
-    const fy = bottom - TOUCH - 8;
-    button('roster:new', 638, fy, 280, TOUCH, roster.length < ROSTER_MAX ? '새 군단 생성' : '군단 보유 한도 100', false, 16);
-    button('roster:page:prev', 930, fy, 160, TOUCH, '◀', false, 18); button('roster:page:next', 1102, fy, 160, TOUCH, '▶', false, 18);
-    label(`${rosterPage + 1}/${pages}`, 1176, fy - 14, 15, COLORS.silver2, 'center');
+    drawRosterSelect();
   } else if (rosterMode === 'detail') {
     const all = rosterHeroes(), per = rosterDetailN(), pages = Math.max(1, Math.ceil(all.length / per));
     if (!all.some(x => x.ci === rosterDetailCorps && x.slot === rosterDetailSlot)) { rosterDetailCorps = all[0]?.ci ?? 0; rosterDetailSlot = all[0]?.slot ?? 0; }
@@ -3674,8 +3701,8 @@ function drawRosterMobile() {   // 모바일 군단 편성: 모든 버튼 86px �
   } else {
     const drawCorps = (corpsId, x, w, side) => {
       const corps = roster[corpsId], page = rosterSlotPage[side], count = corps.units.filter(Boolean).length; panel(x, top, w, bottom - top, COLORS.silver2, 2, UI_STYLE.panel);
-      label(`${corpsId + 1}군단 · ${corpsName(corps)}`, x + 12, top + 22, 15, COLORS.gold, 'left', w * 0.5);
-      label(`${count}/18명 · ⚔${corpsPow(corps)}`, x + w - 12, top + 22, 14, COLORS.silver, 'right', w * 0.45);
+      label(`${corpsId + 1}군단 · ${corpsName(corps)} · ${stageById(corps.at).name}`, x + 12, top + 22, 15, COLORS.gold, 'left', w * 0.55);
+      label(`${count}/18명 · ⚔${corpsPow(corps)}`, x + w - 12, top + 22, 14, COLORS.silver, 'right', w * 0.38);
       const tw = (w - 24 - 16) / 3;
       for (let q = 0; q < 3; q++) button(`roster:page:${side}:${q}`, x + 12 + q * (tw + 8), top + 40, tw, TOUCH, `${q * 6 + 1}~${q * 6 + 6}`, q === page, 16);
       const cw = (w - 24 - 8) / 2;
@@ -3693,14 +3720,14 @@ function drawRosterMobile() {   // 모바일 군단 편성: 모든 버튼 86px �
     drawCorps(rosterSource, 6, 626, 'left'); drawCorps(rosterTarget, 642, 632, 'right');
   }
   panel(6, 666, 1268, 50, UI_STYLE.border, 1, 'rgba(0,0,0,.35)');
-  label(campaign.notice || '교환할 장수를 선택하세요.', VW / 2, 691, 16, COLORS.silver, 'center', 1240);
+  label(campaign.notice || ROSTER_HINT, VW / 2, 691, 16, COLORS.silver, 'center', 1240);
   if (rosterMode === 'equip' && rosterItemPick !== null) drawItemPick();
 }
 function drawRoster() {
   if (mobile) { drawRosterMobile(); return; }
   drawArtBackdrop();
   panel(18, 16, 1244, 54, COLORS.gold, 3, UI_STYLE.panel);
-  label(rosterMode === 'select' ? mobile ? '군단 편성 · 교환 선택' : '군단 편성 · 교환 군단 선택' : rosterMode === 'equip' ? '군단 편성 · 장비 관리' : rosterMode === 'detail' ? '군단 편성 · 장수 상세' : '군단 편성 · 군단 간 교환', 42, 43, mobile ? 19 : 27, COLORS.gold);
+  label(rosterMode === 'select' ? '군단 편성' : rosterMode === 'equip' ? '군단 편성 · 장비 관리' : rosterMode === 'detail' ? '군단 편성 · 장수 상세' : '군단 편성 · 군단 간 교환', 42, 43, mobile ? 19 : 27, COLORS.gold);
   label(`보유 ${roster.length} / ${ROSTER_MAX}군단`, mobile ? 42 : 375, mobile ? 82 : 43, mobile ? 12 : 17, COLORS.silver);
   if (rosterMode === 'select') button('roster:equip', 545, 25, 145, 36, '장비 관리', false, 16);
   if (rosterMode === 'select') button('roster:detail', 700, 25, 190, 36, '장수 상세 ' + rosterHeroes().length, false, 16);
@@ -3709,22 +3736,7 @@ function drawRoster() {
   if (rosterMode === 'equip') { button('roster:cycle:left:-1', 545, 25, 145, 36, '◀ 이전 군단', false, 16); button('roster:cycle:left:1', 700, 25, 190, 36, '다음 군단 ▶', false, 16); }   // 명세 89 R2
   button('roster:back', 1095, 25, 145, 36, rosterMode === 'select' ? '전략으로' : '군단 선택', false, 16);
   if (rosterMode === 'select') {
-    const corps = roster[rosterSource], count = corps.units.filter(Boolean).length;
-    panel(28, 94, 570, 536, COLORS.gold, 3, UI_STYLE.panel);
-    label('교환할 군단', 52, 126, 19, COLORS.silver2);
-    label(`${rosterSource + 1}군단 · ${corpsName(corps)}`, 52, 174, 28, COLORS.gold);
-    label(`${count} / 18명 · 전투력 ⚔${corpsPow(corps)}`, 52, 215, 19, COLORS.silver);
-    button('roster:source:prev', 52, 252, 245, 46, '◀ 이전 군단', false, 17);
-    button('roster:source:next', 315, 252, 245, 46, '다음 군단 ▶', false, 17);
-    corpsGrid(corps, 52, 326, 82, 54, 2);
-    button('roster:sort', 52, 572, 245, 42, '자동 정렬', false, 16);   // 명세 90
-    panel(622, 94, 630, 536, COLORS.silver2, 2, UI_STYLE.panel);
-    label('교환 대상 군단', 646, 126, 20, COLORS.gold);
-    const targets = roster.map((c, index) => ({ c, index })).filter(x => x.index !== rosterSource), page = targets.slice(rosterPage * rosterTargetN(), rosterPage * rosterTargetN() + rosterTargetN());
-    page.forEach(({ c, index }, row) => button(`roster:target:${index}`, 646, 154 + row * 40, 582, 34, `${index + 1}군단  ${corpsName(c)}  ${c.units.filter(Boolean).length}/18 · ⚔${corpsPow(c)}`, false, 15));
-    page.forEach(({c},row)=>drawUnitIcon(c.units[0],1186,157+row*40,34,28));
-    button('roster:new', 646, 564, 280, 42, roster.length < ROSTER_MAX ? '새 군단 생성' : '군단 보유 한도 100', false, 16);
-    if (targets.length > rosterTargetN()) { button('roster:page:prev', 944, 564, 132, 42, '◀', false, 18); button('roster:page:next', 1096, 564, 132, 42, '▶', false, 18); }   // 한 쪽뿐이면 쪽 넘김 숨김
+    drawRosterSelect();
   } else if (rosterMode === 'detail') {
     const all = rosterHeroes(), per = rosterDetailN(), pages = Math.max(1, Math.ceil(all.length / per));
     if (!all.some(x => x.ci === rosterDetailCorps && x.slot === rosterDetailSlot)) { rosterDetailCorps = all[0]?.ci ?? 0; rosterDetailSlot = all[0]?.slot ?? 0; }
@@ -3753,7 +3765,7 @@ function drawRoster() {
   } else {
     const drawCorps = (corpsId, x, side) => {
       const corps = roster[corpsId]; panel(x, 92, 600, 548, COLORS.silver2, 2, UI_STYLE.panel);
-      label(`${corpsId + 1}군단 · ${corpsName(corps)}`, x + 18, 120, 22, COLORS.gold);
+      label(`${corpsId + 1}군단 · ${corpsName(corps)} · ${stageById(corps.at).name}`, x + 18, 120, 20, COLORS.gold);
       label(`${corps.units.filter(Boolean).length}/18명 · ⚔${corpsPow(corps)}`, x + 582, 120, 16, COLORS.silver, 'right');
       button(`roster:cycle:${side}:-1`, x + 330, 107, 40, 26, '◀', false, 14); button(`roster:cycle:${side}:1`, x + 376, 107, 40, 26, '▶', false, 14);   // 명세 89 R3: 이 쪽 군단 바꾸기
       corps.units.forEach((key, slot) => {
@@ -3762,7 +3774,7 @@ function drawRoster() {
         label(String(slot + 1).padStart(2, '0'), x + 20, ry + 12, 13, COLORS.silver2);
         drawUnitIcon(key,x+98,ry+1,25,22);
         label(unit ? unit.name : '—', x + 130, ry + 12, 15, unit && !unit.generic ? COLORS.goldSel : unit ? COLORS.silver : COLORS.dim);
-        if (unit) { const stats = Sim.unitStats(key, 'player', corps.growth[slot]); label(catTitle(key), x + 250, ry + 12, 12, COLORS.silver2); label(`체력${stats.maxHp} 공격${stats.atk} 방어${stats.df} 궁방${stats.ad} 술방${stats.md}`, x + 314, ry + 12, 10, COLORS.silver); }
+        if (unit) { const stats = Sim.unitStats(key, 'player', corps.growth[slot]); label(catTitle(key), x + 212, ry + 12, 12, COLORS.silver2); label(`체력${stats.maxHp} 공격${stats.atk} 방어${stats.df} 궁방${stats.ad} 술방${stats.md}`, x + 294, ry + 12, 11, COLORS.silver); }
         if (commander) label('군단장', x + 48, ry + 12, 13, COLORS.gold); if (unit && unit.generic) { const sg = Sim.validGrade(corps.growth[slot]?.sg); label(gradeTag(sg), x + 570, ry + 12, 12, Sim.SOLDIER_GRADE_COLOR[sg], 'right'); }
         btns.push({ id: `roster:unit:${side}:${slot}`, x: x + 10, y: ry, w: 580, h: 24 });
       });
@@ -3770,7 +3782,7 @@ function drawRoster() {
     drawCorps(rosterSource, 28, 'left'); drawCorps(rosterTarget, 652, 'right');
   }
   panel(18, 666, 1244, 38, UI_STYLE.border, 1, 'rgba(0,0,0,.35)');
-  label(campaign.notice || '교환할 장수를 선택하세요.', VW / 2, 685, 16, COLORS.silver, 'center');
+  label(campaign.notice || ROSTER_HINT, VW / 2, 685, 16, COLORS.silver, 'center');
   if (rosterMode === 'equip' && rosterItemPick !== null) drawItemPick();
 }
 // 미니맵 (우측 상단): 지형 축소도 + 아군(파랑)·적군(빨강) 점 + 현재 화면 사각형. 누르거나 끌면 그 위치를 4초 둘러본다 (look).
@@ -3857,14 +3869,30 @@ function useCommand(id, A = army()) {
   if (id === 'act') act(); else if (id === 'auto') { if (!tutorialBattle) Sim.setAuto(S, !S.auto); }   else if (id === 'support') supportOpen = !supportOpen; else if (id === 'menu') menuOpen = true;   // 연습 전투는 직접 조작을 배우는 곳이라 자동 전투를 막는다
 }
 function cycleFormation(A) { const forms = Object.keys(FORMATION_NAME), i = forms.indexOf(A.formation); Sim.setFormation(A, forms[(i + 1) % forms.length]); }
+const ROSTER_HINT = '장수나 병사를 고른 뒤 옮길 칸이나 군단을 누르세요. 군단만 누르면 두 군단을 나란히 봅니다.';
+const pickedCorps = () => roster[rosterPick.side === 'left' ? rosterSource : rosterTarget], pickedKey = () => rosterPick && pickedCorps().units[rosterPick.slot];
 function pickRosterUnit(side, slot) {
-  const pick = { side, slot }, corpsId = side === 'left' ? rosterSource : rosterTarget;
-  if (!rosterPick) { if (!roster[corpsId].units[slot]) { campaign.notice = '먼저 이동하거나 교환할 장수를 선택하세요.'; return; } rosterPick = pick; campaign.notice = '반대쪽 군단의 교환 위치를 선택하세요.'; return; }
+  const to = roster[side === 'left' ? rosterSource : rosterTarget], key = to.units[slot];
+  if (!rosterPick) {
+    if (!key) { campaign.notice = '빈 칸입니다. 옮길 장수나 병사를 먼저 고르세요.'; return; }
+    rosterPick = { side, slot }; campaign.notice = `${Sim.U[key].name} 선택 — ${rosterMode === 'select' ? '같은 군단의 칸(자리 바꾸기), 오른쪽 군단(보내기)' + (namedRosterUnit(key) ? ', 새 군단(군단장)' : '') : '바꿀 칸'}을 고르세요.`; return;
+  }
   if (rosterPick.side === side && rosterPick.slot === slot) { rosterPick = null; campaign.notice = '선택을 취소했습니다.'; return; }
-  const fromId = rosterPick.side === 'left' ? rosterSource : rosterTarget, from = roster[fromId], to = roster[corpsId];
-  [from.units[rosterPick.slot], to.units[slot]] = [to.units[slot], from.units[rosterPick.slot]];
-  [from.growth[rosterPick.slot], to.growth[slot]] = [to.growth[slot], from.growth[rosterPick.slot]]; rosterPick = null;
-  campaign.notice = '군단 간 편성을 교환했습니다. 첫 칸의 군단장을 확인하세요.';
+  moveRosterUnit(to, slot);
+}
+function moveRosterUnit(to, b) {   // 명세 107: 고른 칸을 to 의 b 칸과 맞바꾸고 군단장 자리를 챙긴다. 옮기지 못하면 그대로 두고 이유를 알린다 → 옮겼으면 true
+  const from = pickedCorps(), a = rosterPick.slot, key = from.units[a], other = to.units[b], op = to.id + ':' + b, sides = [from, to], names = sides.map(corpsName), led = sides.map(c => c.units.some(namedRosterUnit));
+  const swap = () => { [from.units[a], to.units[b]] = [to.units[b], from.units[a]]; [from.growth[a], to.growth[b]] = [to.growth[b], from.growth[a]]; };
+  if (from === to && (a === 0 && !namedRosterUnit(other) || b === 0 && !namedRosterUnit(key))) { campaign.notice = '군단장 칸에는 장수를 두어야 합니다. 다른 장수와 자리를 바꾸세요.'; return false; }
+  swap(); let gone = '';
+  const i = sides.findIndex((c, k) => led[k] && c !== roster[rosterNew] && c.units.some(Boolean) && !c.units.some(namedRosterUnit));
+  if (i >= 0) {   // 마지막 장수가 떠나면 남은 병사는 흩어진다 — 같은 곳을 한 번 더 눌러야 실행
+    const n = sides[i].units.filter(Boolean).length;
+    if (rosterPick.sure !== op) { swap(); rosterPick.sure = op; campaign.notice = `${names[i]}에 장수가 남지 않습니다 — 한 번 더 누르면 병사 ${n}명이 흩어지고 군단이 해산됩니다.`; return false; }
+    sides[i].units.fill(null); sides[i].growth.fill(null); gone = ` · ${names[i]} 해산`;
+  }
+  const up = [...new Set(sides)].map(fixCorpsLeader).filter(Boolean).map(n => ` · 새 군단장 ${n}`).join(''); rosterPick = null;
+  campaign.notice = (from === to ? `${Sim.U[key].name} 자리를 바꿨습니다` : `${Sim.U[key].name} → ${names[1]}${other ? `, ${Sim.U[other].name} → ${names[0]}` : ''}`) + gone + up + '.'; return true;
 }
 function cycleRosterCorps(side, d) {   // 명세 89 R2·R3: 장비 관리(왼쪽)·교환 화면(양쪽)에서 군단을 바꾼다. 교환 화면에서는 반대쪽 군단을 건너뛴다
   if (rosterMode === 'exchange' && rosterNew !== null) { campaign.notice = '새 군단은 장수를 배치하거나 [군단 선택]으로 돌아가 정리한 뒤 바꿀 수 있습니다.'; return; }
@@ -3921,7 +3949,7 @@ function uiClick(id) {   // 군단 편성 조작 뒤에는 비어 버린 군단�
 function uiClickCore(id) {
   if (rosterItemPick !== null && state === 'roster') { if (id.startsWith('roster:itemset:')) { const [, , slot, k] = id.split(':'); setItem(+slot, k === 'none' ? null : k); } rosterItemPick = null; return; }   // 명세 90: 고르면 닫고, 다른 곳을 누르면 그냥 닫는다
   if (id.startsWith('roster:itempick:')) { const slot = +id.slice(16); if (itemOptions(slot).length) rosterItemPick = slot; return; }
-  if (id === 'roster:sort') { sortCorps(roster[rosterSource]); campaign.notice = `${rosterSource + 1}군단을 정렬했습니다 — 군단장 · 장수 · 검 · 창 · 궁 · 군사 · 기병 순 (같은 병종은 높은 등급부터)`; return; }
+  if (id === 'roster:sort') { rosterPick = null; sortCorps(roster[rosterSource]); campaign.notice = `${rosterSource + 1}군단을 정렬했습니다 — 군단장 · 장수 · 검 · 창 · 궁 · 군사 · 기병 순 (같은 병종은 높은 등급부터)`; return; }
   if (aiRelationsOpen) { if (id === 'campaign:relations:close') aiRelationsOpen = false; return; }
   if (id === 'campaign:relations') { if (T - heroCloseT < 0.4) return; if (scoutView || diplomacyView || factionStatusOpen) aiRelationsOpen = true; return; }
   if (id === 'campaign:opt:news') id = 'campaign:news'; else if (id === 'campaign:opt:move') id = 'campaign:movemode';   // 턴 진행 중 팝업의 토글 버튼은 지도 패널 토글과 같다
@@ -3957,7 +3985,7 @@ function uiClickCore(id) {
     else if (mode === 'load' && loadGame(slot) && state === 'map') campaign.notice = `${slot}번 슬롯의 ${campaign.turn}턴 원정을 불러왔습니다.`;
     return;
   }
-  if (id === 'campaign:roster') { moveMode = 'corps'; mapTool = null; state = 'roster'; rosterMode = 'select'; rosterPick = null; rosterSource = Math.max(0, Math.min(campaign.corps, roster.length - 1)); rosterPage = 0; campaign.notice = '좌측 군단과 교환할 대상 군단을 선택하세요.'; return; }   // 명세 89 R4: 지도에서 고른 군단부터 연다
+  if (id === 'campaign:roster') { moveMode = 'corps'; mapTool = null; state = 'roster'; rosterMode = 'select'; rosterPick = null; rosterSource = Math.max(0, Math.min(campaign.corps, roster.length - 1)); rosterPage = 0; campaign.notice = ROSTER_HINT; return; }   // 명세 89 R4: 지도에서 고른 군단부터 연다
   if (id === 'campaign:heroes') { mapTool = null; moveSelectOpen = false; heroView = { faction: playerFaction(), page: 0 }; campaign.notice = '세력별 전체 장수 정보를 확인합니다.'; return; }
   if (id === 'campaign:heroes:close') { heroView = null; heroCloseT = T; dropHint(); return; }
   if (/^campaign:heroes:faction:/.test(id)) { heroView = { faction: id.split(':').pop(), page: 0 }; return; }
@@ -4031,30 +4059,39 @@ function uiClickCore(id) {
     return;
   }
   if (id === 'campaign:end') { if (stratPractice) { practiceEndTurn(); return; } mapTool = null; moveSelectOpen = false; moveMode = 'corps'; endCampaignTurn(); return; }
-  if (id === 'roster:detail') { rosterMode = 'detail'; rosterDetailCorps = rosterSource; const own = roster[rosterSource].units.findIndex(k => k && !Sim.U[k].generic), first = rosterHeroes()[0]; if (own >= 0) rosterDetailSlot = own; else if (first) { rosterDetailCorps = first.ci; rosterDetailSlot = first.slot; } rosterDetailPage = Math.max(0, Math.floor(rosterHeroes().findIndex(x => x.ci === rosterDetailCorps && x.slot === rosterDetailSlot) / 16)); campaign.notice = '왼쪽 목록에서 상세 정보를 볼 장수를 선택하세요. (세력 내 모든 장수)'; return; }
+  if (id === 'roster:detail') { rosterMode = 'detail'; rosterDetailCorps = rosterSource; const own = namedRosterUnit(pickedKey()) ? rosterPick.slot : roster[rosterSource].units.findIndex(k => k && !Sim.U[k].generic), first = rosterHeroes()[0]; if (own >= 0) rosterDetailSlot = own; else if (first) { rosterDetailCorps = first.ci; rosterDetailSlot = first.slot; } rosterDetailPage = Math.max(0, Math.floor(rosterHeroes().findIndex(x => x.ci === rosterDetailCorps && x.slot === rosterDetailSlot) / 16)); campaign.notice = '왼쪽 목록에서 상세 정보를 볼 장수를 선택하세요. (세력 내 모든 장수)'; return; }
   if (id === 'roster:growth') { heroGrowthView = !heroGrowthView; return; }
   if (id === 'roster:detail:prev' || id === 'roster:detail:next') { rosterDetailPage = Math.max(0, rosterDetailPage + (id.endsWith('next') ? 1 : -1)); return; }
   if (/^roster:detail:\d+:\d+$/.test(id)) { const [, , ci, slot] = id.split(':'); rosterDetailCorps = +ci; rosterDetailSlot = +slot; return; }
   if (id.startsWith('roster:page:') && id.split(':').length === 4) { const [, , side, q] = id.split(':'); rosterSlotPage[side] = +q; return; }
   if (id === 'roster:equip:prev' || id === 'roster:equip:next') { rosterEquipPage = Math.max(0, rosterEquipPage + (id.endsWith('next') ? 1 : -1)); return; }
-  if (id === 'roster:equip') { rosterMode = 'equip'; rosterEquipPage = 0; rosterItemPick = null; campaign.notice = '◀ ▶ 로 장수의 장비를 바꿉니다. 위쪽 [이전 군단]·[다음 군단]으로 다른 군단의 장비도 바꿉니다.'; return; }
+  if (id === 'roster:equip') { rosterMode = 'equip'; rosterPick = null; rosterEquipPage = 0; rosterItemPick = null; campaign.notice = '◀ ▶ 로 장수의 장비를 바꿉니다. 위쪽 [이전 군단]·[다음 군단]으로 다른 군단의 장비도 바꿉니다.'; return; }
   if (id.startsWith('roster:cycle:')) { cycleRosterCorps(id.split(':')[2], +id.split(':')[3]); return; }
   if (id.startsWith('roster:item:')) { const [, , slot, d] = id.split(':'); cycleItem(+slot, +d); return; }
   if (id === 'roster:back') {
-    if (rosterMode === 'equip' || rosterMode === 'detail') { const save = rosterMode === 'equip'; rosterMode = 'select'; campaign.notice = '교환할 군단을 선택하세요.'; if (save) saveCampaign(); return; }
+    if (rosterMode === 'equip' || rosterMode === 'detail') { const save = rosterMode === 'equip'; rosterMode = 'select'; rosterPick = null; campaign.notice = ROSTER_HINT; if (save) saveCampaign(); return; }
     if (rosterMode === 'exchange') {
       if (rosterNew !== null && roster[rosterNew] && !roster[rosterNew].units.some(Boolean)) { roster.splice(rosterNew, 1); campaign.notice = '배치가 없어 새 군단 생성을 취소했습니다.'; }
-      else campaign.notice = '교환할 군단을 선택하세요.';
+      else campaign.notice = ROSTER_HINT;
       rosterNew = null; rosterTarget = null; rosterMode = 'select'; rosterPick = null; return;
     }
-    const error = rosterError(); if (error) { campaign.notice = error; return; }
-    state = 'map'; rosterPick = null; campaign.notice = '편성이 저장되었습니다.'; saveCampaign(); return;
+    const idle = roster.filter(c => !combatReadyCorps(c)).length;   // 장수를 모두 잃은 군단이 있어도 나갈 수 있다 (예전에는 이 화면에 갇혔다)
+    state = 'map'; rosterPick = null; campaign.notice = '편성이 저장되었습니다.' + (idle ? ` 군단장이 없는 군단 ${idle}개는 움직일 수 없습니다.` : ''); saveCampaign(); return;
   }
-  if (id === 'roster:source:prev' || id === 'roster:source:next') { const d = id.endsWith('next') ? 1 : -1; rosterSource = (rosterSource + d + roster.length) % roster.length; rosterPage = 0; return; }
-  if (id.startsWith('roster:target:')) { rosterTarget = +id.slice(14); rosterMode = 'exchange'; rosterPick = null; campaign.notice = '장수를 선택한 뒤 반대쪽 교환 위치를 선택하세요.'; return; }
+  if (id === 'roster:source:prev' || id === 'roster:source:next') { const d = id.endsWith('next') ? 1 : -1; rosterSource = (rosterSource + d + roster.length) % roster.length; rosterPage = 0; rosterPick = null; return; }
+  if (id.startsWith('roster:target:')) {   // 고른 장수가 있으면 그 군단의 빈 칸으로 보낸다. 빈 칸이 없으면 고른 채로 교환 화면을 연다
+    const to = roster[+id.slice(14)], key = rosterMode === 'select' ? pickedKey() : null, b = key ? to.units.findIndex((k, i) => !k && (i || namedRosterUnit(key))) : -1;
+    if (b >= 0) { moveRosterUnit(to, b); return; }
+    rosterTarget = +id.slice(14); rosterMode = 'exchange'; if (key) rosterSlotPage = { left: Math.floor(rosterPick.slot / 6), right: 0 }; else rosterPick = null;
+    campaign.notice = key ? `${corpsName(to)}은 가득 찼습니다. ${Sim.U[key].name} 자리와 바꿀 칸을 고르세요.` : '옮길 장수나 병사를 고른 뒤 바꿀 칸을 고르세요.'; return;
+  }
   if (id === 'roster:new') {
     if (roster.length >= ROSTER_MAX) { campaign.notice = '군단은 최대 100개까지 보유할 수 있습니다.'; return; }
-    const newId = Math.max(...roster.map(c => c.id)) + 1; roster.push({ id: newId, name: `신규 군단 ${newId}`, at: roster[campaign.corps].at, target: null, units: Array(18).fill(null), growth: Array(18).fill(null) }); rosterTarget = roster.length - 1; rosterNew = rosterTarget; rosterMode = 'exchange'; rosterPick = null; campaign.notice = '새 군단을 편성 중입니다. 배치 없이 나가면 생성되지 않습니다.'; return;
+    const key = rosterMode === 'select' ? pickedKey() : null, home = roster[rosterSource].at, newId = Math.max(...roster.map(c => c.id)) + 1, c = { id: newId, name: `신규 군단 ${newId}`, at: home, target: null, units: Array(18).fill(null), growth: Array(18).fill(null) };
+    if (key && !namedRosterUnit(key)) { campaign.notice = '병사는 군단장이 될 수 없습니다. 새 군단을 이끌 장수를 고르세요.'; return; }
+    roster.push(c);
+    if (key) { if (moveRosterUnit(c, 0)) { rosterPage = ROSTER_MAX; campaign.notice = `${stageById(home).name}에 ${corpsName(c)}을 만들었습니다. 아군 도시에 머무는 동안 병사가 채워집니다.`; } else roster.pop(); return; }
+    rosterTarget = roster.length - 1; rosterNew = rosterTarget; rosterMode = 'exchange'; rosterPick = null; campaign.notice = '새 군단을 편성 중입니다. 배치 없이 나가면 생성되지 않습니다.'; return;
   }
   if (id === 'roster:page:prev' || id === 'roster:page:next') { const pages = Math.max(1, Math.ceil((roster.length - 1) / rosterTargetN())), d = id.endsWith('next') ? 1 : -1; rosterPage = (rosterPage + d + pages) % pages; return; }
   if (id.startsWith('roster:unit:')) { const [, , side, slot] = id.split(':'); pickRosterUnit(side, +slot); return; }
@@ -4226,7 +4263,7 @@ addEventListener('keydown', e => {
     else if (esc) { if (recruitView) { if (recruitView.pick) recruitClick('back'); else recruitView = null; } else if (trainView) trainView = null; else if (heroView) { heroView = null; heroCloseT = T; dropHint(); } else if (aiRelationsOpen) aiRelationsOpen = false; else if (factionStatusOpen) factionStatusOpen = false; else if (diplomacyView) uiClick('campaign:diplomacy:close'); else if (scoutView) uiClick('campaign:scout:close'); else if (econView) uiClick('campaign:econ:close'); else if (moveSelectOpen) uiClick(moveStep || armyAct() ? 'campaign:move:back' : 'campaign:move:close'); else if (mapFree() && mapTool) { mapTool = null; campaign.notice = ''; } else if (mapFree() && moveMode !== 'corps') uiClick('campaign:move:pickback'); }
     else { const m = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !/^(Arrow|Home|End|Page|Insert|Delete|Clear)/.test(e.key || '') && /^(?:Digit|Numpad)([1-9])$/.exec(e.code || ''); /* NumLock 꺼진 숫자패드(key=Arrow*)는 방향키로 취급 */ if (m && mapFree()) uiClick(STRAT_KEYS[+m[1] - 1]); }
     return; }   // 숫자 1~9: 전략 화면 버튼 (e.code 라 한글 IME·NumLock 무관, 팝업 중에는 꺼짐, 진행하기 키 없음)
-  if (state === 'roster') { if (e.code === 'Escape') { if (rosterItemPick !== null) rosterItemPick = null; else uiClick('roster:back'); } return; }
+  if (state === 'roster') { if (e.code === 'Escape') { if (rosterItemPick !== null) rosterItemPick = null; else if (rosterPick) { rosterPick = null; campaign.notice = '선택을 취소했습니다.'; } else uiClick('roster:back'); } return; }
   if (tutorialStep >= 0) { if (e.key === 'Escape') { if (!tutorialBattle) finishTutorial(); } else if (e.key === 'ArrowLeft') tutorialStep = Math.max(0, tutorialStep - 1); else if (['Enter', ' ', 'ArrowRight'].includes(e.key)) tutorialStep >= 4 ? finishTutorial() : tutorialStep++; return; }
   if (S.events.length) { if (['Enter', ' ', 'Escape'].includes(e.key)) advanceBattleEvent(); return; }
   if (S.over) { if (e.key === 'ArrowRight') repTurn(1); else if (e.key === 'ArrowLeft') repTurn(-1); else if (e.key === 'Tab') { e.preventDefault(); repToggle(); } else if (e.key.toLowerCase() === 'r' && T - overAt > 1) finishBattle(); return; }
