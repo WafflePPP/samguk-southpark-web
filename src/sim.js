@@ -265,7 +265,7 @@ const GROW = {
     '11': { name: '위무관', corpsFt: 25 },
   },
 };
-// ---------- 장수 고유 효과 (명세 116): 장수마다 다른 효과가 병종 성장에 붙는다. 어느 길을 골라도 1차에 열리고 2차에 강해진다. 예전 칭호(명세 26)의 효과이고 수치는 설계값 ----------
+// ---------- 장수 고유 효과 (명세 116): A급 이상 장수만 갖는다. 장수마다 다른 효과가 병종 성장에 붙는다. 어느 길을 골라도 1차에 열리고 2차에 강해진다. 예전 칭호(명세 26)의 효과에 하후연·조인·법정·전풍·가후를 더했고 수치는 설계값 ----------
 const OWN = {
   guan: { aura: { stats: ['atk', 'ad', 'md'], pct: 20 }, col: '#ffb347', glyph: 'atk' },   // 관우
   gao: { aura: { stats: ['df'], pct: 10, cats: ['sword', 'spear'] }, col: GUARD_COL, glyph: 'guard' },   // 고순
@@ -279,13 +279,9 @@ const OWN = {
   lubu: { dash: { any: true, self: { atk: 30 }, foeFt: 10 } },   // 여포
   jang: { dash: { any: true, foeFt: 10 } },   // 장료
   gong: { dash: { self: { sp: 15 } } },   // 공손찬
-  lulingqi: { dash: { any: true, self: { atk: 21 }, foeFt: 7 } },   // 여령기
   machao: { dash: { self: { sp: 20, atk: 15 } } },   // 마초
-  jiangwei: { dash: { self: { ar: 15, dr: 15 }, glyph: 'guard', col: GUARD_COL } },   // 강유
   huang: { onSpecial: { volley: { self: { atk: 30 } } } },   // 황충
-  diao: { skill: { heal: 30, cd: 20 }, onSpecial: { bless: { foeFt: 10 } } },   // 초선
   hua: { onSpecial: { thrust: { self: { atk: 20 } } } },   // 화웅
-  dong: { onSpecial: { spin: { foeFt: 10 } } },   // 동탁
   zhangfei: { onSpecial: { thrust: { foeFt: 10 } } },   // 장비
   kong: { skill: { dmg: 30, cd: 20 } },   // 제갈량
   xun: { skill: { cd: 15 } },   // 순욱
@@ -296,19 +292,22 @@ const OWN = {
   xuhuang: { passive: { df: 8, ad: 8 } },   // 서황
   xuchu: { passive: { df: 10, ad: 10 } },   // 허저
   sima: { passive: { md: 15, dr: 10 } },   // 사마의
-  lijue: { passive: { atk: 5 } },   // 이각
   chengong: { skill: { dmg: 10, cd: 10 } },   // 진궁
   pangtong: { skill: { dmg: 20 } },   // 방통
+  xiahouyuan: { skill: { cd: 15 }, passive: { aa: 5 } },   // 하후연
+  caoren: { aura: { stats: ['ad', 'md'], pct: 10 }, col: GUARD_COL, glyph: 'guard' },   // 조인
+  fazheng: { aura: { stats: ['ar'], pct: 6 }, col: '#ffd34d', glyph: 'atk' },   // 법정
+  tianfeng: { corpsFt: 15 },   // 전풍
+  jiaxu: { finish: 15 },   // 가후
 };
-const OWN_ETC = [{ passive: { atk: 1, df: 1 } }, { passive: { atk: 3, df: 3 } }];   // 표에 없는 장수 (1차, 2차)
 const ownUp = f => f.aura ? 1.09 : f.hp || f.dash || f.onSpecial ? 1.18 : 1.3;   // 2차 배수: 예전 칭호 레벨이 Lv30 에 닿던 값. 이동 속도와 발동 조건은 그대로 (조조의 오라만 모든 능력치가 한 수치라 이동 속도도 11%)
 const ownScale = (o, m, k) => typeof o === 'number' ? k === 'sp' || k === 'below' ? o : Math.round(o * m) : !o || typeof o !== 'object' || Array.isArray(o) ? o : Object.fromEntries(Object.entries(o).map(([x, v]) => [x, ownScale(v, m, x)]));
-const OWN_GROW = Object.fromEntries(Object.keys(U).filter(k => !U[k].generic).map(k => [k, (OWN[k] ? [OWN[k], ownScale(OWN[k], ownUp(OWN[k]))] : OWN_ETC).map(f => ({ ...f, name: U[k].name + ' 고유', own: true }))]));
+const OWN_GROW = Object.fromEntries(Object.keys(OWN).map(k => [k, [OWN[k], ownScale(OWN[k], ownUp(OWN[k]))].map(f => ({ ...f, name: U[k].name + ' 고유', own: true }))]));
 const growOpen = lv => GROW_LV.filter(x => (lv || 1) >= x).length;   // 이 레벨까지 열린 성장 단계 수
 const growPath = g => (/^[01]{0,2}$/.exec((g && g.path) || '') || [''])[0].slice(0, growOpen(g && g.lv));   // 저장된 선택. 깨진 값이나 레벨보다 앞선 단계는 무시한다
 const growReady = g => growPath(g).length < growOpen(g && g.lv) ? growPath(g).length + 1 : 0;   // 지금 고를 수 있는 단계 (1·2, 없으면 0)
 const growNodes = (key, path) => [...path].map((_, i) => GROW[unitCategory(key)][path.slice(0, i + 1)]);
-const growFx = (key, path) => path ? [OWN_GROW[key][path.length - 1], ...growNodes(key, path)] : [];   // 장수에게 걸리는 성장 효과 전부: 고유 효과 + 고른 길
+const growFx = (key, path) => path ? [...(OWN[key] ? [OWN_GROW[key][path.length - 1]] : []), ...growNodes(key, path)] : [];   // 장수에게 걸리는 성장 효과 전부: 고유 효과(A급 이상) + 고른 길
 function autoGrow(key, lv, path = '', max = 2) {   // 적·동맹 장수의 길 (max: 지금 허용된 단계 수): 돌진형은 첫째, 신중형은 둘째, 나머지는 이름으로 정해 같은 장수는 늘 같은 길을 간다. 이미 고른 단계는 지킨다
   let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   while (path.length < Math.min(max, growOpen(lv))) path += path ? h >> 4 & 1 : TEMPER[key] === 'rush' ? 0 : TEMPER[key] === 'timid' ? 1 : h & 1;
@@ -318,13 +317,13 @@ const growSum = (u, k, sub) => { let n = 0; if (u && u.grow) for (const f of u.g
 const growHit = (a, t) => (1 + (growSum(a, 'vs', t.category) + (t.hp <= t.maxHp * GROW_WEAK ? growSum(a, 'finish') : 0)) / 100) * (1 - growSum(t, 'ward', a.category) / 100);
 const growDesc = (key, path) => fxDesc(key, GROW[unitCategory(key)][path]), ownDesc = (key, stage) => fxDesc(key, OWN_GROW[key][stage - 1]);   // 한 단계의 효과 문구 목록 (장수 상세): 고른 길 / 고유 효과(stage 1·2)
 function fxDesc(key, f) {
-  const cat = unitCategory(key), sp = { cavalry: '돌진', sword: '회전참', spear: '관통창', archer: '다발사격', military: f.onSpecial ? SPECIAL[U[key].special].name : '술법' }[cat], L = [], join = (m, s = '+') => Object.entries(m).map(([k, v]) => `${STAT_NAME[k]} ${s}${v}%`).join(' · ');
+  const cat = unitCategory(key), sp = { cavalry: '돌진', sword: '회전참', spear: '관통창', archer: '다발사격', military: '술법' }[cat], L = [], join = (m, s = '+') => Object.entries(m).map(([k, v]) => `${STAT_NAME[k]} ${s}${v}%`).join(' · ');
   if (f.power) L.push(`${sp} 위력 +${f.power}%`);
   if (f.far) L.push(`${sp} 먼 칸 위력 한 칸마다 +${f.far}%`);
   if (f.fall) L.push(`멀리 쏠 때 위력 손실 −${f.fall}%`);
   if (f.pierce) L.push(`적 궁방 ${f.pierce}% 무시`);
   if (f.dash && f.dash.any) L.push('붙어 있어도 돌진 · 경로의 적을 밀침');
-  if (f.skill) { const { dmg, heal, cd } = f.skill; if (dmg && dmg === heal) L.push(`술법 피해·치유량 +${dmg}%`); else { if (dmg) L.push(`술법 피해 +${dmg}%`); if (heal) L.push(`치유량 +${heal}%`); } if (cd) L.push(`${cat === 'military' ? '술법' : sp} 쿨타임 −${cd}%`); }
+  if (f.skill) { const { dmg, heal, cd } = f.skill; if (dmg) L.push(`술법 피해${heal ? '·치유량' : ''} +${dmg}%`); if (cd) L.push(`${sp} 쿨타임 −${cd}%`); }
   for (const [k, v] of Object.entries(f.vs || {})) L.push(`${CATEGORY_NAME[k]}에게 주는 피해 +${v}%${f.ward && f.ward[k] ? ` · 받는 피해 −${f.ward[k]}%` : ''}`);
   if (f.finish) L.push(`체력 ${GROW_WEAK * 100}% 이하 적에게 주는 피해 +${f.finish}%`);
   const act = f.onSpecial && Object.values(f.onSpecial)[0], own = f.dash && f.dash.self || act && act.self;
@@ -886,7 +885,7 @@ function useSpecial(S, u, x, y) {
   else if (u.special === 'heavy') shoot(S, u, x, y, 1, 0, { big: true, dmgMul: HEAVY_MUL });
   else if (u.special === 'volley') for (let k = 0; k < VOLLEY.n; k++) shoot(S, u, x, y, VOLLEY.mul * pw, (k - (VOLLEY.n - 1) / 2) * VOLLEY.step, { ft: growSum(u, 'arrowFt') });
   else if (u.special === 'bless') { for (const e of S.units) if (live(e) && e.team === u.team && dist(e, u) <= 150) { const h = Math.round(e.maxHp * 0.3 * (1 + skillPct(u, 'heal') / 100)); healTo(u, e, h); e.ft = Math.max(0, e.ft - 20); text(S, e.x, e.y - e.r * 4, '+' + h, '#7dff9a', 'buff'); buffFx(S, e, 'heal', '#7dff9a'); } ring(S, u.x, u.y, 150, '#7dff9a', 0.6); }
-  if (u.grow) for (const f of u.grow) { const G = f.onSpecial && f.onSpecial[u.special]; if (!G) continue; if (G.self) addBuff(S, u, f, G.self, 'atk', '#ffd34d'); if (G.foeFt) for (const e of S.units) if (live(e) && e.team !== u.team && dist(e, u) <= (u.special === 'bless' ? 150 : 100)) foeFt(S, e, G.foeFt); }
+  if (u.grow) for (const f of u.grow) { const G = f.onSpecial && f.onSpecial[u.special]; if (!G) continue; if (G.self) addBuff(S, u, f, G.self, 'atk', '#ffd34d'); if (G.foeFt) for (const e of S.units) if (live(e) && e.team !== u.team && dist(e, u) <= 100) foeFt(S, e, G.foeFt); }
   u.spT = sp.cd * (1 - skillPct(u, 'cd') / 100); u.attackT = S.t; u.anim = 0.4; u.actionKind = u.special === 'heavy' ? 'attack' : u.special; u.face = ang; tire(u, 'special');   // heavy: art.js 가 아직 모르는 키라 일반 사격 자세를 재사용(명세 79 §4, 전용 자세는 Codex)
   return true;
 }

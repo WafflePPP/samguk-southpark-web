@@ -2928,7 +2928,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.479', 24, 30, 16, COLORS.silver2);
+  label('v0.1.480', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3907,7 +3907,7 @@ function autoDisbandEmpty() {   // 장수·병사가 하나도 없는 군단은 
 function shownStats(key, growth) {   // 화면에 보이는 능력치: 저장값 + 병종 성장의 상시 효과(고유 효과 포함)
   const st = Sim.unitStats(key, 'player', growth); if (!Sim.U[key].generic) for (const f of Sim.growFx(key, Sim.growPath(growth))) for (const [k, pct] of Object.entries(f.passive || {})) st[k] *= 1 + pct / 100; return st;
 }
-const BRANCH_HINT = `병종 성장: 1차는 Lv${Sim.GROW_LV[0]}, 2차는 Lv${Sim.GROW_LV[1]}에 둘 중 하나를 고릅니다. 고유 효과는 어느 길이든 함께 열립니다. 한 번 고르면 바꿀 수 없습니다.`;
+const BRANCH_HINT = `병종 성장: 1차는 Lv${Sim.GROW_LV[0]}, 2차는 Lv${Sim.GROW_LV[1]}에 둘 중 하나를 고릅니다. A급 이상 장수는 고유 효과도 함께 열립니다. 한 번 고르면 바꿀 수 없습니다.`;
 function growPick(p) {   // 병종 성장 고르기: 첫 번째 누름은 표시만, 같은 칸을 한 번 더 누르면 확정 (되돌릴 수 없으므로)
   const corps = roster[rosterSource], key = corps.units[rosterDetailSlot], f = namedRosterUnit(key) && Sim.GROW[Sim.unitCategory(key)][p]; if (!f) return;
   const g = corps.growth[rosterDetailSlot] || {}, path = Sim.growPath(g), need = Sim.GROW_LV[p.length - 1], who = Sim.U[key].name, again = branchPick === p; branchPick = '';
@@ -3918,7 +3918,7 @@ function growPick(p) {   // 병종 성장 고르기: 첫 번째 누름은 표시
   else if (!again) { branchPick = p; campaign.notice = `${who} → ${f.name}: 한 번 더 누르면 확정합니다. 확정하면 바꿀 수 없습니다.`; }
   else { g.path = p; const n = growWaiting().length; campaign.notice = `${who} — ${p.length}차 성장 ${f.name}!` + (n ? ` 성장을 기다리는 장수 ${n}명 (▲)` : ''); }
 }
-const ownLines = (key, path) => [1, 2].map(n => ({ on: path.length >= n, text: `${path.length >= n ? '✔' : '·'} 고유 ${n}차: ${Sim.ownDesc(key, n).join(' · ')}` }));   // 장수마다 다른 효과 (명세 116). 어느 길을 골라도 같다. 모바일 병종 성장 화면은 자리가 모자라 다음에 얻을 단계만 보인다
+const ownLines = (key, path) => (Sim.OWN[key] ? [1, 2] : []).map(n => ({ on: path.length >= n, text: `${path.length >= n ? '✔' : '·'} 고유 ${n}차: ${Sim.ownDesc(key, n).join(' · ')}` }));   // A급 이상 장수마다 다른 효과 (명세 116). 어느 길을 골라도 같다. 모바일 병종 성장 화면은 자리가 모자라 다음에 얻을 단계만 보인다
 function drawHeroBranch(key, g, x, y, w, h) {   // 병종 성장(명세 108): 한 줄이 한 길 — 1차와 거기서 이어지는 2차 둘. 여섯 가지를 한 화면에서 비교하고 고른다
   const path = Sim.growPath(g), ready = Sim.growReady(g), lv = g.lv || 1, gap = 8;
   for (const l of ownLines(key, path).filter((_, i) => !mobile || i === Math.min(path.length, 1))) for (const t of wrapPx(l.text, w, mb(14, MIN_FONT))) { label(t, x, y + mb(9, 12), 14, l.on ? COLORS.goldSel : COLORS.silver, 'left', w); y += mb(20, 25); h -= mb(20, 25); }
@@ -3949,7 +3949,7 @@ function drawHeroInfo() {   // 장수 상세의 오른쪽 칸: 왼쪽에서 고�
     values.forEach(([name, value], i) => { const cx = x + (i % 4) * (cw + 8), cy = yy + Math.floor(i / 4) * 42, ly = cy + mb(12, 19); panel(cx, cy, cw, 38, COLORS.silver2, 1, UI_STYLE.button); label(name, cx + 10, ly, 15, COLORS.gold); label(String(Math.round(value * 10) / 10), cx + cw - 8, ly, 16, COLORS.silver, 'right'); if (!mobile) label(STAT_DESC[name], cx + 10, cy + 28, 11, COLORS.silver2); });
     yy += 3 * 42;
   }
-  label(grow ? '성장 정보' : hero ? '병종 성장·고유 효과' : '특수기·주문', x, yy + 15, 18, COLORS.gold); yy += 40;
+  label(grow ? '성장 정보' : Sim.OWN[key] ? '병종 성장·고유 효과' : hero ? '병종 성장' : '특수기·주문', x, yy + 15, 18, COLORS.gold); yy += 40;
   if (grow) {   // 등급 계수·Lv1 대비 증가량·마일스톤
     const base = Sim.levelStats(key, 'player', 1), cur = Sim.unitStats(key, 'player', { ...g, item: undefined });   // 아이템 보정은 빼고 비교
     const diff = [['체력', 'maxHp'], ['공격', 'atk'], ['방어', 'df'], ['궁방', 'ad'], ['술방', 'md'], ['공효', 'ar'], ['방효', 'dr'], ['회복', 'hr'], ['회피', 'aa']].map(([n, k]) => [n, Math.round((cur[k] - base[k]) * 10) / 10]).filter(([, v]) => v).map(([n, v]) => `${n}+${v}`).join(' ');
