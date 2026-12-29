@@ -14,7 +14,7 @@ const UI_STYLE = {
   button: '#31443e', selected: '#53513a', hover: '#40544a', pressed: '#262f2c',
   border: '#768375', bevelLight: 'rgba(250,226,172,.26)', bevelDark: 'rgba(12,20,20,.56)',
   disabled: 'rgba(21,29,28,.55)', track: '#222c29', row: 'rgba(223,225,194,.055)',
-  font: '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif'
+  font: '"Samguk KR", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif'
 };
 
 // 영웅 6명(TKC HEROES.style 그대로) + 적 병종(TKC ENEMY 스타일) + 이 프로젝트용 병종
@@ -453,6 +453,7 @@ function loadBattleArt(defer=false) {
   const manifest=(folder,version)=>fetch('src/assets/'+folder+'/layout.json?v='+version+'&try='+attempt).then(r=>{if(!r.ok)throw new Error(folder+' 아트 목록 로드 실패');return r.json();});
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
   const base=fetchImage('src/assets/landscape-v450/terrain.png',450);
+  const gate=fetchImage('src/assets/landscape-v450/han-gate.png',1).catch(()=>null);
   // 예전 파일 구성만 있는 설치본에서는 해당 버전의 시트 세트를 통째로 사용한다.
   async function legacyJobs(){
     const FOLDERS=[['heroes-v335',335],['heroes-v314',314],['lubu-v401',401],['heroes-v318',318],['lulingqi-v362',362],['troops-v323',323],['troops-v325',325],['heroes-v339',342],['troops-v339',342],['lubu-faction-v387',387],['lubu-faction-v405',405],['a-heroes-v396',396],['a-heroes-v398',398],['a-heroes-v400',400],['zhangliao-v287',287],['lubu-v426',436],['hero-equipment-v437',437]];
@@ -542,7 +543,7 @@ function loadBattleArt(defer=false) {
       BATTLE_ART.models.set(entry.key,{});
     }
     BATTLE_ART.roster=roster;
-    add('units-v444',467,list,h=>[h.key],(spec,image)=>{
+    add('units-v444',468,list,h=>[h.key],(spec,image)=>{
       // 발을 원점으로 제작한 도트다. 투구·무기 크기가 체격에 영향을 주지 않는다.
       const bodyHeight=battleBaseHeight(BATTLE_UNIT_RADIUS,{horse:spec.mounted})*.8;
       const frames=spec.rects.map(([x,y,w,h,footX,footY,flip])=>{
@@ -554,12 +555,13 @@ function loadBattleArt(defer=false) {
       installAtlasRework(spec,frames,frames,[spec.key]);
     });
   }
-  const roster=fetch('src/assets/units-v444/layout.json?v=467&try='+attempt).then(async response=>{
+  const roster=fetch('src/assets/units-v444/layout.json?v=468&try='+attempt).then(async response=>{
     if(response.status===404)return legacyJobs();
     if(!response.ok)throw Error('통합 도트 목록 로드 실패');
     rosterJobs(await response.json());
   });
-  BATTLE_ART.promise=Promise.all([base,roster]).then(async ([atlas])=>{
+  BATTLE_ART.promise=Promise.all([base,roster,gate]).then(async ([atlas,,gateAtlas])=>{
+    BATTLE_ART.gateAtlas=gateAtlas;
     const size=256;
     const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*size,y,w:size,h:size,clean:true}));
     BATTLE_ART.groundTiles=row(0);BATTLE_ART.terrainObjects=row(size);
@@ -913,6 +915,79 @@ function battleGlaze(theme,w,h){   // 전장 위에 덮는 옅은 공기색 + �
     battleGlazes.set(key,c);
   }
   return battleGlazes.get(key);
+}
+
+// 성문 원화의 양끝과 문고리를 고정하고, 좌우 널판만 반복해 칸 단위로 자른다.
+function paintGateTile(g,atlas,n,col,worn,tile,rise){
+  const width=n*tile,h=tile*2+rise;
+  g.imageSmoothingEnabled=false;
+  if(worn===3){
+    g.drawImage(atlas,0,312,320,48,-col*tile,8,width,48);
+    return;
+  }
+  const extra=(width-160)/2;
+  // 처마 아래의 옆 벽은 문짝 뒤로 들어간다.
+  if(col!==0&&col!==n-1){
+    g.fillStyle='#281c25';g.fillRect(0,36,tile,h-40);
+  }else for(let y=36;y<h-4;y+=8){
+    g.fillStyle=y%16===4?'#62584e':'#796b58';g.fillRect(0,y,tile,8);
+    g.fillStyle='#4b403b';g.fillRect(0,y+7,tile,1);
+    for(let x=y%16===4?0:8;x<tile;x+=16)g.fillRect(x,y,1,7);
+  }
+  const piece=(sx,x,w)=>g.drawImage(atlas,sx,worn*104,w,104,x-col*tile,0,w,h);
+  piece(0,0,48);
+  for(let j=0;j<extra;j+=16){
+    piece(44,48+j,16);
+    piece(100,width-64-j,16);
+  }
+  piece(48,48+extra,64);
+  piece(112,width-48,48);
+}
+
+// 지도에서 색을 구분하기 어려워도 밭고랑·배·쌍봉·굽은 산길을 읽을 수 있게 한다.
+const FIELD_GLYPHS={
+  들판:['...........','.......h...','..hh..hg...','.hhgggghh..','hgggggggggh','ggdddddddgg','..hhhhhgg..','.hhgghgggd.','hhggdhggggd','gggd.hdgggg','...........'],
+  나루:['.....d.....','....hd.....','...hhd.....','..hhhd.....','.hhhhdhh...','.....d.....','dhddddddhdd','.ddddddddd.','..bbbbbbb..','bb..bbb..bb','..bb...bb..'],
+  고개:['...........','..h.....h..','..hh...hh..','.hhd...dhh.','.hgd...dgh.','hhgd.h.dghh','hggd.h.dggg','ggd.hhh.dgg','gd.hhhhh.dg','..hh...hh..','...........'],
+  산길:['.....h.....','....hhd....','...hhgdd...','...ggghd...','..ggghddd..','.ggghhggdd.','.gghhgggdd.','gggghhhggdd','gggggghhhdd','gggghhhggdd','..hhhh.....']
+};
+const fieldIcons=new Map();
+function fieldIcon(kind){
+  if(fieldIcons.has(kind))return fieldIcons.get(kind);
+  const c=document.createElement('canvas');c.width=c.height=15;
+  const g=c.getContext('2d'),colors={h:COLORS.goldSel,d:'#ae6741',b:'#8fd8db',g:kind==='들판'?'#9daf65':'#839686'};
+  for(let y=0;y<15;y++){
+    const edge=Math.max(0,4-Math.min(y,14-y));
+    g.fillStyle='#161c20';g.fillRect(edge,y,15-2*edge,1);
+    if(y>0&&y<14){g.fillStyle=y<8?'#d6b276':'#876644';g.fillRect(edge+1,y,13-2*edge,1);}
+    if(y>1&&y<13){g.fillStyle='#273b39';g.fillRect(edge+2,y,11-2*edge,1);}
+  }
+  (FIELD_GLYPHS[kind]||FIELD_GLYPHS.들판).forEach((line,y)=>{
+    for(let x=0;x<line.length;x++)if(colors[line[x]]){g.fillStyle=colors[line[x]];g.fillRect(x+2,y+2,1,1);}
+  });
+  fieldIcons.set(kind,c);return c;
+}
+function paintBlockade(g,s,camps,path){
+  g.save();g.lineCap='round';
+  for(const camp of camps){
+    path(camp,s);
+    for(const [width,color,dash] of [[9,'#381f24',[]],[5,'#b04332',[]],[2,'#ffd198',[5,7]]]){
+      g.lineWidth=width;g.strokeStyle=color;g.setLineDash(dash);g.stroke();
+    }
+  }
+  g.setLineDash([]);
+  g.translate(s.x,s.y);
+  for(const [width,color] of [[9,'#381f24'],[6,'#be4430'],[2,'#f69c5b']]){
+    g.lineWidth=width;g.strokeStyle=color;g.beginPath();g.arc(0,0,34,0,TAU);g.stroke();
+  }
+  // 위아래의 도시 이름과 군기를 피한다.
+  for(let i=0;i<4;i++){
+    g.save();g.rotate((i+.5)*TAU/4);
+    g.fillStyle='#381f24';g.fillRect(29,-5,11,11);
+    g.fillStyle=COLORS.gold;g.fillRect(31,-3,7,7);
+    g.fillStyle='#9a3026';g.fillRect(33,-1,3,3);g.restore();
+  }
+  g.restore();
 }
 
 // 성벽 한 칸(명세 106): 윗면(성가퀴) + 앞면(벽돌). tall 은 성문 옆 탑, open 은 [위, 아래]에 벽이 없는지
