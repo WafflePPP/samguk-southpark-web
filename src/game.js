@@ -264,9 +264,11 @@ const capitalRefill = s => Math.max(cityKind(s).guard, CAPITAL_REFILL.min) + CAP
 const guardRefill = s => { const C = courtOf(stageFaction(s)), g = C.gov[s.id]; return (isDefenseCapital(s) ? capitalRefill(s) : cityKind(s).guard) + half(C.post.grd) + (g && !g.civil ? half(g.p) : 0); };   // 한 번에 보충하는 수비군 (위장군·무관 태수 가산)
 const guardCap = s => isDefenseCapital(s) ? CAPITAL_GUARD + (capExtra(s).guard || 0) : GUARD_GRADE[s.grade].units;
 const guardGradeAt = (s, idx) => Sim.GRADE_PATTERN[isDefenseCapital(s) ? 'cap' : GUARD_GRADE[s.grade].pattern][idx % 10];   // 수비 병사 등급: 수도 cap 패턴, 그 밖은 도시 등급 패턴 (idx = 수비군 안의 칸 번호)
+const GUARD_X = 2;   // 명세 117: 도시 수비병의 공격·방어 배율 (장수만 2배가 된 명세 114 뒤로 수비대가 장수에게 피해를 거의 못 주었다). 세력을 가리지 않는다
+const guardUp = (g, k = GUARD_X) => { for (const s of ['atk', 'df']) if (Number.isFinite(g[s])) g[s] = Math.round(g[s] * k * 10) / 10; return g; };
 const guardTroop = (s, idx) => { const pool = CITY_TROOPS[s.theme]; return isDefenseCapital(s) ? CAPITAL_POOL[idx % CAPITAL_POOL.length] : pool[idx % pool.length]; };   // idx: 수비군 안의 칸 번호
 function guardForce(stage, i, units, maxUnits, lv) {
-  return { id: 'guard:' + stage.id + ':' + i, role: 'garrison', home: stage.id, at: stage.id, fac: stageFaction(stage), active: units.length > 0, maxUnits, level: lv, army: { team: 'enemy', name: stage.name + ' 도시수비군 ' + (i + 1) + '대', leader: null, commander: true, units, growth: units.map((k, j) => enemyGrowth(k, lv, guardGradeAt(stage, j))), formation: 'guard' } };
+  return { id: 'guard:' + stage.id + ':' + i, role: 'garrison', home: stage.id, at: stage.id, fac: stageFaction(stage), active: units.length > 0, maxUnits, level: lv, army: { team: 'enemy', name: stage.name + ' 도시수비군 ' + (i + 1) + '대', leader: null, commander: true, units, growth: units.map((k, j) => guardUp(enemyGrowth(k, lv, guardGradeAt(stage, j)))), formation: 'guard' } };
 }
 function resetCityGuards(stage, ratio = 1) {
   for (let i = cityGuards.length - 1; i >= 0; i--) if (cityGuards[i].home === stage.id) cityGuards.splice(i, 1);
@@ -298,7 +300,7 @@ function reinforceCityGuards() {   // 일반 도시는 5턴마다 도시 유형�
   for (const s of STAGES) {
     const k = cityKind(s), fac = stageFaction(s), cap = isDefenseCapital(s); if (besieged(s) || campaign.turn % (cap ? CAPITAL_REFILL.every : 5)) continue;
     let left = Math.min(guardRefill(s), grainRoom(fac, k.cost));
-    for (const f of cityGuards.filter(g => g.home === s.id)) { const n = Math.min(left, f.maxUnits - f.army.units.length); for (let i = 0; i < n; i++) { const idx = f.army.units.length, k2 = f.army.units.filter(k => k === 'healer').length < Math.ceil(f.maxUnits * 0.1) ? 'healer' : factionKey(fac, guardTroop(s, idx), idx); f.army.units.push(k2); f.army.growth.push(enemyGrowth(k2, f.level, guardGradeAt(s, idx))); } f.active = f.army.units.length > 0; left -= n; if (n) spendGrain(fac, n * k.cost); } }
+    for (const f of cityGuards.filter(g => g.home === s.id)) { const n = Math.min(left, f.maxUnits - f.army.units.length); for (let i = 0; i < n; i++) { const idx = f.army.units.length, k2 = f.army.units.filter(k => k === 'healer').length < Math.ceil(f.maxUnits * 0.1) ? 'healer' : factionKey(fac, guardTroop(s, idx), idx); f.army.units.push(k2); f.army.growth.push(guardUp(enemyGrowth(k2, f.level, guardGradeAt(s, idx)))); } f.active = f.army.units.length > 0; left -= n; if (n) spendGrain(fac, n * k.cost); } }
 }
 const captureNote = s => { const k = cityKind(s), lump = k.lump?.[citySize(s)], cost = ECON.capture[citySize(s)]; return ` [${k.name}]${lump ? ' 군량 +' + lump + '(다음 턴)' : ''}${cost ? ' 군량 −' + cost + '(다음 턴, 모자라면 혼란 +2턴)' : ''}${k.ratio ? ' 수비군 정원 ' + k.ratio * 100 + '%' : ''} · ${ECON.unrest}턴 혼란(산출 0).`; };
 const captureRatio = s => cityKind(s).ratio || 0.5;   // 병영은 점령 직후 수비군 정원 75%
@@ -384,7 +386,7 @@ function addEnemyFaction(faction) {   // AI 세력의 군단 전부: 군단장(�
   });
 }
 const stageEnemyCount = stage => allForces().filter(f => f.active && f.at === stage.id && forceFaction(f) !== playerFaction()).reduce((n, f) => n + f.army.units.length, 0);
-const campaign = { playerFaction: '여포', at: START_STAGE, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: JSON.parse(JSON.stringify(DEFAULT_RELATIONS)), aiRelations: initialAiRelations(), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, heroX: Sim.HERO_X, lvCap30: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, training: [], trainNews: [], notice: START_NOTICE['여포'], ...econInit(), ...dipInit() };
+const campaign = { playerFaction: '여포', at: START_STAGE, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: JSON.parse(JSON.stringify(DEFAULT_RELATIONS)), aiRelations: initialAiRelations(), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, heroX: Sim.HERO_X, guardX: GUARD_X, lvCap30: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, training: [], trainNews: [], notice: START_NOTICE['여포'], ...econInit(), ...dipInit() };
 const INDEP_REL = Object.freeze({ status: 'war', truceUntil: 0 });   // 독립 도시는 외교가 없고 늘 공격할 수 있다 (명세85)
 const relationOf = faction => faction === INDEP ? INDEP_REL : campaign.relations?.[faction] || DEFAULT_RELATIONS[faction] || { status: 'neutral', truceUntil: 0 };
 // 원정 지도 편성: 기존 본대·기마대·궁병대는 한 군단의 6명 단위 묶음이다.
@@ -420,7 +422,7 @@ function resetCampaignData(faction = '여포') {
   STAGES.forEach((s, i) => { s.faction = INITIAL_FACTIONS[i]; s.owner = s.faction === faction ? 'player' : 'enemy'; }); enemyForces.length = 0;
   campaign.prisoners = []; campaign.fallen = []; campaign.custodyNews = []; campaign.debuted = []; campaign.ronin = roninInit(); campaign.training = []; campaign.trainNews = [];
   const at = CAPITALS[faction];
-  Object.assign(campaign, { playerFaction: faction, at, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: initialPlayerRelations(faction), aiRelations: initialAiRelations(faction), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, heroX: Sim.HERO_X, lvCap30: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, notice: `${faction}군의 수도 ${stageById(at).name}에서 원정을 시작한다.` });
+  Object.assign(campaign, { playerFaction: faction, at, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: initialPlayerRelations(faction), aiRelations: initialAiRelations(faction), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, heroX: Sim.HERO_X, guardX: GUARD_X, lvCap30: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, notice: `${faction}군의 수도 ${stageById(at).name}에서 원정을 시작한다.` });
   buildPlayerRoster(faction); for (const f of FACTIONS) if (f !== faction) addEnemyFaction(f);
   distributePlayerInfantry(); cityGuards.length = 0; STAGES.forEach(s => resetCityGuards(s));
   campaign.pacified = null; Object.assign(campaign, econInit(), dipInit()); for (const s of STAGES) campaign.econOwner[s.id] = stageFaction(s);
@@ -504,6 +506,7 @@ function restoreCampaign(data) {
   if ((cp.heroX || 1) !== Sim.HERO_X) {   // 명세 114: 저장된 장수의 공격·방어를 지금 배율로 (v0.1.474 까지의 저장은 1배). 아래 마일스톤 소급은 새 기준값으로 더하므로 그보다 먼저
     const k = Sim.HERO_X / (cp.heroX || 1); eachHero((key, g) => { for (const s of ['atk', 'df']) if (Number.isFinite(g[s])) g[s] = Math.round(g[s] * k * 10) / 10; }); cp.heroX = Sim.HERO_X;
   }
+  if ((cp.guardX || 1) !== GUARD_X) { for (const f of data.cityGuards) for (const g of f.army.growth) guardUp(g, GUARD_X / (cp.guardX || 1)); cp.guardX = GUARD_X; }   // 명세 117: v0.1.480 까지의 저장은 1배
   if (!cp.milestoneV1) {   // 명세 82 B4: 이미 도달한 마일스톤(5·10·…·Lv)을 한 번 소급 지급 (levelStats 로 새로 만든 값과 같아진다). 일반 병사는 대상 아님
     eachHero((key, g) => Sim.grantMilestones(g, key, 0, g.lv));
     cp.milestoneV1 = true;
@@ -2928,7 +2931,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.480', 24, 30, 16, COLORS.silver2);
+  label('v0.1.481', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
