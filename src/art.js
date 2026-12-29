@@ -453,6 +453,7 @@ function loadBattleArt(defer=false) {
   const manifest=(folder,version)=>fetch('src/assets/'+folder+'/layout.json?v='+version+'&try='+attempt).then(r=>{if(!r.ok)throw new Error(folder+' 아트 목록 로드 실패');return r.json();});
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
   const base=fetchImage('src/assets/landscape-v450/terrain.png',450);
+  const rampart=fetchImage('src/assets/landscape-v450/rampart.png',1).catch(()=>null);
   const gate=fetchImage('src/assets/landscape-v450/han-gate.png',1).catch(()=>null);
   // 예전 파일 구성만 있는 설치본에서는 해당 버전의 시트 세트를 통째로 사용한다.
   async function legacyJobs(){
@@ -560,7 +561,12 @@ function loadBattleArt(defer=false) {
     if(!response.ok)throw Error('통합 도트 목록 로드 실패');
     rosterJobs(await response.json());
   });
-  BATTLE_ART.promise=Promise.all([base,roster,gate]).then(async ([atlas,,gateAtlas])=>{
+  BATTLE_ART.promise=Promise.all([base,roster,gate,rampart]).then(async ([atlas,,gateAtlas,fort])=>{
+    if(fort){
+      const cut=(x,y,w,h)=>extractBattleSprite(fort,{x,y,w,h,clean:true});
+      BATTLE_ART.rampart={wall:Array.from({length:5},(_,i)=>cut(i*64,0,64,180)),
+        tower:cut(320,0,144,240),paving:cut(2,242,252,252),crag:cut(256,240,256,120),bare:cut(256,368,176,120)};
+    }
     BATTLE_ART.gateAtlas=gateAtlas;
     const size=256;
     const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*size,y,w:size,h:size,clean:true}));
@@ -1004,6 +1010,105 @@ function wallSprite(tall,open,haze,TILE){
   g.globalCompositeOperation='source-atop';g.fillStyle=`rgba(${haze},.14)`;g.fillRect(0,0,TILE,TILE+rise);
   wallSprites.set(key,c);return c;
 }
+// The real gate spans anchor the paving, so reversed battles share the same plan.
+function paintSiegeGround(g,map,W,H,T,theme,soil) {
+  const [top,bottom,sign]=map.fort,mid=(top+1)*T,pass=!map.yard;
+  const tint={fortress:'#552b24',plains:'#645735',mountain:'#3b4143',riverside:'#365352'}[theme]||'#534437';
+  const paving=g.createPattern(BATTLE_ART.rampart.paving,'repeat');
+  paving.setTransform?.(new DOMMatrix().scale(.5));
+  const fill=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(x,y,w,h);};
+  let seed=map.siegeSeed||1;
+  const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
+  g.save();
+  if(!pass){
+    const y=map.yard[0]*T,h=(map.yard[1]-map.yard[0])*T;
+    fill(0,y,W,h,soil);
+    g.globalAlpha=.58;fill(0,y,W,h,paving);g.globalAlpha=1;
+    fill(0,y,W,h,tint+'44');
+    const promenade=mid-sign*T*5;
+    // Flush stone borders and corner keys keep the rear courts distinct from lanes.
+    const rim=(x,y,w,h,size,col)=>{
+      fill(x,y,w,size,col);fill(x,y+h-size,w,size,col);
+      fill(x,y+size,size,h-size*2,col);fill(x+w-size,y+size,size,h-size*2,col);
+    };
+    const inner=sign>0?y:promenade+40,depth=h-6*T;
+    const bounds=[0,...map.gateList.map(a=>(a.x0+a.x1+1)*T/2),W];
+    for(let j=1;j<bounds.length;j++){
+      const x=bounds[j-1]+(j===1?18:110),w=bounds[j]-x-(j===bounds.length-1?18:110);
+      if(w<96)continue;
+      const a=inner+24,b=depth-52;
+      rim(x,a,w,b,5,'#32243644');rim(x+7,a+7,w-14,b-14,2,'#fbd39955');
+      for(const u of [x,x+w-28])for(const v of [a,a+b-28]){
+        fill(u,v,28,28,tint+'99');rim(u+4,v+4,20,20,2,'#fbd39977');fill(u+10,v+10,8,8,'#221f2966');
+      }
+    }
+    // Sunken stone banding around the parade grounds and along each entry.
+    const avenue=(x,y,w,h,along)=>{
+      fill(x,y,w,h,paving);fill(x,y,w,h,tint+'50');
+      for(const d of [0,(along?w:h)-8]){
+        const stripe=(offset,size,color)=>along?fill(x+d+offset,y,size,h,color):fill(x,y+d+offset,w,size,color);
+        stripe(0,8,'#37293188');stripe(1,1,'#f9db9777');stripe(6,1,'#fff2c555');
+        for(let i=12;i<(along?h:w);i+=24)fill(x+(along?d:i),y+(along?i:d),along?8:1,along?1:8,'#251f2977');
+      }
+    };
+    for(const gate of map.gateList){
+      const x=(gate.x0+gate.x1+1)*T/2,w=Math.min((gate.x1-gate.x0)*T,6*T);
+      avenue(x-w/2,y,w,h,true);
+    }
+    avenue(0,promenade-40,W,80,false);
+    for(const gate of map.gateList){
+      const x=(gate.x0+gate.x1+1)*T/2;
+      // Inlaid lozenges at the junctions.
+      for(let i=-28;i<=28;i+=2){
+        const r=30-Math.abs(i);
+        fill(x-r,promenade+i,2*r,2,'#3b252d66');
+        for(const d of [-1,1]){
+          fill(x+d*(r-1)-1,promenade+i,2,2,'#f6cb8277');
+          if(r>10)fill(x+d*(r-10)-1,promenade+i,2,2,'#f6cb8288');
+          if(theme==='fortress'&&Math.abs(i)<10)fill(x+d*4-1,promenade+i,2,2,'#ffda8c88');
+          if(theme==='mountain'&&r>15)fill(x+d*(r-15)-1,promenade+i,2,2,'#ffda8c77');
+          if(theme==='riverside'&&Math.abs(i)===4)fill(x+d*5-5,promenade+i,10,2,'#ffda8c77');
+        }
+      }
+    }
+  }
+  // Draw the approaches in two-pixel rows, under all water, rocks and trees.
+  for(const gate of map.gateList){
+    const center=(gate.x0+gate.x1+1)*T/2,half=(gate.x1-gate.x0+1)*T/2;
+    const phase=rnd()*6;
+    for(const side of pass?[1,-1]:[sign]){
+      const length=side>0?H-mid:mid;
+      for(let d=0;d<length;d+=2){
+        const y=mid+(side>0?d:-d-2),fade=Math.min(1,Math.max(0,(d-60)/340));
+        const x=Math.round(center+fade*(30*Math.sin(d/134+phase)+14*Math.sin(d/79+phase)));
+        const r=Math.round((half-4)*(1-fade)+(pass?67:42)*fade+5*Math.sin(d/23+phase)+rnd()*5);
+        fill(x-r,y,2*r,2,soil);fill(x-r,y,2*r,2,tint+'24');
+        for(const s of [-1,1]){
+          const e=x+s*r;
+          g.globalAlpha=.55;fill(e-(s<0?16:0),y,16,2,soil);g.globalAlpha=1;
+          const p=e+s*Math.floor(rnd()*27);
+          fill(p,y,2+Math.floor(rnd()*5),2,rnd()<.5?'#bea77688':'#37251444');
+          if(rnd()<.82){
+            const u=x+s*(pass?26:19)+Math.floor(3*Math.sin(d/35)+rnd()*2);
+            fill(u,y,4,2,'#412d2244');fill(u+4,y,2,2,'#e7c69933');
+          }
+        }
+      }
+    }
+    fill(center-half-2*T,top*T,half*2+4*T,(bottom-top+1)*T,soil);
+    fill(center-half,top*T,half*2,(bottom-top+1)*T,paving);
+    fill(center-half,top*T,half*2,(bottom-top+1)*T,tint+'55');
+  }
+  g.restore();
+}
+
+// The gate and tower silhouettes can disappear independently of the terrain.
+function refreshFortMini(c,T){
+  const m=c.mini.getContext('2d');
+  m.save();m.drawImage(c.miniBase,0,0);m.scale(4/T,4/T);
+  for(const o of c.objects)if(o.wallIndex!=null||o.gate)m.drawImage(o.image,o.x,o.y,o.w,o.h);
+  m.restore();
+}
 // map: 0 풀 1 숲 2 바위 3 강 4 여울. 판정 격자는 그대로다. 땅만 한 장으로 굽고,
 // 나무·바위는 c.objects 에 담아 병사와 앞뒤 순서대로 그린다. 미니맵은 전부 합친 c.mini 를 쓴다.
 function buildTerrain(map,MW,MH,TILE,theme='riverside') {
@@ -1017,7 +1122,8 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
   let seed=12345;const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
   g.fillStyle=patterns[1];
   const cx=W*.5,cy=H*.5,rx=W*.24,ry=H*.075;
-  for(let y=Math.floor(cy-ry*1.4);y<cy+ry*1.4;y++){
+  const fort=map.fort&&map.gateList?.length&&BATTLE_ART.rampart;
+  if(!fort)for(let y=Math.floor(cy-ry*1.4);y<cy+ry*1.4;y++){
     const dy=((y-cy)/ry)**2, edge=.83+.13*Math.sin(y/23)+.06*Math.sin(y/6);
     let from=-1;   // 이어진 점은 한 줄로 묶어 칠한다
     for(let x=Math.floor(cx-rx*1.4);x<=cx+rx*1.4+1;x++){
@@ -1026,16 +1132,18 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
       else if(from>=0){g.fillRect(from,y,x-from,1);from=-1;}
     }
   }
-  if(map.yard){g.fillStyle=patterns[1];g.fillRect(0,map.yard[0]*TILE,W,(map.yard[1]-map.yard[0])*TILE);}   // 성 안은 흙바닥
+  if(fort)paintSiegeGround(g,map,W,H,TILE,theme,patterns[1]);
+  else if(map.yard){g.fillStyle=patterns[1];g.fillRect(0,map.yard[0]*TILE,W,(map.yard[1]-map.yard[0])*TILE);}   // 성 안은 흙바닥
   // 길과 여울은 같은 판정이다. 강변 전장에서만 얕은 물을 그린다.
   const river=theme==='riverside';
-  for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
+  // On dry siege maps all ROAD cells are part of the painted approaches.
+  if(!fort||river)for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
     const t=map[ty*MW+tx];
     if(t!==3&&t!==4)continue;
     g.fillStyle=patterns[t===3?2:river?3:1];
     g.fillRect(tx*TILE,ty*TILE,TILE,TILE);
   }
-  for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
+  if(!fort||river)for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
     const t=map[ty*MW+tx];
     if(t!==3&&t!==4)continue;
     // 물가·흙길을 바깥으로 들쭉날쭉 번지게 해 칸의 직선을 지운다. 흙길은 테두리 선 없이 풀에 스민다.
@@ -1062,9 +1170,39 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
   for(let ty=0;ty<MH;ty++)for(let tx=0;tx<MW;tx++){
     const index=ty*MW+tx,t=map[index];if(t!==1&&t!==2||covered.has(index))continue;
     const wall=map.walls?.get(index);
+    if(wall&&fort){
+      if(ty===map.fort[1]&&map.walls.has(index-MW))continue;
+      const base=(map.fort[1]+1)*TILE,sort=base-TILE*.6;
+      c.objects.push({image:fort.wall[tx%5],wallIndex:index,x:tx*TILE,y:base-90,w:TILE,h:90,base,sort,alpha:1});
+      if(wall===2)c.objects.push({image:fort.tower,wallIndex:index,x:tx*TILE-20,y:base-120,w:72,h:120,base,sort:sort+.01,alpha:1});
+      continue;
+    }
     if(wall){
       const image=wallSprite(wall===2,[!map.walls.has(index-MW),!map.walls.has(index+MW)],light.haze,TILE),base=(ty+1)*TILE;
       c.objects.push({image,x:tx*TILE,y:base-TILE-image.rise,w:TILE,h:TILE+image.rise,base,sort:base-TILE*.6,alpha:1});groundShadow(g,tx*TILE+TILE*.7,base+2,TILE*.7,7,.5);continue;
+    }
+    if(fort&&t===2&&!map.yard){
+      // Break up the continuous cliff mass. Tall outcrops only sit over solid rock.
+      const rock=i=>map[i]===2&&!map.walls.has(i);
+      const limit=2+Math.floor(rnd()*3);
+      let span=0;
+      while(span<limit&&tx+span<MW&&rock(index+span)&&rock(index+span-MW))span++;
+      if(span>=2){
+        for(let j=1;j<span;j++)covered.add(index+j);
+        const base=(ty+1)*TILE,x=tx*TILE-6,w=span*TILE+12;
+        const pine=span>2&&rnd()<.32;
+        const h=46+Math.floor(rnd()*20)+(span-2)*5;
+        groundShadow(g,x+w/2,base-3,w*.5,10,.55);
+        g.save();g.translate(x+w/2,base+1);
+        if(rnd()<.5)g.scale(-1,1);
+        g.drawImage(pine?fort.crag:fort.bare,-w/2,-h,w,h);
+        g.restore();
+        for(let j=0;j<span;j++)if(!rock(index+j+MW)){
+          const size=17+Math.floor(rnd()*13);
+          g.drawImage(sprite(2,48),x+j*TILE+5,base-size+5,size+8,size);
+        }
+        continue;
+      }
     }
     const group=t===1&&tx+1<MW&&ty+1<MH&&[index+1,index+MW,index+MW+1].every(i=>map[i]===1&&!covered.has(i));
     if(group)for(const i of [index+1,index+MW,index+MW+1])covered.add(i);
@@ -1077,8 +1215,11 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
     c.objects.push({image,x,y:base-h+3,w,h,base,sort:base-TILE*.6,alpha:1});
   }
   g.globalCompositeOperation='multiply';g.fillStyle=light.ground;g.fillRect(0,0,W,H);
-  const mini=c.mini=document.createElement('canvas');mini.width=MW*4;mini.height=MH*4;
+  c.mini=document.createElement('canvas');c.mini.width=MW*4;c.mini.height=MH*4;
+  const mini=fort?(c.miniBase=document.createElement('canvas')):c.mini;
+  if(fort){mini.width=c.mini.width;mini.height=c.mini.height;}
   const m=mini.getContext('2d');m.drawImage(c,0,0,mini.width,mini.height);m.scale(4/TILE,4/TILE);
-  for(const o of c.objects)m.drawImage(o.image,o.x,o.y,o.w,o.h);
+  for(const o of c.objects)if(o.wallIndex==null)m.drawImage(o.image,o.x,o.y,o.w,o.h);
+  if(fort)refreshFortMini(c,TILE);
   return c;
 }

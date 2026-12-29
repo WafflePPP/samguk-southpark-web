@@ -2258,20 +2258,34 @@ function gateSprite(n, col, worn) {   // n: 문 너비(칸) / col: 왼쪽부터 
   gateSprites.set(key, c); return c;
 }
 function battleTerrain() {
-  const view = S.map.slice(); view.walls = S.map.walls; view.yard = S.map.yard; for (const [i, g] of S.map.gates || []) view[i] = g.path;
+  const view = S.map.slice(); view.walls = S.map.walls; view.yard = S.map.yard;
+  view.fort = S.map.fort; view.gateList = S.map.gateList; view.siegeSeed = campaign?.battle?.mapSeed;
+  for (const [i, g] of S.map.gates || []) view[i] = g.path;
   terrain = buildTerrain(view, Sim.MW, Sim.MH, TILE, S.theme); syncGates();
 }
 const gateWorn = g => g.hp > 0 ? Math.min(2, Math.floor((1 - g.hp / g.maxHp) * 3)) : g.broken ? 3 : 4;   // 4: 수비군이 열고 나간 문 (아무것도 없음)
 function syncGates() {   // 성문 상태가 바뀐 때만 소품을 다시 만든다
   const M = S.map, key = (M.gateList || []).map(gateWorn).join(); if (!key || terrain.gateKey === key) return; terrain.gateKey = key;
-  terrain.objects = (terrain.objects || []).filter(o => !o.gate && (o.w !== TILE || M.walls.has(Sim.ti(o.x / TILE, o.base / TILE - 1))));   // 너비 한 칸짜리 소품은 성벽뿐이다
+  terrain.objects = (terrain.objects || []).filter(o => !o.gate && (o.wallIndex != null ? M.walls.has(o.wallIndex) :
+    o.w !== TILE || M.walls.has(Sim.ti(o.x / TILE, o.base / TILE - 1))));
   for (const g of M.gateList) {
     const worn = gateWorn(g), wide = worn === 3 ? Sim.GATE.fall : 0, n = g.x1 - g.x0 + 1 + wide * 2, base = (g.y0 + 2) * TILE, h = TILE * 2 + (worn < 3 ? GATE_RISE : 0); if (worn > 3) continue;
     for (let k = 0; k < n; k++) { const x = g.x0 - wide + k; if (x >= 0 && x < Sim.MW) terrain.objects.push({ gate: true, image: gateSprite(n, k, worn), x: x * TILE, y: base - h, w: TILE, h, base, sort: worn < 3 ? base - TILE * .6 : -1, alpha: 1 }); }
   }
+  if (terrain.miniBase) refreshFortMini(terrain, TILE);
 }
-function drawGateBars() {   // 닫힌 성문의 이름과 남은 내구
-  for (const g of S.map.gateList || []) if (g.hp > 0) { const x = (g.x0 + g.x1 + 1) / 2 * TILE, y = g.y0 * TILE - GATE_RISE + 14; label('성문', x, y - 12, 15, COLORS.goldSel, 'center'); bar(x - 44, y, 88, 6, g.hp / g.maxHp, S.attacker === 'player' ? COLORS.danger : COLORS.ally); }
+function drawGateBars(occupied) {   // 닫힌 성문의 이름과 남은 내구
+  const gates = S.map.gateList || [];
+  for (const [i,g] of gates.entries()) if (g.hp > 0) {
+    const x = (g.x0 + g.x1 + 1) / 2 * TILE;
+    let y = g.y0 * TILE - GATE_RISE - 19;
+    // Keep the tag on the lintel when defenders stand behind the roof.
+    if (occupied.some(p => Math.abs(p.x-x)<p.rx+49 && Math.abs(p.y-y-4)<p.ry+17)) y = g.y0 * TILE - 4;
+    ctx.fillStyle = '#20181bea'; ctx.fillRect(x-49,y-12,98,33);
+    ctx.fillStyle = COLORS.goldTrim; ctx.fillRect(x-49,y-12,98,1);
+    label(gates.length > 1 ? '성문 ' + (i+1) : '관문', x, y, 15, COLORS.goldSel, 'center');
+    bar(x-44,y+10,88,7,g.hp/g.maxHp,S.attacker === 'player' ? COLORS.danger : COLORS.ally);
+  }
 }
 function drawWorld() {
   if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)battleTerrain();
@@ -2327,7 +2341,7 @@ function drawWorld() {
     if(ally || u.hp<u.maxHp || u.isLeader)occupied.push({x,y:(head+top)/2,rx:u.r*1.2,ry:(head-top)/2});
   }
   for(const info of overlays)drawUnitStatus(info,occupied,minNamePx);
-  drawGateBars();
+  drawGateBars(occupied);
   for (const p of S.proj) { if (p.big) { ctx.save(); ctx.translate(p.x, p.y); ctx.scale(2, 2); ctx.translate(-p.x, -p.y); drawBattleProjectile(ctx, p); ctx.restore(); } else drawBattleProjectile(ctx, p); }   // 강궁 화살(p.big): 그리기 배율 2배
   for (const t of S.texts) { if (t.k && t.k !== 'sys' && !SHOW[t.k]) continue; ctx.globalAlpha = Math.min(1, t.t * 2); label(String(t.s), t.x, t.y, 18, t.col, 'center'); ctx.globalAlpha = 1; }
   ctx.restore(); wz = 1; worldDraw = false;
@@ -2932,7 +2946,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.483', 24, 30, 16, COLORS.silver2);
+  label('v0.1.484', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
