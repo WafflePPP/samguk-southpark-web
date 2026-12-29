@@ -781,10 +781,14 @@ function surrender(S, u) {
 // d: 적에게 준 피해만(번개 오폭은 d 에서 제외, 맞은 쪽 t 에는 포함) / h: 치유·축복으로 다른 아군을 회복 / s: 자기 자신 회복(치유 대상이 자신인 경우·HR 자연회복). 레벨업 회복은 제외.
 const rp = u => u.rep || (u.rep = { d: 0, t: 0, h: 0, s: 0 });
 function healTo(from, t, amt) { const was = t.hp; t.hp = Math.min(t.maxHp, t.hp + amt); rp(from)[from === t ? 's' : 'h'] += t.hp - was; }
-function hurt(S, from, t, dmg) {
+// 망치와 모루 (명세 118): 맞는 쪽이 바라보는 방향으로 정면·측면·후면을 가른다 (67.5도씩, 붙은 8칸이면 앞 3칸·옆 2칸·뒤 3칸). 술법에는 없다. 수치는 설계값
+const SIDE_MUL = [1, 1.25, 1.5], SIDE_NAME = ['', '측면', '후면'], SIDE_COS = Math.cos(Math.PI * 3 / 8);
+const sideOf = (t, ang) => { const c = Math.cos(t.face - ang); return c > SIDE_COS ? 0 : c < -SIDE_COS ? 2 : 1; };   // ang: 맞는 쪽에서 본 공격이 온 방향
+const strike = (S, u, t, mul) => hurt(S, u, t, phys(u, t, mul), sideOf(t, Math.atan2(u.y - t.y, u.x - t.x)));   // 근접·특수기 한 대
+function hurt(S, from, t, dmg, side = 0) {
   if (!live(t) || dmg <= 0) return;
   const opposed = from && from.team !== t.team, tier = opposed ? matchup(from.category, t.category) : 0;
-  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t); if (t.team !== S.attacker && fortSide(S, t.ty) < 0 && fortSide(S, from.ty) > 0) dmg *= GATE.cover; }
+  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t) * SIDE_MUL[side]; if (t.team !== S.attacker && fortSide(S, t.ty) < 0 && fortSide(S, from.ty) > 0) dmg *= GATE.cover; }
   { const real = Math.min(dmg, t.hp); rp(t).t += real; if (opposed) rp(from).d += real; }
   t.hp -= dmg; t.flash = 0.12; t.lastHurt = S.t;
   if (opposed) gainCombatXp(S, from, 1);
@@ -792,7 +796,7 @@ function hurt(S, from, t, dmg) {
   t.hitMag = clamp(dmg * HP_X / (t.maxHp * 0.06), 0.5, 1.6) * (tier > 0 ? 0.65 : tier < 0 ? 1.35 : 1); t.hitAng = from && from !== t ? Math.atan2(t.y - from.y, t.x - from.x) : cur.rnd() * 6.283;
   S.fx.push({ kind: tier > 0 ? 'guard' : 'spark', x: t.x, y: t.y - t.r * 1.6, ang: t.hitAng, col: tier < 0 ? '#ff654d' : tier > 0 ? '#75d8ff' : '#fff3c0', count: tier < 0 ? 10 : 6, t: 0.24, max: 0.24 });
   if (tier) text(S, t.x, t.y - t.r * 4, tier > 0 ? '상성 방어' : '상성 불리', tier > 0 ? '#75d8ff' : '#ff654d', 'buff');
-  if (t.isLeader || dmg >= 18) text(S, t.x, t.y - t.r * 4, Math.round(dmg), tier < 0 ? '#ff9a32' : tier > 0 ? '#999999' : '#ffffff', 'dmg');
+  if (t.isLeader || dmg >= 18) text(S, t.x, t.y - t.r * 4, Math.round(dmg) + (side ? ' ' + SIDE_NAME[side] : ''), tier < 0 ? '#ff9a32' : tier > 0 ? '#999999' : side ? '#ffd34d' : '#ffffff', 'dmg');
   if (t.team === 'enemy' && !t.named && !t.surrenderChecked && t.hp > 0 && t.hp / t.maxHp <= SURRENDER_HP[+!!t.army.fleeing]) { t.surrenderChecked = true; if (S.surrenderSlots > 0 && S.rnd() < SURRENDER_CHANCE[+!!t.army.fleeing]) surrender(S, t); }
   if (t.hp <= 0) die(S, t, from);
 }
@@ -806,7 +810,7 @@ const arrowFalloff = (p, t) => !p.rng ? 1 : 1 - ARROW_FALLOFF * (1 - growSum(p.f
 function arrowHit(S, p, t) {   // 방패: 정면 화살은 정지 중 항상, 이동 중 35%, 측후방은 12% 막는다(명세 97 §7). 회피: 기마는 낮다 (퍼스트퀸4 의 화살 규칙)
   if (t.shield && (Math.cos(t.face - p.a - Math.PI) > 0.2 ? !t.moving || S.rnd() < 0.35 : S.rnd() < SHIELD_SIDE)) { text(S, t.x, t.y - t.r * 4, '방어', '#9aa7b8', 'buff'); ring(S, t.x, t.y, 14, '#cfd3e6', 0.2); return; }
   if (S.rnd() < combatStat(S, t, 'aa') * (t.shield ? SHIELD_ARROW_EVADE[t.category] || 1 : 1) / 100) { text(S, t.x, t.y - t.r * 4, '회피', '#cfd3e6', 'buff'); return; }
-  hurt(S, p.from, t, Math.max(1, mitigate(p.atk * (0.85 + S.rnd() * 0.3), combatStat(S, t, 'ad') * (1 - growSum(p.from, 'pierce') / 100) * DEF_EFF * combatStat(S, t, 'dr') / 100 * ftDef(t))) * DMG * (p.dmgMul || 1) * arrowFalloff(p, t));
+  hurt(S, p.from, t, Math.max(1, mitigate(p.atk * (0.85 + S.rnd() * 0.3), combatStat(S, t, 'ad') * (1 - growSum(p.from, 'pierce') / 100) * DEF_EFF * combatStat(S, t, 'dr') / 100 * ftDef(t))) * DMG * (p.dmgMul || 1) * arrowFalloff(p, t), sideOf(t, p.a + Math.PI));
   if (p.ft && live(t) && !(t.ftDebuffT > TRAIT_TIME - 1)) foeFt(S, t, p.ft);   // 병종 성장(제압궁수): 한 번의 다발사격에 여러 발 맞아도 한 번만
 }
 function shoot(S, u, tx, ty, mul = 1, spread = 0, extra) {
@@ -817,7 +821,7 @@ function attack(S, u, t) {
   u.face = Math.atan2(t.y - u.y, t.x - u.x);
   if (u.cls === 'mage') { if (!castSpell(S, u, u.spells[0], t.x, t.y)) u.cdT = 0.5; return; }   // 법사의 평타 = 장풍 (MP 소모)
   u.cdT = u.cd; u.attackT = S.t; u.anim = 0.28; u.actionKind = 'attack'; tire(u, 'hit');
-  if (u.range > 0) shoot(S, u, t.x, t.y); else hurt(S, u, t, phys(u, t));
+  if (u.range > 0) shoot(S, u, t.x, t.y); else { u.foe = t; strike(S, u, t); }
 }
 
 // ---------- 마법·특수기 ----------
@@ -870,7 +874,7 @@ function sweepFoes(S, u, dx, dy, fx = true) {   // 인접 8칸 중 정면 쪽 �
 function useSpecial(S, u, x, y) {
   if (!live(u) || !u.special || u.spT > 0 || u.stun > 0 || u.dashQ || u.knockQ) return false;
   cur = S; const pushDash = u.special === 'dash' && dashAny(u), sp = SPECIAL[u.special], pw = 1 + growSum(u, 'power') / 100; let ang = pushDash ? u.face : Math.atan2(y - u.y, x - u.x);
-  if (u.special === 'spin') aoe(S, u, u.x, u.y, 80, e => hurt(S, u, e, phys(u, e, 2.2 * pw)), '#ffd34d');
+  if (u.special === 'spin') aoe(S, u, u.x, u.y, 80, e => strike(S, u, e, 2.2 * pw), '#ffd34d');
   else if (u.special === 'dash') {   // 미는 돌진(dash.any)은 6칸 경로의 적을 밀며 통과, 일반 돌진은 빈 칸으로 최대 6칸
     const dx = Math.round(Math.cos(ang)), dy = Math.round(Math.sin(ang)), titled = pushDash, q = []; let cx = u.tx, cy = u.ty;
     if ((!dx && !dy) || u.mv) return false;
@@ -880,7 +884,7 @@ function useSpecial(S, u, x, y) {
   }
   else if (THRUST_MUL[u.special] || u.special === 'sweep') {   // 격자 특수기: 8방향 정면 직선 관통(thrust/pike) · 전방 180° 5칸(sweep). 아군은 칸만 차지하고 피해 없음
     const [dx, dy] = dir8(ang); ang = Math.atan2(dy, dx);
-    for (const [e, i] of u.special === 'sweep' ? sweepFoes(S, u, dx, dy) : lineFoes(S, u, dx, dy, THRUST_MUL[u.special].length)) hurt(S, u, e, phys(u, e, u.special === 'sweep' ? SWEEP_MUL : THRUST_MUL[u.special][i] * pw * (1 + growSum(u, 'far') * i / 100)));
+    for (const [e, i] of u.special === 'sweep' ? sweepFoes(S, u, dx, dy) : lineFoes(S, u, dx, dy, THRUST_MUL[u.special].length)) strike(S, u, e, u.special === 'sweep' ? SWEEP_MUL : THRUST_MUL[u.special][i] * pw * (1 + growSum(u, 'far') * i / 100));
   }
   else if (u.special === 'heavy') shoot(S, u, x, y, 1, 0, { big: true, dmgMul: HEAVY_MUL });
   else if (u.special === 'volley') for (let k = 0; k < VOLLEY.n; k++) shoot(S, u, x, y, VOLLEY.mul * pw, (k - (VOLLEY.n - 1) / 2) * VOLLEY.step, { ft: growSum(u, 'arrowFt') });
@@ -905,7 +909,7 @@ function beginSwap(S, a, b) {   // 두 유닛이 서로의 칸으로 동시에 �
 }
 function beginStep(S, u, nx, ny, dur) {   // 다음 칸을 즉시 점유하고, 출발 칸은 도착할 때까지 유지 → 두 칸을 오가는 동안에도 겹치지 않는다
   u.mv = { fx: u.x, fy: u.y, nx, ny, t: 0, dur: dur || stepDur(S, u, nx, ny) };
-  S.occ[ti(nx, ny)] = u.id; u.face = Math.atan2(ny - u.ty, nx - u.tx); u.stuck = 0; tire(u, 'step');
+  S.occ[ti(nx, ny)] = u.id; if (!u.knockQ) u.face = Math.atan2(ny - u.ty, nx - u.tx); u.stuck = 0; tire(u, 'step');
 }
 function knockBack(S, u, dx, dy, tiles) {
   if (!live(u) || u.knockQ || u.category === 'spear') return 0;
@@ -925,7 +929,7 @@ function pushDashLine(S, first, dx, dy, max) {   // 연속 적은 최대 3명만
   }
   const tail = line[line.length - 1], tx = tail.tx + dx, ty = tail.ty + dy; if (line.length === max && S.occ[ti(tx, ty)]) return null;
   for (const e of line) if (S.occ[ti(e.tx, e.ty)] === e.id) S.occ[ti(e.tx, e.ty)] = 0;
-  for (let i = line.length - 1; i >= 0; i--) { const e = line[i], nx = e.tx + dx, ny = e.ty + dy; e.path = null; e.mv = { fx: e.x, fy: e.y, nx, ny, t: 0, dur: 0.08 }; S.occ[ti(nx, ny)] = e.id; e.face = Math.atan2(dy, dx); e.stuck = 0; tire(e, 'step'); }
+  for (let i = line.length - 1; i >= 0; i--) { const e = line[i], nx = e.tx + dx, ny = e.ty + dy; e.path = null; e.mv = { fx: e.x, fy: e.y, nx, ny, t: 0, dur: 0.08 }; S.occ[ti(nx, ny)] = e.id; e.stuck = 0; tire(e, 'step'); }   // 밀려나도 보던 쪽을 본다 (돌아서면 정면 돌진이 후면 공격이 된다)
   return line;
 }
 function advanceMove(S, u, dt) {
@@ -1039,6 +1043,7 @@ function pickTarget(S, u, maxTiles = TARGET_SCAN, fallback = true) {   // 가까
 }
 function engage(S, u, t, canMove) {
   if (!t || !live(t) || t.team === u.team) return;
+  if (canMove && swingRound(S, u, t)) return;
   if (inReach(u, t)) { u.claim = -1; u.face = Math.atan2(t.y - u.y, t.x - u.x); if (u.cdT <= 0) attack(S, u, t); return; }
   if (!canMove) return;
   if (u.range > 0) { stepToward(S, u, t.tx, t.ty); return; }
@@ -1048,13 +1053,20 @@ function engage(S, u, t, canMove) {
   if (alt) { if (u.order.type === 'charge') { u.order.tgt = alt.target; u.order.tgtT = S.t; } stepToward(S, u, alt.claim % MW, alt.claim / MW | 0); return; }
   u.claim = -1; u.path = null; u.face = Math.atan2(t.y - u.y, t.x - u.x);   // 모든 전투 칸이 차 있으면 뒤에서 기다려 동선을 흔들지 않는다
 }
+const HAMMER_TIME = 2.5, HAMMER = [4, 1, 0];   // 망치(기병)가 모루에 붙잡힌 적의 정면·측면·후면 칸을 이만큼 먼 것으로 친다 (칸, 설계값)
+const pinned = (S, u, t) => S.units.some(v => v !== u && v.team === u.team && live(v) && !(v.range > 0) && cheb(v, t) <= 1);   // 모루: 우리 근접 병사가 이미 붙어 있는 적
+function swingRound(S, u, t) {   // 망치: 기병은 모루에 붙잡힌 적을 처음 칠 때 앞쪽이면 옆·뒤 칸으로 돌아 들어간다. HAMMER_TIME 초 안에 못 가거나 길이 막히면 그 자리에서 친다
+  const front = k => !sideOf(t, Math.atan2((k / MW | 0) - t.ty, k % MW - t.tx)); if (u.category !== 'cavalry' || u.foe === t || cheb(u, t) !== 1 || !front(ti(u.tx, u.ty)) || !pinned(S, u, t)) return false;
+  if (u.swing !== t) { u.swing = t; u.swingT = S.t; } if (S.t - u.swingT > HAMMER_TIME) return false;
+  const k = freeAdj(S, u, t); return k >= 0 && !front(k) && stepToward(S, u, k % MW, k / MW | 0) === 'moving';
+}
 function freeAdj(S, u, t) {
   const ok = k => { const x = k % MW, y = k / MW | 0; return cheb({ tx: x, ty: y }, t) === 1 && okTile(S, x, y) && (!S.occ[k] || S.occ[k] === u.id) && !S.units.some(v => v !== u && v.claim === k && v.claimT > S.t - 1 && live(v)); };
   if (u.claim >= 0 && ok(u.claim)) { u.claimT = S.t; return u.claim; }
-  let best = -1, bd = 1e9;
+  let best = -1, bd = 1e9; const hammer = u.category === 'cavalry' && pinned(S, u, t);
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
     if (!dx && !dy) continue; const x = t.tx + dx, y = t.ty + dy; if (!inMap(x, y)) continue;
-    const d = Math.hypot(x - u.tx, y - u.ty);
+    const d = Math.hypot(x - u.tx, y - u.ty) + (hammer ? HAMMER[sideOf(t, Math.atan2(dy, dx))] : 0);
     const k = ti(x, y); if (d < bd && ok(k)) { bd = d; best = k; }
   }
   u.claimT = S.t; return u.claim = best;
@@ -1127,7 +1139,7 @@ function fightAtHome(S, u, h) {   // 자리(h)를 지키며 싸운다: 붙은 �
     if (u.army.contact && inLine(S, u)) { const n = nearestEnemy(S, u, LINE.sortie * TILE); if (n && !beyond(S, u, n, h)) { stepToward(S, u, n.tx, n.ty); return; } }   // 명세 103: 전선이 옮겨 가 자리에서 닿는 적이 없으면 따라가 쏜다
   }
   else {
-    const adj = pickTarget(S, u, 1.5, false); if (adj && cheb(u, adj) <= 1) { engage(S, u, adj, false); return; }
+    const adj = u.foe && live(u.foe) && u.foe.team !== u.team && cheb(u, u.foe) <= 1 ? u.foe : pickTarget(S, u, 1.5, false); if (adj && cheb(u, adj) <= 1) { engage(S, u, adj, true); return; }   // 모루: 붙은 상대가 있으면 다른 적이 옆에 와도 돌아서지 않는다 (명세 118)
     const R = u.category === 'cavalry' ? LINE.reachCav : u.lineFront ? LINE.reach : LINE.reachBack;
     if (cheb(u, h) <= R + 1) { let t = null, bd = R + 1; for (const e of S.units) if (live(e) && e.team !== u.team && !beyond(S, u, e, h)) { const d = cheb(h, e); if (d < bd || d === bd && t && cheb(u, e) < cheb(u, t)) { bd = d; t = e; } } if (t) { engage(S, u, t, true); return; } }
     const f = flankTarget(S, u); if (f) { engage(S, u, f, true); return; }
@@ -1279,7 +1291,7 @@ function updateUnit(S, u, dt) {
     if (n && o && u.pushDash && live(o) && o.team !== u.team) {
       if (u.dashHit.has(o.id) && o.mv) return;
       const line = pushDashLine(S, o, u.dashDir[0], u.dashDir[1], Math.max(1, 6 - u.dashMoved)), hit = line || [o], moved = line ? 1 : 0;
-      for (let i = 0; i < hit.length; i++) { const e = hit[i]; if (!u.dashHit.has(e.id)) { u.dashHit.add(e.id); hurt(S, u, e, phys(u, e, (DASH_BASE + (1 + moved * 0.5) * DASH_EXTRA) * (i ? DASH_CHAIN_DAMAGE : 1) * dashPushMul(u.dashPushes) * (1 + growSum(u, 'power') / 100))); if (moved) u.dashPushes++; dashFoe(S, u, e); ring(S, e.x, e.y, 30, '#7fd0ff', 0.3); } }
+      for (let i = 0; i < hit.length; i++) { const e = hit[i]; if (!u.dashHit.has(e.id)) { u.dashHit.add(e.id); strike(S, u, e, (DASH_BASE + (1 + moved * 0.5) * DASH_EXTRA) * (i ? DASH_CHAIN_DAMAGE : 1) * dashPushMul(u.dashPushes) * (1 + growSum(u, 'power') / 100)); if (moved) u.dashPushes++; dashFoe(S, u, e); ring(S, e.x, e.y, 30, '#7fd0ff', 0.3); } }
       if (!line) u.dashQ.length = 0;
       return;
     }
@@ -1287,7 +1299,7 @@ function updateUnit(S, u, dt) {
     const [dx, dy] = u.dashDir || [Math.round(Math.cos(u.face)), Math.round(Math.sin(u.face))], push = Math.max(1, Math.ceil((u.dashMoved || 1) / 2));
     const titled = u.pushDash; u.dashQ = null; u.pushDash = false; u.dashHit = null; u.passT = 0;
     let pushes = 0;
-    if (!titled) aoe(S, u, u.x, u.y, 60, e => { const moved = knockBack(S, e, dx, dy, push); hurt(S, u, e, phys(u, e, (DASH_BASE + (1 + moved * 0.5) * DASH_EXTRA) * dashPushMul(pushes) * (1 + growSum(u, 'power') / 100))); if (moved) pushes++; dashFoe(S, u, e); }, '#7fd0ff');
+    if (!titled) aoe(S, u, u.x, u.y, 60, e => { const moved = knockBack(S, e, dx, dy, push); strike(S, u, e, (DASH_BASE + (1 + moved * 0.5) * DASH_EXTRA) * dashPushMul(pushes) * (1 + growSum(u, 'power') / 100)); if (moved) pushes++; dashFoe(S, u, e); }, '#7fd0ff');
     if (u.grow) for (const f of u.grow) if (f.dash && f.dash.self) addBuff(S, u, f, f.dash.self, f.dash.glyph || 'atk', f.dash.col || '#ffd34d'); return;
   }
   let o = u.order;
@@ -1436,7 +1448,7 @@ function directMove(S, u, dx, dy) {
   let eid = inMap(nx, ny) ? S.occ[ti(nx, ny)] : 0;
   if (eid && u.passT > 0) while (eid && okTile(S, nx + dx, ny + dy) && diagOk(S, nx, ny, dx, dy)) { nx += dx; ny += dy; eid = S.occ[ti(nx, ny)]; }
   const e = eid && S.units.find(x => x.id === eid);
-  if (e && e.team !== u.team) { if (u.cdT <= 0 && diagOk(S, u.tx, u.ty, dx, dy)) { cur = S; u.cdT = u.cd; u.anim = 0.28; u.actionKind = 'melee'; tire(u, 'hit'); hurt(S, u, e, phys(u, e, u.range > 0 ? 0.5 : 1)); } return; }   // 밀어붙이기 = 공격 (원거리 병종은 약하게)
+  if (e && e.team !== u.team) { if (u.cdT <= 0 && diagOk(S, u.tx, u.ty, dx, dy)) { cur = S; u.cdT = u.cd; u.anim = 0.28; u.actionKind = 'melee'; tire(u, 'hit'); strike(S, u, e, u.range > 0 ? 0.5 : 1); } return; }   // 밀어붙이기 = 공격 (원거리 병종은 약하게)
   if (e && e.team === u.team) { if (canSwap(S, u, { tx: nx, ty: ny })) beginSwap(S, u, e); return; }   // 아군은 자리를 맞바꿔 지나간다
   if (okTile(S, nx, ny) && !eid && diagOk(S, u.tx, u.ty, dx, dy)) beginStep(S, u, nx, ny, u.passT > 0 ? stepDur(S, u, nx, ny) * cheb(u, { tx: nx, ty: ny }) : undefined);
 }
@@ -1512,6 +1524,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, skillPct, GROW, GROW_LV, OWN, OWN_GROW, growFx, ownDesc, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, skillPct, GROW, GROW_LV, OWN, OWN_GROW, growFx, ownDesc, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;

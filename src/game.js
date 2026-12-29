@@ -656,6 +656,7 @@ function stageArmies(stage, helpIds = [], joinIds = []) {
 }
 let selTarget = null;   // 선택 단계에서 정보를 보고 있는 적 (확정하면 군단이 그 적을 집중 공격)
 let selectMode = false;   // 캐릭터 선택 단계: 전투가 멈추고 능력치 창이 뜬다 (확정하면 재개)
+const TUT_LAST = 5;   // drawTutorial pages 의 마지막 쪽 번호
 let tutorialStep = -1, tutorialSeen = false;
 try { tutorialSeen = localStorage.getItem('sgsp-tutorial') === '1'; } catch (e) { /* 저장소를 못 쓰면 매번 안내 */ }
 let stratTutStep = -1, stratTutSeen = false;   // 전략 화면 튜토리얼 (drawStratTutorial)
@@ -2768,19 +2769,22 @@ function finishTutorial() {
   tutorialSeen = true;
   try { localStorage.setItem('sgsp-tutorial', '1'); } catch (e) { /* 무시 */ }
 }
+const HAMMER_TIP = ['망치와 모루', '보병이 앞에서 적을 붙잡고(모루), 기병이 옆이나 뒤를 칩니다(망치).', `측면 공격은 피해 ×${Sim.SIDE_MUL[1]}, 후면 공격은 ×${Sim.SIDE_MUL[2]}입니다. 술법은 방향을 가리지 않습니다.`];
 function drawTutorial() {
   const pages = mobile ? [
     ['이동과 카메라', '전장 왼쪽을 누른 채 끌면 가상패드가 생기고, 손을 떼면 멈춥니다.', '끌지 않고 짧게 터치만 하면 그 자리의 장수 정보가 나옵니다.'],
     ['공격과 기술', '오른쪽 행동 버튼으로 특수기·술법을 사용합니다. 버튼 아래 숫자는 남은 쿨타임입니다.', '술법은 행동 버튼 왼쪽의 스킬 버튼을 눌러 바로 씁니다.'],
     ['부대 지휘', '오른쪽 아래에 부대들이 있습니다. 초상으로 조작 장수를, 아래 버튼으로 부대 명령을 내립니다.', '병사는 진형 자리를 지키며 싸웁니다. 돌격 명령만 진형을 풀고 난전합니다.'],
     ['전투 정보', '왼쪽 위 전투 설정 아래에 조작 중인 장수의 능력치가 항상 표시됩니다.', '왼쪽 위의 화면·전투·군단·메뉴 그룹에서 필요한 기능을 선택합니다.'],
-    ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약']
+    ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약'],
+    HAMMER_TIP
   ] : [
     ['이동과 카메라', '숫자패드 또는 WASD·QEZC로 8방향 이동합니다.', '[ · ] 키나 상단의 카메라 거리로 화면을 조정합니다.'],
     ['공격과 기술', 'Space로 특수기·술법을 사용합니다.', '1~5 키로 술법을 고릅니다. 보조키의 가운데 버튼으로도 사용할 수 있습니다.'],
     ['부대 지휘', '자유·자동은 진형을 지키며 싸우고, 돌격(F)은 진형을 풀고 난전합니다.', '후퇴한 병력은 해당 전투에 다시 돌아올 수 없습니다.'],
     ['전투 정보', '하단 상태창과 왼쪽 능력치 창에서 병력을 확인합니다.', '상단에서 자동·거리·속도를 조정하고 Esc로 시스템을 엽니다.'],
-    ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약']
+    ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약'],
+    HAMMER_TIP
   ];
   const p = pages[tutorialStep], w = mobile ? 1040 : 780, h = mobile ? 400 : 340, x = (VW - w) / 2, y = mobile ? 150 : 190;
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH); panel(x, y, w, h, COLORS.gold, 4, UI_STYLE.panel);
@@ -2790,7 +2794,7 @@ function drawTutorial() {
   const ty = y + h - mb(74, TOUCH + 18);
   if (tutorialStep > 0) button('tut:prev', x + 36, ty, 160, tb(46), '이전', false, 18);
   if (!tutorialBattle) button('tut:skip', x + w / 2 - 80, ty, 160, tb(46), '건너뛰기', false, 18);   // 연습 전투 안내는 건너뛰기 없음 (쪽 넘김만)
-  button('tut:next', x + w - 196, ty, 160, tb(46), tutorialStep === pages.length - 1 ? '전투 시작' : '다음', true, 18);
+  button('tut:next', x + w - 196, ty, 160, tb(46), tutorialStep === TUT_LAST ? '전투 시작' : '다음', true, 18);
 }
 function soldierTallyLine() {   // 일반 병사의 전사·투항은 전투 중 팝업 없이 결과 화면에서 한 줄로 정리한다
   if (!S) return null; const st = S.stats || {}, lost = st.soldierLost || 0, killed = st.soldierKilled || 0, sur = st.surrendered || 0;
@@ -2931,7 +2935,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.481', 24, 30, 16, COLORS.silver2);
+  label('v0.1.482', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -4386,7 +4390,7 @@ function uiClickCore(id) {
   }
   if (id.startsWith('stage:')) { if (moveMode === 'city') { const mc = roster[campaign.corps], ms = stageById(id.slice(6)); if (mc && ms && ms.id !== mc.at && ms.id !== mc.target && !marchable(ms)) { campaign.notice = isField(ms) ? `${ms.name}에 적 군단이 있습니다. [군사 → 공격]에서 고르세요.` : `${ms.name}은 적 도시입니다. 이동은 아군·동맹 도시로만 — 적 도시는 [군사 → 공격]에서 고르세요.`; return; }   /* 명세 93 */ moveCampaign(id.slice(6), !!stratPractice); /* 도시를 고르면 군단 선택으로 돌아가 다음 군단을 이어서 지정 */ if (!warnMove) { moveMode = 'corps'; moveSelectOpen = true; movePage = Math.floor(campaign.corps / listN()); } } return; }   // 명세 95 F6: 도시 정보만 볼 때는 안내 문구를 띄우지 않는다
   if (id === 'tut:prev') { tutorialStep = Math.max(0, tutorialStep - 1); return; }
-  if (id === 'tut:next') { if (tutorialStep >= 4) finishTutorial(); else tutorialStep++;   /* 4 = drawTutorial pages(5쪽)의 마지막 쪽 번호 */ return; }
+  if (id === 'tut:next') { if (tutorialStep >= TUT_LAST) finishTutorial(); else tutorialStep++;   return; }
   if (id === 'tut:skip') { if (!tutorialBattle) finishTutorial(); return; }
   if (id.startsWith('order:')) { const [, index, command] = id.split(':'); useCommand(command, S.armies[+index]); return; }
   if (id === 'support:close') { supportOpen = false; return; }
@@ -4542,7 +4546,7 @@ addEventListener('keydown', e => {
     else { const m = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !/^(Arrow|Home|End|Page|Insert|Delete|Clear)/.test(e.key || '') && /^(?:Digit|Numpad)([1-9])$/.exec(e.code || ''); /* NumLock 꺼진 숫자패드(key=Arrow*)는 방향키로 취급 */ if (m && mapFree()) uiClick(STRAT_KEYS[+m[1] - 1]); }
     return; }   // 숫자 1~9: 전략 화면 버튼 (e.code 라 한글 IME·NumLock 무관, 팝업 중에는 꺼짐, 진행하기 키 없음)
   if (state === 'roster') { if (e.code === 'Escape') { if (rosterPick) { rosterPick = null; campaign.notice = '선택을 취소했습니다.'; } else uiClick('roster:back'); } return; }
-  if (tutorialStep >= 0) { if (e.key === 'Escape') { if (!tutorialBattle) finishTutorial(); } else if (e.key === 'ArrowLeft') tutorialStep = Math.max(0, tutorialStep - 1); else if (['Enter', ' ', 'ArrowRight'].includes(e.key)) tutorialStep >= 4 ? finishTutorial() : tutorialStep++; return; }
+  if (tutorialStep >= 0) { if (e.key === 'Escape') { if (!tutorialBattle) finishTutorial(); } else if (e.key === 'ArrowLeft') tutorialStep = Math.max(0, tutorialStep - 1); else if (['Enter', ' ', 'ArrowRight'].includes(e.key)) tutorialStep >= TUT_LAST ? finishTutorial() : tutorialStep++; return; }
   if (S.events.length) { if (['Enter', ' ', 'Escape'].includes(e.key)) advanceBattleEvent(); return; }
   if (S.over) { if (e.key === 'ArrowRight') repTurn(1); else if (e.key === 'ArrowLeft') repTurn(-1); else if (e.key === 'Tab') { e.preventDefault(); repToggle(); } else if (e.key.toLowerCase() === 'r' && T - overAt > 1) finishBattle(); return; }
   if (e.code in DIRS) { if (selectMode) confirmSelect(); dirStack = dirStack.filter(c => c !== e.code); dirStack.push(e.code); e.preventDefault(); return; }   // 방향 입력 (NumLock 상태와 무관하게 code 로 판별)
