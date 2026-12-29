@@ -9,7 +9,7 @@ const GRASS = 0, FOREST = 1, ROCK = 2, WATER = 3, ROAD = 4;
 const SOLDIER_HP = 1.25;   // 일반 병사 HP 누적 배율 정리: 물리 교전이 20~45초 안에 끝나도록 조정
 const FRONTLINE_HP = 1.5;  // 보병·방패병은 같은 HP, 방패병 생존력은 DF·AD·정면 방패로 확보
 const SIZE = 0.6;   // 캐릭터 크기 배율 (몸·무기·체력바·피격 판정 반지름에 모두 적용)
-const HP_X = 3;   // 명세 110: 모든 장수·병사(적·수비대 포함) 최대 체력 3배. 피해량은 그대로라 전투가 그만큼 길어진다 (경험치·피로 보정은 BATTLE_X)
+const HP_X = 1.5;   // 명세 110 → 115: 모든 장수·병사(적·수비대 포함)의 최대 체력 배율. 3배로 올렸다가 절반으로 내렸다 (경험치·피로 보정은 BATTLE_X)
 const HERO_X = 2;   // 명세 114: 모든 장수(적·적 장수·적 군사 포함)의 공격·방어 2배. 병사·장비·궁방·술방은 그대로
 const BATTLE_X = HP_X / HERO_X;   // 한 판에서 주고받는 대수가 v0.1.467 의 약 몇 배인가 (체력으로 늘고 장수 공격으로 준다). 한 대마다의 경험치·피로를 이 값으로 나눠 한 판이 남기는 양을 비슷하게 둔다
 const HP_SCALE = 0.7;   // v0.1.259: 전 세력 장수·병사 최대 HP만 30% 감소
@@ -358,10 +358,10 @@ for (let i = 0; i < 0; i++) ARMIES[2 + i % 9].units.push(['esword', 'eshield', '
 // 모든 장수·군단장급 유닛은 등급 HP를 보존하되 같은 병종 일반 병사보다 최소 50% 높다.
 function baseHpInfo(key, team) {   // floored: 등급 HP 가 "병사 ×1.5" 바닥보다 낮아 바닥이 적용됨 (등급이 HP 에 반영되지 않은 장수 — 명세 82 마일스톤 HP 계수 판단에 쓴다)
   const T = U[key], frontline = T.generic && (T.cls === 'warrior' || T.cls === 'shield'), ownHp = Math.round(T.hp * HP_MUL * (frontline ? FRONTLINE_HP : T.generic ? SOLDIER_HP : 1));
-  if (T.generic) return { hp: HP_X * Math.round(ownHp * HP_SCALE), floored: false };
+  if (T.generic) return { hp: Math.round(HP_X * Math.round(ownHp * HP_SCALE)), floored: false };
   const peerKey = (team === 'enemy' ? { warrior: 'esword', shield: 'eshield', cavalry: 'ecav', archer: 'earcher', mage: 'emage', cleric: 'emage' } : { warrior: 'sword', shield: 'shield', cavalry: 'cav', archer: 'archer', mage: 'mage', cleric: 'mage' })[T.cls], peer = peerKey && U[peerKey];
   const peerHp = peer && Math.round(peer.hp * HP_MUL * (['sword', 'shield', 'esword', 'eshield'].includes(peerKey) ? FRONTLINE_HP : SOLDIER_HP)), floor = peer ? Math.round(peerHp * 1.5) : 0;
-  return { hp: HP_X * Math.round((!peer ? ownHp : Math.max(ownHp, floor)) * HP_SCALE), floored: !!peer && floor > ownHp };
+  return { hp: Math.round(HP_X * Math.round((!peer ? ownHp : Math.max(ownHp, floor)) * HP_SCALE)), floored: !!peer && floor > ownHp };
 }
 const baseMaxHp = (key, team) => baseHpInfo(key, team).hp;
 

@@ -484,7 +484,7 @@ function restoreCampaign(data) {
     for (const g of new Set(growth)) if (g && Number.isFinite(g.maxHp)) g.maxHp = Math.max(1, Math.round(g.maxHp * Sim.HP_SCALE));
     cp.hpReduced30 = true;
   }
-  if ((cp.hpX || 1) !== Sim.HP_X) {   // 명세 110: 저장된 최대 체력을 지금 배율로 (v0.1.467 까지의 저장은 1배). 군단·적·수비대·포로·인질 어디에 있든 성장치는 모두 maxHp 를 갖는다
+  if ((cp.hpX || 1) !== Sim.HP_X) {   // 명세 110·115: 저장된 최대 체력을 지금 배율로 (v0.1.467 까지의 저장은 1배, v0.1.476 까지는 3배). 군단·적·수비대·포로·인질 어디에 있든 성장치는 모두 maxHp 를 갖는다
     const scale = (o, k) => { if (Number.isFinite(o.maxHp)) o.maxHp = Math.max(1, Math.round(o.maxHp * k)); for (const v of Object.values(o)) if (v && typeof v === 'object') scale(v, k); };
     scale(data, Sim.HP_X / (cp.hpX || 1)); cp.hpX = Sim.HP_X;
   }
@@ -2913,7 +2913,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.476', 24, 30, 16, COLORS.silver2);
+  label('v0.1.477', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
