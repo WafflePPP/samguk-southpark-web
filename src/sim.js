@@ -219,171 +219,148 @@ const TRAIT_TIME = 5, AURA_RANGE = 195;
 const ALL_STATS = ['atk', 'df', 'ad', 'md', 'aa', 'hr', 'sp', 'ar', 'dr'], STAT_NAME = { atk: '공격', df: '방어', ad: '궁방', md: '술방', aa: '회피', hr: '회복', sp: '기동', ar: '공효', dr: '방효' };
 const modsText = m => Object.entries(m).map(([s, v]) => STAT_NAME[s] + ' +' + v + '%').join(' ');
 // ---------- 병종 성장 (명세 108): 이름 있는 장수만 Lv5 에 1차, Lv15 에 2차를 둘 중 하나씩 고른다. 수치는 모두 이 프로젝트의 설계값 ----------
-// 키는 고른 번호를 이은 글자: '0'·'1' = 1차, '00'~'11' = 2차(1차 효과도 그대로 남는다). 수치는 모두 %. aura 반경 안 아군(cats 가 있으면 그 병종만) · passive 상시 · hp 기준 이하 진입 시 5초 · dash 돌진 뒤(any: 붙어 있어도 돌진해 경로의 적을 민다) · onSpecial 특수기 뒤 · skill 술법 피해·치유·쿨타임 ·
-//   power 특수기 위력 · vs/ward 그 병종에게 주는/받는 피해 · finish 약해진 적에게 주는 피해 · far 관통창이 한 칸 멀어질 때마다 위력 · fall 화살 거리 감쇠 완화 · pierce 적 궁방 무시 · arrowFt 다발사격에 맞은 적 피로 · corpsFt 군단 피로 쌓임 감소
+// 병종마다 [1차, 2차, 3차] 한 줄이고 고르지 않는다. Lv5·10·15 에 저절로 오르며 앞 단계의 효과는 그대로 남는다 (명세 127). 수치는 모두 %. aura 반경 안 아군(cats 가 있으면 그 병종만) · passive 상시 · hp 기준 이하 진입 시 5초 · dash 돌진 뒤(any: 붙어 있어도 돌진해 경로의 적을 민다) · onSpecial 특수기 뒤 · skill 술법 피해·치유·쿨타임 ·
+//   power 특수기 위력 · vs/ward 그 병종에게 주는/받는 피해 · finish 약해진 적에게 주는 피해 · far 관통창이 한 칸 멀어질 때마다 위력 · fall 화살 거리 감쇠 완화 · pierce 적 궁방 무시 · corpsFt 군단 피로 쌓임 감소
 // 병종의 성격은 바꾸지 않는다: 사거리·이동 속도·공격 간격·특수기 종류와 범위·주문 목록·상성 관계는 이 표에 넣지 않는다 (명세 82 §4 불변 목록).
-const GROW_LV = [5, 15], GROW_WEAK = 0.4, GUARD_COL = '#9fdcff';
+const GROW_LV = [5, 10, 15], GROW_WEAK = 0.4, GUARD_COL = '#9fdcff';
 const GROW = {
-  cavalry: {
-    '0': { name: '철기병', power: 15, passive: { df: 6 } },
-    '00': { name: '파진기병', dash: { self: { atk: 18 } } },
-    '01': { name: '중갑기병', dash: { self: { df: 60, ad: 60 }, glyph: 'guard', col: GUARD_COL } },
-    '1': { name: '경기병', skill: { cd: 15 }, passive: { atk: 4 } },
-    '10': { name: '유격기병', dash: { foeFt: 15 } },
-    '11': { name: '추격기병', finish: 12 },
-  },
-  sword: {
-    '0': { name: '도부수', power: 10 },
-    '00': { name: '검호', onSpecial: { spin: { self: { atk: 22 } } } },
-    '01': { name: '파창수', vs: { spear: 30 }, ward: { spear: 20 }, passive: { atk: 3 } },
-    '1': { name: '근위병', passive: { df: 20, md: 20 } },
-    '10': { name: '금위군', aura: { stats: ['df'], pct: 8 }, col: GUARD_COL, glyph: 'guard' },
-    '11': { name: '결사병', hp: { below: 0.4, mods: { atk: 30, df: 70 }, glyph: 'guard', col: GUARD_COL, text: '결사 발동' } },
-  },
-  spear: {
-    '0': { name: '장창병', power: 10 },
-    '00': { name: '장극병', far: 15 },
-    '01': { name: '연창병', skill: { cd: 17 } },
-    '1': { name: '방진병', passive: { df: 12 }, vs: { cavalry: 15 } },
-    '10': { name: '거마병', vs: { cavalry: 25 }, ward: { cavalry: 20 }, passive: { df: 10 } },
-    '11': { name: '창벽병', aura: { stats: ['df'], pct: 10, cats: ['sword', 'spear'] }, col: GUARD_COL, glyph: 'guard' },
-  },
-  archer: {
-    '0': { name: '장궁병', fall: 20 },
-    '00': { name: '명궁수', fall: 30 },
-    '01': { name: '파갑궁수', pierce: 100 },
-    '1': { name: '속사병', skill: { cd: 20 }, passive: { ar: 4 } },
-    '10': { name: '연노병', power: 15 },
-    '11': { name: '제압궁수', arrowFt: 15 },
-  },
-  military: {
-    '0': { name: '책사', skill: { dmg: 12, heal: 12 } },
-    '00': { name: '귀모사', skill: { dmg: 15, heal: 15 } },
-    '01': { name: '신산사', skill: { cd: 18 } },
-    '1': { name: '군정관', corpsFt: 25, passive: { ad: 15, md: 15 } },
-    '10': { name: '호군관', aura: { stats: ['dr'], pct: 10 }, col: GUARD_COL, glyph: 'guard' },
-    '11': { name: '위무관', corpsFt: 25 },
-  },
+  cavalry: [
+    { name: '철기병', power: 15, passive: { df: 6 } },
+    { name: '파진기병', dash: { self: { atk: 18 } } },
+    { name: '중갑기병', dash: { self: { df: 60, ad: 60 }, glyph: 'guard', col: GUARD_COL } },
+  ],
+  sword: [
+    { name: '도부수', power: 10 },
+    { name: '파창수', vs: { spear: 30 }, ward: { spear: 20 }, passive: { atk: 3 } },
+    { name: '검호', onSpecial: { spin: { self: { atk: 22 } } } },
+  ],
+  spear: [
+    { name: '방진병', passive: { df: 12 }, vs: { cavalry: 15 } },
+    { name: '거마병', vs: { cavalry: 25 }, ward: { cavalry: 20 }, passive: { df: 10 } },
+    { name: '창벽병', aura: { stats: ['df'], pct: 10, cats: ['sword', 'spear'] }, col: GUARD_COL, glyph: 'guard' },
+  ],
+  archer: [
+    { name: '장궁병', fall: 20 },
+    { name: '명궁수', fall: 30 },
+    { name: '파갑궁수', pierce: 100 },
+  ],
+  military: [
+    { name: '책사', skill: { dmg: 12, heal: 12 } },
+    { name: '신산사', skill: { cd: 18 } },
+    { name: '귀모사', skill: { dmg: 15, heal: 15 } },
+  ],
 };
-// ---------- 고유 병종 성장 (명세 122): A급 이상 장수 32명은 공통 표 대신 자기만의 1차 둘·2차 넷을 쓴다. 이름과 수치는 설계값. 길의 성격은 공통 표와 같은 쪽으로 맞춰, 저장된 선택이 그대로 이어진다 ----------
+// ---------- A급 이상 장수 32명의 3단계 (명세 122·127): 공통 표 대신 자기 이름과 효과로 자란다. 이름과 수치는 설계값 ----------
 const GUARD = { glyph: 'guard', col: GUARD_COL }, FOOT = ['sword', 'spear'];
 const HERO_GROW = {
   // 기병
-  lubu: {   // 여포
-    '0': { name: '적토철기', dash: { any: true, self: { atk: 40 } } }, '00': { name: '비장기', dash: { self: { atk: 20 }, foeFt: 12 } }, '01': { name: '무쌍중기', dash: { self: { df: 70, ad: 70 }, ...GUARD } },
-    '1': { name: '병주효기', dash: { any: true, foeFt: 20 } }, '10': { name: '적토유기', dash: { self: { atk: 32 }, foeFt: 8 } }, '11': { name: '비장추기', finish: 18, passive: { atk: 8 } } },
-  zhao: {   // 조운
-    '0': { name: '상산철기', dash: { any: true, self: { atk: 34 } } }, '00': { name: '용담기', power: 12, dash: { self: { atk: 18 } } }, '01': { name: '호주기', dash: { self: { df: 60, md: 60 }, ...GUARD } },
-    '1': { name: '백룡기', dash: { any: true }, skill: { cd: 20 } }, '10': { name: '장판돌기', dash: { self: { atk: 30 }, foeFt: 8 } }, '11': { name: '칠진칠출', hp: { below: 0.4, mods: { atk: 30, df: 60 }, ...GUARD } } },
-  jang: {   // 장료
-    '0': { name: '안문철기', dash: { any: true, foeFt: 12 } }, '00': { name: '소요진기', power: 16, dash: { self: { atk: 18 } } }, '01': { name: '안문중기', dash: { self: { df: 75, ad: 45 }, ...GUARD } },
-    '1': { name: '정로효기', dash: { any: true }, skill: { cd: 18 } }, '10': { name: '위풍기', dash: { foeFt: 25 } }, '11': { name: '팔백결사', finish: 16, passive: { atk: 3 } } },
-  gong: {   // 공손찬
-    '0': { name: '백마철기', power: 15, dash: { self: { sp: 15 } } }, '00': { name: '백마의종', dash: { self: { atk: 21 } } }, '01': { name: '역경중기', dash: { self: { ad: 85, df: 45 }, ...GUARD } },
-    '1': { name: '백마경기', skill: { cd: 15 }, dash: { self: { sp: 15 } } }, '10': { name: '새외유기', dash: { foeFt: 17 } }, '11': { name: '정로추기', finish: 13, passive: { atk: 2 } } },
-  machao: {   // 마초
-    '0': { name: '서량철기', dash: { self: { sp: 20, atk: 22 } } }, '00': { name: '금마기', dash: { self: { atk: 24 } } }, '01': { name: '서량중기', dash: { self: { df: 80, ad: 40 }, ...GUARD } },
-    '1': { name: '강족효기', skill: { cd: 15 }, dash: { self: { sp: 20 } } }, '10': { name: '금마유기', dash: { self: { atk: 14 }, foeFt: 14 } }, '11': { name: '동관추기', finish: 16, passive: { atk: 5 } } },
-  yan: {   // 안량
-    '0': { name: '하북철기', power: 15, passive: { atk: 11 } }, '00': { name: '하북선봉', dash: { self: { atk: 22 } } }, '01': { name: '하북중기', dash: { self: { df: 60, ad: 60, atk: 5 }, ...GUARD } },
-    '1': { name: '백마효기', skill: { cd: 15 }, passive: { atk: 14 } }, '10': { name: '백마유기', passive: { atk: 3 }, dash: { foeFt: 16 } }, '11': { name: '맹장추기', finish: 15, passive: { atk: 3 } } },
-  wen: {   // 문추
-    '0': { name: '쌍창철기', power: 15, passive: { df: 16 } }, '00': { name: '연진돌기', passive: { df: 4 }, dash: { self: { atk: 19 } } }, '01': { name: '연진중기', passive: { df: 12, ad: 12, md: 12 } },
-    '1': { name: '하간경기', skill: { cd: 15 }, passive: { atk: 4, df: 10 } }, '10': { name: '연진유기', passive: { df: 4 }, dash: { foeFt: 16 } }, '11': { name: '하간추기', finish: 13, passive: { df: 4 } } },
-  xuhuang: {   // 서황
-    '0': { name: '대부철기', power: 15, passive: { df: 14, ad: 8 } }, '00': { name: '장구직입', dash: { self: { atk: 20 } } }, '01': { name: '주아중기', aura: { stats: ['df'], pct: 8 }, ...GUARD },
-    '1': { name: '번성경기', skill: { cd: 15 }, passive: { df: 10, ad: 10 } }, '10': { name: '번성유기', dash: { self: { atk: 10 }, foeFt: 11 } }, '11': { name: '번성추기', finish: 14 } },
-  xiahouyuan: {   // 하후연
-    '0': { name: '질풍철기', power: 15, skill: { cd: 16 } }, '00': { name: '급습기', skill: { cd: 5 }, dash: { self: { atk: 18 } } }, '01': { name: '정서중기', dash: { self: { df: 50, ad: 50, aa: 20 }, ...GUARD } },
-    '1': { name: '신속기', skill: { cd: 28 }, passive: { aa: 6 } }, '10': { name: '천리유기', skill: { cd: 5 }, dash: { foeFt: 15 } }, '11': { name: '정서추기', skill: { cd: 5 }, finish: 12 } },
+  lubu: [   // 여포
+    { name: '적토철기', dash: { any: true, self: { atk: 40 } } }, { name: '비장기', dash: { self: { atk: 20 }, foeFt: 12 } },
+    { name: '무쌍중기', dash: { self: { df: 70, ad: 70 }, ...GUARD } }],
+  zhao: [   // 조운
+    { name: '백룡기', dash: { any: true }, skill: { cd: 20 } }, { name: '장판돌기', dash: { self: { atk: 30 }, foeFt: 8 } },
+    { name: '칠진칠출', hp: { below: 0.4, mods: { atk: 30, df: 60 }, ...GUARD } }],
+  jang: [   // 장료
+    { name: '정로효기', dash: { any: true }, skill: { cd: 18 } }, { name: '위풍기', dash: { foeFt: 25 } },
+    { name: '팔백결사', finish: 16, passive: { atk: 3 } }],
+  gong: [   // 공손찬
+    { name: '백마철기', power: 15, dash: { self: { sp: 15 } } }, { name: '백마의종', dash: { self: { atk: 21 } } },
+    { name: '역경중기', dash: { self: { ad: 85, df: 45 }, ...GUARD } }],
+  machao: [   // 마초
+    { name: '서량철기', dash: { self: { sp: 20, atk: 22 } } }, { name: '금마기', dash: { self: { atk: 24 } } },
+    { name: '서량중기', dash: { self: { df: 80, ad: 40 }, ...GUARD } }],
+  yan: [   // 안량
+    { name: '하북철기', power: 15, passive: { atk: 11 } }, { name: '하북선봉', dash: { self: { atk: 22 } } },
+    { name: '하북중기', dash: { self: { df: 60, ad: 60, atk: 5 }, ...GUARD } }],
+  wen: [   // 문추
+    { name: '쌍창철기', power: 15, passive: { df: 16 } }, { name: '연진돌기', passive: { df: 4 }, dash: { self: { atk: 19 } } },
+    { name: '연진중기', passive: { df: 12, ad: 12, md: 12 } }],
+  xuhuang: [   // 서황
+    { name: '대부철기', power: 15, passive: { df: 14, ad: 8 } }, { name: '장구직입', dash: { self: { atk: 20 } } },
+    { name: '주아중기', aura: { stats: ['df'], pct: 8 }, ...GUARD }],
+  xiahouyuan: [   // 하후연
+    { name: '신속기', skill: { cd: 28 }, passive: { aa: 6 } }, { name: '천리유기', skill: { cd: 5 }, dash: { foeFt: 15 } },
+    { name: '정서추기', skill: { cd: 5 }, finish: 12 }],
   // 검병
-  cao: {   // 조조
-    '0': { name: '위무검사', power: 10, aura: { stats: ALL_STATS, pct: 10 }, col: '#c78bff', glyph: 'all' }, '00': { name: '패왕검호', onSpecial: { spin: { self: { atk: 25 } } } }, '01': { name: '청주정병', vs: { spear: 32 }, ward: { spear: 20 }, passive: { atk: 4 } },
-    '1': { name: '허도금위', passive: { df: 20, md: 20 }, aura: { stats: ALL_STATS, pct: 10 }, col: '#c78bff', glyph: 'all' }, '10': { name: '위무친군', aura: { stats: ['df'], pct: 9 }, ...GUARD }, '11': { name: '간웅사사', hp: { below: 0.4, mods: { atk: 32, df: 72 }, ...GUARD } } },
-  yuan: {   // 원소
-    '0': { name: '기주도부', power: 10, aura: { stats: ['hr'], pct: 14 }, col: '#7dff9a', glyph: 'heal' }, '00': { name: '맹주검호', onSpecial: { spin: { self: { atk: 23 } } } }, '01': { name: '업성도수', vs: { spear: 30 }, ward: { spear: 21 }, passive: { atk: 3 } },
-    '1': { name: '기주근위', passive: { df: 20, md: 20 }, aura: { stats: ['hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' }, '10': { name: '맹주친위', aura: { stats: ['df', 'hr'], pct: 8 }, ...GUARD }, '11': { name: '하북사사', hp: { below: 0.4, mods: { atk: 28, df: 75 }, ...GUARD } } },
-  liubei: {   // 유비
-    '0': { name: '쌍고검사', power: 10, aura: { stats: ['dr', 'hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' }, '00': { name: '의용검호', onSpecial: { spin: { self: { atk: 24 } } } }, '01': { name: '탁군의병', vs: { spear: 31 }, ward: { spear: 21 }, passive: { atk: 3 } },
-    '1': { name: '백이검사', passive: { df: 20, md: 20 }, aura: { stats: ['dr', 'hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' }, '10': { name: '백이친위', aura: { stats: ['df', 'dr'], pct: 5 }, ...GUARD }, '11': { name: '도원결사', hp: { below: 0.45, mods: { atk: 28, df: 65 }, ...GUARD } } },
-  dian: {   // 전위
-    '0': { name: '쌍극사', power: 12, hp: { below: 0.3, mods: { ad: 40, ar: 35 }, ...GUARD } }, '00': { name: '악래검호', onSpecial: { spin: { self: { atk: 27 } } } }, '01': { name: '절극사', vs: { spear: 33 }, ward: { spear: 22 }, passive: { atk: 3 } },
-    '1': { name: '장막근위', passive: { df: 20, md: 20 }, hp: { below: 0.3, mods: { ad: 60 }, ...GUARD } }, '10': { name: '완성수문', aura: { stats: ['df', 'ad'], pct: 6 }, ...GUARD }, '11': { name: '악래결사', hp: { below: 0.4, mods: { atk: 32, df: 80 }, ...GUARD } } },
-  xia: {   // 하후돈
-    '0': { name: '독안도부', power: 10, hp: { below: 0.5, mods: { atk: 32 }, glyph: 'atk', col: '#ffd34d' } }, '00': { name: '발시검호', onSpecial: { spin: { self: { atk: 24, ar: 8 } } } }, '01': { name: '초현도수', vs: { spear: 34 }, ward: { spear: 18 }, passive: { atk: 4 } },
-    '1': { name: '초현근위', passive: { df: 20, md: 20 }, hp: { below: 0.5, mods: { atk: 30 }, glyph: 'atk', col: '#ffd34d' } }, '10': { name: '초현친위', aura: { stats: ['df', 'md'], pct: 6 }, ...GUARD }, '11': { name: '독안결사', hp: { below: 0.4, mods: { atk: 36, df: 65 }, ...GUARD } } },
-  xuchu: {   // 허저
-    '0': { name: '호치도부', power: 10, passive: { df: 11, ad: 11 } }, '00': { name: '나의검호', onSpecial: { spin: { self: { atk: 26 } } } }, '01': { name: '탈삭사', vs: { spear: 30 }, ward: { spear: 24 }, passive: { atk: 4 } },
-    '1': { name: '호위군', passive: { df: 31, ad: 11, md: 20 } }, '10': { name: '호치친위', aura: { stats: ['df'], pct: 8 }, ...GUARD, passive: { df: 4 } }, '11': { name: '호치결사', hp: { below: 0.4, mods: { atk: 30, df: 85 }, ...GUARD } } },
-  caoren: {   // 조인
-    '0': { name: '강릉도부', power: 10, aura: { stats: ['ad', 'md'], pct: 10 }, ...GUARD }, '00': { name: '돌위검호', onSpecial: { spin: { self: { atk: 24, df: 10 } } } }, '01': { name: '팔문도수', vs: { spear: 30 }, ward: { spear: 23 }, passive: { atk: 3 } },
-    '1': { name: '번성수군', passive: { df: 20, md: 20 }, aura: { stats: ['ad', 'md'], pct: 10 }, ...GUARD }, '10': { name: '번성철벽', aura: { stats: ['df'], pct: 10 }, ...GUARD }, '11': { name: '번성결사', hp: { below: 0.45, mods: { atk: 25, df: 75 }, ...GUARD } } },
+  cao: [   // 조조
+    { name: '위무검사', power: 10, aura: { stats: ALL_STATS, pct: 10 }, col: '#c78bff', glyph: 'all' }, { name: '패왕검호', onSpecial: { spin: { self: { atk: 25 } } } },
+    { name: '청주정병', vs: { spear: 32 }, ward: { spear: 20 }, passive: { atk: 4 } }],
+  yuan: [   // 원소
+    { name: '기주근위', passive: { df: 20, md: 20 }, aura: { stats: ['hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' }, { name: '맹주친위', aura: { stats: ['df', 'hr'], pct: 8 }, ...GUARD },
+    { name: '하북사사', hp: { below: 0.4, mods: { atk: 28, df: 75 }, ...GUARD } }],
+  liubei: [   // 유비
+    { name: '백이검사', passive: { df: 20, md: 20 }, aura: { stats: ['dr', 'hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' }, { name: '백이친위', aura: { stats: ['df', 'dr'], pct: 5 }, ...GUARD },
+    { name: '도원결사', hp: { below: 0.45, mods: { atk: 28, df: 65 }, ...GUARD } }],
+  dian: [   // 전위
+    { name: '장막근위', passive: { df: 20, md: 20 }, hp: { below: 0.3, mods: { ad: 60 }, ...GUARD } }, { name: '완성수문', aura: { stats: ['df', 'ad'], pct: 6 }, ...GUARD },
+    { name: '악래결사', hp: { below: 0.4, mods: { atk: 32, df: 80 }, ...GUARD } }],
+  xia: [   // 하후돈
+    { name: '독안도부', power: 10, hp: { below: 0.5, mods: { atk: 32 }, glyph: 'atk', col: '#ffd34d' } }, { name: '발시검호', onSpecial: { spin: { self: { atk: 24, ar: 8 } } } },
+    { name: '초현도수', vs: { spear: 34 }, ward: { spear: 18 }, passive: { atk: 4 } }],
+  xuchu: [   // 허저
+    { name: '호위군', passive: { df: 31, ad: 11, md: 20 } }, { name: '호치친위', aura: { stats: ['df'], pct: 8 }, ...GUARD, passive: { df: 4 } },
+    { name: '호치결사', hp: { below: 0.4, mods: { atk: 30, df: 85 }, ...GUARD } }],
+  caoren: [   // 조인
+    { name: '번성수군', passive: { df: 20, md: 20 }, aura: { stats: ['ad', 'md'], pct: 10 }, ...GUARD }, { name: '번성철벽', aura: { stats: ['df'], pct: 10 }, ...GUARD },
+    { name: '번성결사', hp: { below: 0.45, mods: { atk: 25, df: 75 }, ...GUARD } }],
   // 창병
-  guan: {   // 관우
-    '0': { name: '언월창병', power: 10, aura: { stats: ['atk', 'ad', 'md'], pct: 20 }, col: '#ffb347', glyph: 'atk' }, '00': { name: '청룡극병', far: 17 }, '01': { name: '참장창병', power: 4, skill: { cd: 17 } },
-    '1': { name: '교도수', vs: { cavalry: 20 }, aura: { stats: ['atk', 'ad', 'md'], pct: 20 }, col: '#ffb347', glyph: 'atk' }, '10': { name: '맥성거마', vs: { cavalry: 27 }, ward: { cavalry: 21 }, passive: { df: 14 } }, '11': { name: '미염친위', aura: { stats: ['df', 'atk'], pct: 9, cats: FOOT }, ...GUARD } },
-  gao: {   // 고순
-    '0': { name: '함진창병', power: 10, aura: { stats: ['df'], pct: 10, cats: FOOT }, ...GUARD }, '00': { name: '함진극병', far: 16 }, '01': { name: '함진선봉', power: 3, skill: { cd: 18 } },
-    '1': { name: '함진방진', vs: { cavalry: 20 }, aura: { stats: ['df'], pct: 11, cats: FOOT }, ...GUARD }, '10': { name: '함진거마', vs: { cavalry: 26 }, ward: { cavalry: 22 }, passive: { df: 14 } }, '11': { name: '함진영', aura: { stats: ['df', 'dr'], pct: 9, cats: FOOT }, ...GUARD } },
-  weiyan: {   // 위연
-    '0': { name: '의양창병', power: 10, hp: { below: 0.5, mods: { atk: 20, sp: 10 }, glyph: 'atk', col: '#ffd34d' } }, '00': { name: '자오극병', far: 15, passive: { atk: 2 } }, '01': { name: '자오기습', skill: { cd: 20 } },
-    '1': { name: '한중방진', vs: { cavalry: 20 }, hp: { below: 0.5, mods: { atk: 28 }, glyph: 'atk', col: '#ffd34d' } }, '10': { name: '한중거마', vs: { cavalry: 26 }, ward: { cavalry: 20 }, passive: { df: 14 } }, '11': { name: '한중창벽', aura: { stats: ['df', 'ad'], pct: 9, cats: FOOT }, ...GUARD } },
-  hua: {   // 화웅
-    '0': { name: '사수창병', power: 10, onSpecial: { thrust: { self: { atk: 20 } } } }, '00': { name: '사수극병', far: 16, passive: { atk: 2 } }, '01': { name: '관서선봉', power: 5, skill: { cd: 17 } },
-    '1': { name: '관서방진', vs: { cavalry: 20 }, onSpecial: { thrust: { self: { atk: 22 } } } }, '10': { name: '관서거마', vs: { cavalry: 28 }, ward: { cavalry: 20 }, passive: { df: 14 } }, '11': { name: '관서창벽', aura: { stats: ['df'], pct: 11, cats: FOOT }, ...GUARD } },
-  zhangfei: {   // 장비
-    '0': { name: '사모창병', power: 14, onSpecial: { thrust: { foeFt: 11 } } }, '00': { name: '장팔극병', far: 18 }, '01': { name: '연인선봉', power: 6, skill: { cd: 17 } },
-    '1': { name: '장판방진', vs: { cavalry: 20 }, onSpecial: { thrust: { foeFt: 14 } } }, '10': { name: '당양거마', vs: { cavalry: 25 }, ward: { cavalry: 24 }, passive: { df: 14 } }, '11': { name: '장판창벽', aura: { stats: ['df', 'atk'], pct: 8, cats: FOOT }, ...GUARD } },
-  zhanghe: {   // 장합
-    '0': { name: '대극창병', power: 10, passive: { sp: 10, aa: 6 } }, '00': { name: '선등극병', far: 15, passive: { aa: 2 } }, '01': { name: '교변창병', skill: { cd: 18 }, passive: { aa: 2 } },
-    '1': { name: '교변방진', vs: { cavalry: 15 }, passive: { sp: 10, df: 14 } }, '10': { name: '가정거마', vs: { cavalry: 27 }, ward: { cavalry: 20 }, passive: { aa: 4 } }, '11': { name: '가정창벽', aura: { stats: ['df', 'aa'], pct: 10, cats: FOOT }, ...GUARD } },
+  guan: [   // 관우
+    { name: '언월창병', power: 10, aura: { stats: ['atk', 'ad', 'md'], pct: 20 }, col: '#ffb347', glyph: 'atk' }, { name: '청룡극병', far: 17 },
+    { name: '참장창병', power: 4, skill: { cd: 17 } }],
+  gao: [   // 고순
+    { name: '함진방진', vs: { cavalry: 20 }, aura: { stats: ['df'], pct: 11, cats: FOOT }, ...GUARD }, { name: '함진거마', vs: { cavalry: 26 }, ward: { cavalry: 22 }, passive: { df: 14 } },
+    { name: '함진영', aura: { stats: ['df', 'dr'], pct: 9, cats: FOOT }, ...GUARD }],
+  weiyan: [   // 위연
+    { name: '의양창병', power: 10, hp: { below: 0.5, mods: { atk: 20, sp: 10 }, glyph: 'atk', col: '#ffd34d' } }, { name: '자오극병', far: 15, passive: { atk: 2 } },
+    { name: '자오기습', skill: { cd: 20 } }],
+  hua: [   // 화웅
+    { name: '사수창병', power: 10, onSpecial: { thrust: { self: { atk: 20 } } } }, { name: '사수극병', far: 16, passive: { atk: 2 } },
+    { name: '관서선봉', power: 5, skill: { cd: 17 } }],
+  zhangfei: [   // 장비
+    { name: '사모창병', power: 14, onSpecial: { thrust: { foeFt: 11 } } }, { name: '장팔극병', far: 18 },
+    { name: '연인선봉', power: 6, skill: { cd: 17 } }],
+  zhanghe: [   // 장합
+    { name: '교변방진', vs: { cavalry: 15 }, passive: { sp: 10, df: 14 } }, { name: '가정거마', vs: { cavalry: 27 }, ward: { cavalry: 20 }, passive: { aa: 4 } },
+    { name: '가정창벽', aura: { stats: ['df', 'aa'], pct: 10, cats: FOOT }, ...GUARD }],
   // 궁병
-  huang: {   // 황충
-    '0': { name: '남양장궁', fall: 22, onSpecial: { volley: { self: { atk: 30 } } } }, '00': { name: '백보천양', fall: 30, passive: { atk: 3 } }, '01': { name: '정군파갑', pierce: 100, passive: { atk: 2 } },
-    '1': { name: '노당익장', skill: { cd: 21 }, onSpecial: { volley: { self: { atk: 30 } } } }, '10': { name: '정군연노', power: 19 }, '11': { name: '장사제압', arrowFt: 18 } },
+  huang: [   // 황충
+    { name: '남양장궁', fall: 22, onSpecial: { volley: { self: { atk: 30 } } } }, { name: '백보천양', fall: 30, passive: { atk: 3 } },
+    { name: '정군파갑', pierce: 100, passive: { atk: 2 } }],
   // 군사
-  kong: {   // 제갈량
-    '0': { name: '와룡책사', skill: { dmg: 40, cd: 20 } }, '00': { name: '동풍사', skill: { dmg: 24, heal: 24 } }, '01': { name: '칠성사', skill: { dmg: 11, cd: 24 } },
-    '1': { name: '승상부관', corpsFt: 25, skill: { dmg: 30, cd: 20 } }, '10': { name: '팔진도관', skill: { dmg: 9, cd: 6 }, aura: { stats: ['dr'], pct: 10 }, ...GUARD }, '11': { name: '목우군관', corpsFt: 25, skill: { dmg: 9, cd: 6 } } },
-  xun: {   // 순욱
-    '0': { name: '왕좌책사', skill: { dmg: 12, heal: 12, cd: 16 } }, '00': { name: '구현사', skill: { dmg: 16, heal: 16, cd: 4 } }, '01': { name: '영천신산', skill: { cd: 22 } },
-    '1': { name: '상서령관', corpsFt: 26, skill: { cd: 17 } }, '10': { name: '왕좌호군', skill: { cd: 5 }, aura: { stats: ['dr'], pct: 10 }, ...GUARD }, '11': { name: '허도위무', corpsFt: 25, skill: { cd: 5 } } },
-  guo: {   // 곽가
-    '0': { name: '귀재책사', skill: { dmg: 22, heal: 14 } }, '00': { name: '십승사', skill: { dmg: 18, heal: 16 } }, '01': { name: '유책사', skill: { dmg: 4, cd: 18 } },
-    '1': { name: '군사좨주', corpsFt: 25, skill: { dmg: 13 } }, '10': { name: '좨주호군', skill: { dmg: 3 }, aura: { stats: ['dr'], pct: 10 }, ...GUARD }, '11': { name: '원정위무', corpsFt: 26, skill: { dmg: 3 } } },
-  sima: {   // 사마의
-    '0': { name: '낭고책사', skill: { dmg: 13, heal: 13 }, passive: { md: 15, dr: 10 } }, '00': { name: '총화사', skill: { dmg: 16, heal: 14 } }, '01': { name: '은인사', skill: { cd: 18 }, passive: { md: 5, dr: 3 } },
-    '1': { name: '태부군관', corpsFt: 25, passive: { ad: 15, md: 35 } }, '10': { name: '위수호군', aura: { stats: ['dr', 'md'], pct: 9 }, ...GUARD }, '11': { name: '둔전위무', corpsFt: 25, passive: { md: 5, dr: 3 } } },
-  chengong: {   // 진궁
-    '0': { name: '동군책사', skill: { dmg: 22, heal: 12, cd: 10 } }, '00': { name: '기모사', skill: { dmg: 17, heal: 15, cd: 3 } }, '01': { name: '연주신산', skill: { dmg: 3, cd: 21 } },
-    '1': { name: '동군군관', corpsFt: 25, skill: { dmg: 11, cd: 11 } }, '10': { name: '연주호군', skill: { cd: 5 }, aura: { stats: ['dr', 'ad'], pct: 9 }, ...GUARD }, '11': { name: '연주위무', corpsFt: 25, skill: { dmg: 3, cd: 3 } } },
-  pangtong: {   // 방통
-    '0': { name: '봉추책사', skill: { dmg: 32, heal: 14 } }, '00': { name: '연환사', skill: { dmg: 21, heal: 15 } }, '01': { name: '봉추신산', skill: { dmg: 6, cd: 18 } },
-    '1': { name: '봉추군관', corpsFt: 25, skill: { dmg: 22 } }, '10': { name: '연환호군', skill: { dmg: 5 }, aura: { stats: ['dr'], pct: 10 }, ...GUARD }, '11': { name: '뇌양위무', corpsFt: 25, skill: { dmg: 6 } } },
-  fazheng: {   // 법정
-    '0': { name: '촉군책사', skill: { dmg: 13, heal: 13 }, aura: { stats: ['ar'], pct: 6 }, col: '#ffd34d', glyph: 'atk' }, '00': { name: '기책사', skill: { dmg: 17, heal: 13 } }, '01': { name: '정군신산', skill: { cd: 19 } },
-    '1': { name: '촉군군관', corpsFt: 26, aura: { stats: ['ar'], pct: 6 }, col: '#ffd34d', glyph: 'atk' }, '10': { name: '한중호군', aura: { stats: ['dr', 'df'], pct: 8 }, ...GUARD }, '11': { name: '촉군위무', corpsFt: 27 } },
-  tianfeng: {   // 전풍
-    '0': { name: '강직책사', corpsFt: 16, skill: { dmg: 13, heal: 13 } }, '00': { name: '직간사', corpsFt: 5, skill: { dmg: 15, heal: 15 } }, '01': { name: '기주신산', corpsFt: 5, skill: { cd: 18 } },
-    '1': { name: '기주군관', corpsFt: 40, passive: { ad: 15, md: 15 } }, '10': { name: '기주호군', corpsFt: 5, aura: { stats: ['dr'], pct: 10 }, ...GUARD }, '11': { name: '지구전관', corpsFt: 30 } },
-  jiaxu: {   // 가후
-    '0': { name: '독계책사', finish: 16, skill: { dmg: 13, heal: 13 } }, '00': { name: '난무사', finish: 5, skill: { dmg: 15, heal: 15 } }, '01': { name: '이간신산', finish: 5, skill: { cd: 18 } },
-    '1': { name: '양주군관', finish: 17, corpsFt: 26 }, '10': { name: '보신호군', finish: 5, aura: { stats: ['dr'], pct: 10 }, ...GUARD }, '11': { name: '보신위무', finish: 5, corpsFt: 25 } },
+  kong: [   // 제갈량
+    { name: '와룡책사', skill: { dmg: 40, cd: 20 } }, { name: '동풍사', skill: { dmg: 24, heal: 24 } },
+    { name: '칠성사', skill: { dmg: 11, cd: 24 } }],
+  xun: [   // 순욱
+    { name: '상서령관', corpsFt: 26, skill: { cd: 17 } }, { name: '왕좌호군', skill: { cd: 5 }, aura: { stats: ['dr'], pct: 10 }, ...GUARD },
+    { name: '허도위무', corpsFt: 25, skill: { cd: 5 } }],
+  guo: [   // 곽가
+    { name: '귀재책사', skill: { dmg: 22, heal: 14 } }, { name: '십승사', skill: { dmg: 18, heal: 16 } },
+    { name: '유책사', skill: { dmg: 4, cd: 18 } }],
+  sima: [   // 사마의
+    { name: '낭고책사', skill: { dmg: 13, heal: 13 }, passive: { md: 15, dr: 10 } }, { name: '총화사', skill: { dmg: 16, heal: 14 } },
+    { name: '은인사', skill: { cd: 18 }, passive: { md: 5, dr: 3 } }],
+  chengong: [   // 진궁
+    { name: '동군책사', skill: { dmg: 22, heal: 12, cd: 10 } }, { name: '기모사', skill: { dmg: 17, heal: 15, cd: 3 } },
+    { name: '연주신산', skill: { dmg: 3, cd: 21 } }],
+  pangtong: [   // 방통
+    { name: '봉추책사', skill: { dmg: 32, heal: 14 } }, { name: '연환사', skill: { dmg: 21, heal: 15 } },
+    { name: '봉추신산', skill: { dmg: 6, cd: 18 } }],
+  fazheng: [   // 법정
+    { name: '촉군책사', skill: { dmg: 13, heal: 13 }, aura: { stats: ['ar'], pct: 6 }, col: '#ffd34d', glyph: 'atk' }, { name: '기책사', skill: { dmg: 17, heal: 13 } },
+    { name: '정군신산', skill: { cd: 19 } }],
+  tianfeng: [   // 전풍
+    { name: '기주군관', corpsFt: 40, passive: { ad: 15, md: 15 } }, { name: '기주호군', corpsFt: 5, aura: { stats: ['dr'], pct: 10 }, ...GUARD },
+    { name: '지구전관', corpsFt: 30 }],
+  jiaxu: [   // 가후
+    { name: '독계책사', finish: 16, skill: { dmg: 13, heal: 13 } }, { name: '난무사', finish: 5, skill: { dmg: 15, heal: 15 } },
+    { name: '이간신산', finish: 5, skill: { cd: 18 } }],
 };
-for (const T of [...Object.values(GROW), ...Object.values(HERO_GROW)]) for (const p in T) T[p].step = p.length;
-const growTree = key => HERO_GROW[key] || GROW[unitCategory(key)];   // 이 장수가 고르는 여섯 가지: A급 이상은 고유, 나머지는 병종 공통
-const growOpen = lv => GROW_LV.filter(x => (lv || 1) >= x).length;   // 이 레벨까지 열린 성장 단계 수
-const growPath = g => (/^[01]{0,2}$/.exec((g && g.path) || '') || [''])[0].slice(0, growOpen(g && g.lv));   // 저장된 선택. 깨진 값이나 레벨보다 앞선 단계는 무시한다
-const growReady = g => growPath(g).length < growOpen(g && g.lv) ? growPath(g).length + 1 : 0;   // 지금 고를 수 있는 단계 (1·2, 없으면 0)
-const growNodes = (key, path) => [...path].map((_, i) => growTree(key)[path.slice(0, i + 1)]);   // 고른 길의 성장들 = 장수에게 걸리는 효과 전부
-function autoGrow(key, lv, path = '') {   // 적·동맹 장수의 길: 돌진형은 첫째, 신중형은 둘째, 나머지는 이름으로 정해 같은 장수는 늘 같은 길을 간다. 이미 고른 단계는 지킨다
-  let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  while (path.length < growOpen(lv)) path += path ? h >> 4 & 1 : TEMPER[key] === 'rush' ? 0 : TEMPER[key] === 'timid' ? 1 : h & 1;
-  return path;
-}
+for (const T of [...Object.values(GROW), ...Object.values(HERO_GROW)]) T.forEach((f, i) => { f.step = i + 1; });
+const growTree = key => HERO_GROW[key] || GROW[unitCategory(key)];   // 이 장수의 [1차, 2차, 3차]
+const growNodes = (key, lv) => growTree(key).slice(0, GROW_LV.filter(x => (lv || 1) >= x).length);   // 이 레벨까지 오른 성장들 = 장수에게 걸리는 효과 전부
 const growSum = (u, k, sub) => { let n = 0; if (u && u.grow) for (const f of u.grow) n += (sub ? f[k] && f[k][sub] : f[k]) || 0; return n; };   // 유닛이 가진 병종 성장 효과 한 항목의 합 (병사는 grow 가 없다)
 const growHit = (a, t) => (1 + (growSum(a, 'vs', t.category) + (t.hp <= t.maxHp * GROW_WEAK ? growSum(a, 'finish') : 0)) / 100) * (1 - growSum(t, 'ward', a.category) / 100);
-const growDesc = (key, path) => fxDesc(key, growTree(key)[path]);   // 한 단계의 효과 문구 목록 (장수 상세)
+const growDesc = (key, i) => fxDesc(key, growTree(key)[i]);   // i 번째(0~2) 단계의 효과 문구 목록 (장수 상세)
 function fxDesc(key, f) {
   const cat = unitCategory(key), sp = { cavalry: '돌진', sword: '회전참', spear: '관통창', archer: '다발사격', military: '술법' }[cat], L = [], join = (m, s = '+') => Object.entries(m).map(([k, v]) => `${STAT_NAME[k]} ${s}${v}%`).join(' · ');
   if (f.power) L.push(`${sp} 위력 +${f.power}%`);
@@ -396,7 +373,7 @@ function fxDesc(key, f) {
   if (f.finish) L.push(`체력 ${GROW_WEAK * 100}% 이하인 적 피해 +${f.finish}%`);
   const act = f.onSpecial && Object.values(f.onSpecial)[0], own = f.dash && f.dash.self || act && act.self;
   if (own) L.push(`${sp} 뒤 ${TRAIT_TIME}초 ${join(own)}`);
-  if (f.dash && f.dash.foeFt || f.arrowFt) L.push(`${sp}에 맞은 적 ${TRAIT_TIME}초 피로 +${f.arrowFt || f.dash.foeFt}%`);
+  if (f.dash && f.dash.foeFt) L.push(`${sp}에 맞은 적 ${TRAIT_TIME}초 피로 +${f.dash.foeFt}%`);
   if (act && act.foeFt) L.push(`${sp} 뒤 주변 적 ${TRAIT_TIME}초 피로 +${act.foeFt}%`);
   if (f.hp) L.push(`체력 ${f.hp.below * 100}% 이하 시 ${TRAIT_TIME}초 ${join(f.hp.mods)}`);
   if (f.aura) L.push(`반경 ${Math.floor(AURA_RANGE / TILE)}칸 아군${f.aura.cats ? ' ' + f.aura.cats.map(c => CATEGORY_NAME[c]).join('·') : ''} ${f.aura.stats === ALL_STATS ? '모든 능력치' : f.aura.stats.map(s => STAT_NAME[s]).join('·')} +${f.aura.pct}%`);
@@ -617,10 +594,10 @@ function createBattle(seed = 1, opts = {}) {
       const baseHp = baseMaxHp(key, d.team);
       const u = { id: S.nextId++, key, name: T.name + (T.generic ? cnt[key] : ''), cls: T.cls, category: unitCategory(key), subclass: unitSubclass(key), team: d.team, army: A, tx, ty, x: tcx(tx), y: tcy(ty), mv: null,
         hp: G.maxHp ?? baseHp, maxHp: G.maxHp ?? baseHp, mp: G.maxMp ?? (T.mp || 0), maxMp: G.maxMp ?? (T.mp || 0), lv: T.generic ? 1 : G.lv || 1, xp: T.generic ? 0 : G.xp || 0, ft: Math.min(FT.max, G.ft || 0), atk: G.atk ?? T.atk, df: G.df ?? T.df, ad: G.ad ?? T.ad, md: G.md ?? T.md, sp: G.sp ?? T.sp, cd: T.cd, cdT: rnd(), range: T.range || 0, r: T.r * SIZE, style: T.style,
-        aa: G.aa ?? T.aa, hr: G.hr ?? T.hr, ar: G.ar ?? 100, dr: G.dr ?? 100, item: !T.generic && ITEMS[G.item] && (!ITEMS[G.item].owner || ITEMS[G.item].owner === key) ? G.item : null, named: !T.generic && !T.name.startsWith('적 '), generic: !!T.generic, sg: T.generic ? validGrade(G.sg) : null, rosterSlot, originTeam: d.team, forceId: d.forceId, growPath: T.generic ? '' : growPath(G), grow: null, surrenderChecked: false, lastHurt: -99, shield: !!T.shield, special: T.special || (T.cls === 'cavalry' ? 'dash' : null), spT: 0, spells: T.spells || [], fanatic: !!(T.fanatic || d.commander), isLeader: key === leaderKey,
+        aa: G.aa ?? T.aa, hr: G.hr ?? T.hr, ar: G.ar ?? 100, dr: G.dr ?? 100, item: !T.generic && ITEMS[G.item] && (!ITEMS[G.item].owner || ITEMS[G.item].owner === key) ? G.item : null, named: !T.generic && !T.name.startsWith('적 '), generic: !!T.generic, sg: T.generic ? validGrade(G.sg) : null, rosterSlot, originTeam: d.team, forceId: d.forceId, grow: null, surrenderChecked: false, lastHurt: -99, shield: !!T.shield, special: T.special || (T.cls === 'cavalry' ? 'dash' : null), spT: 0, spells: T.spells || [], fanatic: !!(T.fanatic || d.commander), isLeader: key === leaderKey,
         face: d.team === 'player' ? -Math.PI / 2 : Math.PI / 2, order: { type: 'idle' }, slot: { dx: tx - d.at[0], dy: ty - d.at[1] }, claim: -1, claimT: 0, repathT: 0, path: null, pathGoal: -1, waitT: 0, stuck: 0, thinkT: rnd() * 0.3, flash: 0, anim: 0, stun: 0, dashQ: null, knockQ: null, passT: 0, attackT: -1e9, atkBuffT: 0, guardBuffT: 0, ftDebuffT: 0, ironwallUsed: false, dead: false, out: reserve, reserve, retreated: false, fled: false, moving: false, autoCharge: false, manual: false };
       if (u.item) for (const k of ITEM_STATS) u[k] += itemOf(u.item)[k] || 0;
-      if (u.named) u.grow = growNodes(key, d.team === 'enemy' || d.ally ? autoGrow(key, u.lv, u.growPath) : u.growPath);   // 명세 108: 적·동맹은 알아서 고르고, 내 장수는 고른 것만 (전투 중 오른 레벨은 다음 전투부터)
+      if (u.named) u.grow = growNodes(key, u.lv);
       u.spellSel = 0; u.ctrlIn = null; u.root = 0; u.hitT = 0; u.hitAng = 0; u.hitMag = 1;
       if (!reserve) S.occ[ti(tx, ty)] = u.id; S.units.push(u); A.units.push(u); if (u.isLeader) A.leader = u;
     });
@@ -677,7 +654,7 @@ function updateAuras(S) {
 function addBuff(S, u, f, mods, glyph, col) {   // f: 버프를 준 성장 효과. 1차와 2차는 따로 걸리고, 함께 발동해도 글자가 겹치지 않게 높이를 달리한다
   const id = 'grow' + f.step, b = { id, t: TRAIT_TIME, mods, glyph, col }, old = (u.buffs ||= []).find(x => x.id === id);
   if (old) Object.assign(old, b); else u.buffs.push(b);
-  buffFx(S, u, glyph, col); text(S, u.x, u.y - u.r * (f.step === 1 ? 4 : 6), modsText(mods), col, 'buff');
+  buffFx(S, u, glyph, col); text(S, u.x, u.y - u.r * (2 + f.step * 2), modsText(mods), col, 'buff');
 }
 function foeFt(S, e, amt) { e.ftDebuffT = TRAIT_TIME; e.ftDebuffAmt = amt; buffFx(S, e, 'down', '#ff9a4a'); text(S, e.x, e.y - e.r * 4, `피로 +${amt}%`, '#ff9a4a', 'buff'); }
 function ring(S, x, y, r, col, t = 0.4) { S.fx.push({ kind: 'ring', x, y, r, col, t, max: t }); }
@@ -764,12 +741,12 @@ function gainXp(S, u, n) {
   while (u.lv < MAX_LEVEL && u.xp >= XP_NEED(u.lv)) {   // 레벨업: 능력치 가산 + 부분 회복 (퍼스트퀸4 의 전투 중 레벨업)
     u.xp -= XP_NEED(u.lv); const was = u.maxHp, bonus = k => itemOf(u.item)[k] || 0;
     for (const k of ITEM_STATS) u[k] -= bonus(k);   // 아이템 보정은 빼고 성장시킨 뒤 다시 더한다
-    applyLevelUp(u, u.key, u.originTeam, u.lv, 0.04 + S.rnd() * 0.02); u.lv++;
+    applyLevelUp(u, u.key, u.originTeam, u.lv, 0.04 + S.rnd() * 0.02); u.lv++; if (u.named) u.grow = growNodes(u.key, u.lv);
     for (const k of ITEM_STATS) u[k] += bonus(k);
     u.hp = Math.min(u.maxHp, u.hp + (u.maxHp - was) + 20 * HP_MUL);
     text(S, u.x, u.y - u.r * 4, '레벨 상승', '#ffd34d', 'buff'); S.stats.levelups++;
     const ms = u.team === 'player' && MILESTONES.find(m => m.lv === u.lv);   // 명세 82 B5: 아군 마일스톤 도달 연출 (적은 소음이라 생략)
-    if (ms) { text(S, u.x, u.y - u.r * 6.5, `Lv${ms.lv} ${ms.name}${GROW_LV.includes(ms.lv) && !(u.army && u.army.ally) ? ' · 병종 성장 ▲' : ''}`, '#ffd34d', 'sys'); ring(S, u.x, u.y, 46, '#ffd34d', 0.8); }   // 전투를 멈추는 notice 모달은 쓰지 않는다 (QA 명세82: Lv5·10 에 장수 여러 명이 연달아 멈춤) — 필드 글자·링만 else ring(S, u.x, u.y, 30, '#ffd34d', 0.5);
+    if (ms) { text(S, u.x, u.y - u.r * 6.5, `Lv${ms.lv} ${ms.name}${GROW_LV.includes(ms.lv) ? ` · ${growNodes(u.key, u.lv).pop().name}` : ''}`, '#ffd34d', 'sys'); ring(S, u.x, u.y, 46, '#ffd34d', 0.8); }   // 전투를 멈추는 notice 모달은 쓰지 않는다 (QA 명세82: Lv5·10 에 장수 여러 명이 연달아 멈춤) — 필드 글자·링만 else ring(S, u.x, u.y, 30, '#ffd34d', 0.5);
   }
   if (u.lv >= MAX_LEVEL) u.xp = 0;
 }
@@ -875,7 +852,6 @@ function arrowHit(S, p, t) {   // 방패: 정면 화살은 정지 중 항상, �
   if (t.shield && (Math.cos(t.face - p.a - Math.PI) > 0.2 ? !t.moving || S.rnd() < 0.35 : S.rnd() < SHIELD_SIDE)) { text(S, t.x, t.y - t.r * 4, '방어', '#9aa7b8', 'buff'); ring(S, t.x, t.y, 14, '#cfd3e6', 0.2); return; }
   if (S.rnd() < combatStat(S, t, 'aa') * (t.shield ? SHIELD_ARROW_EVADE[t.category] || 1 : 1) / 100) { text(S, t.x, t.y - t.r * 4, '회피', '#cfd3e6', 'buff'); return; }
   hurt(S, p.from, t, Math.max(1, mitigate(p.atk * (0.85 + S.rnd() * 0.3), combatStat(S, t, 'ad') * (1 - growSum(p.from, 'pierce') / 100) * DEF_EFF * combatStat(S, t, 'dr') / 100 * ftDef(t))) * DMG * (p.dmgMul || 1) * arrowFalloff(p, t), sideOf(t, p.a + Math.PI));
-  if (p.ft && live(t) && !(t.ftDebuffT > TRAIT_TIME - 1)) foeFt(S, t, p.ft);   // 병종 성장(제압궁수): 한 번의 다발사격에 여러 발 맞아도 한 번만
 }
 function shoot(S, u, tx, ty, mul = 1, spread = 0, extra) {
   const a = Math.atan2(ty - u.y, tx - u.x) + spread;
@@ -951,7 +927,7 @@ function useSpecial(S, u, x, y) {
     for (const [e, i] of u.special === 'sweep' ? sweepFoes(S, u, dx, dy) : lineFoes(S, u, dx, dy, THRUST_MUL[u.special].length)) strike(S, u, e, u.special === 'sweep' ? SWEEP_MUL : THRUST_MUL[u.special][i] * pw * (1 + growSum(u, 'far') * i / 100));
   }
   else if (u.special === 'heavy') shoot(S, u, x, y, 1, 0, { big: true, dmgMul: HEAVY_MUL });
-  else if (u.special === 'volley') for (let k = 0; k < VOLLEY.n; k++) shoot(S, u, x, y, VOLLEY.mul * pw, (k - (VOLLEY.n - 1) / 2) * VOLLEY.step, { ft: growSum(u, 'arrowFt') });
+  else if (u.special === 'volley') for (let k = 0; k < VOLLEY.n; k++) shoot(S, u, x, y, VOLLEY.mul * pw, (k - (VOLLEY.n - 1) / 2) * VOLLEY.step);
   else if (u.special === 'bless') { for (const e of S.units) if (live(e) && e.team === u.team && dist(e, u) <= 150) { const h = Math.round(e.maxHp * 0.3 * (1 + skillPct(u, 'heal') / 100)); healTo(u, e, h); e.ft = Math.max(0, e.ft - 20); text(S, e.x, e.y - e.r * 4, '+' + h, '#7dff9a', 'buff'); buffFx(S, e, 'heal', '#7dff9a'); } ring(S, u.x, u.y, 150, '#7dff9a', 0.6); }
   if (u.grow) for (const f of u.grow) { const G = f.onSpecial && f.onSpecial[u.special]; if (!G) continue; if (G.self) addBuff(S, u, f, G.self, 'atk', '#ffd34d'); if (G.foeFt) for (const e of S.units) if (live(e) && e.team !== u.team && dist(e, u) <= 100) foeFt(S, e, G.foeFt); }
   u.spT = sp.cd * (1 - skillPct(u, 'cd') / 100); u.attackT = S.t; u.anim = 0.4; u.actionKind = u.special === 'heavy' ? 'attack' : u.special; u.face = ang; tire(u, 'special');   // heavy: art.js 가 아직 모르는 키라 일반 사격 자세를 재사용(명세 79 §4, 전용 자세는 Codex)
@@ -1358,7 +1334,7 @@ function promoteIdle(S, u) {   // 자동·동맹의 idle→charge 승격. 이동
 }
 function lowHp(S, u, f) {   // 체력이 기준 아래로 떨어진 순간 한 번 발동하고, 다시 올라가면 풀린다
   const H = f.hp, flag = 'growTrig' + f.step; if (u.hp > u.maxHp * H.below) { u[flag] = false; return; } if (u[flag]) return;
-  u[flag] = true; addBuff(S, u, f, H.mods, H.glyph, H.col); text(S, u.x, u.y - u.r * (f.step === 1 ? 5 : 7), H.text || f.name + ' 발동', H.col, 'buff'); ring(S, u.x, u.y, 36, H.col, 0.5);
+  u[flag] = true; addBuff(S, u, f, H.mods, H.glyph, H.col); text(S, u.x, u.y - u.r * (3 + f.step * 2), H.text || f.name + ' 발동', H.col, 'buff'); ring(S, u.x, u.y, 36, H.col, 0.5);
 }
 function dashFoe(S, u, e) { const n = growSum(u, 'dash', 'foeFt'); if (n && live(e)) foeFt(S, e, n); }   // 돌진에 맞은 적의 피로
 function updateUnit(S, u, dt) {
@@ -1610,6 +1586,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, skillPct, GROW, GROW_LV, HERO_GROW, growTree, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, skillPct, GROW, GROW_LV, HERO_GROW, growTree, growNodes, growDesc, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
