@@ -717,7 +717,7 @@ function startBattle(stage) {
   for (const n of aiGuest.notes) S.events.push({ type: 'notice', team: 'enemy', text: n });
   if (helpIds.length) S.events.push({ type: 'notice', team: 'player', text: `동맹군 ${helpIds.length}군단이 함께 싸웁니다.` });
   if (campaign.battle) S.events.push({ type: 'notice', team: 'enemy', text: isField(campaign.battle) ? `${campaign.battle.name} 야전 (${fieldName(campaign.battle)}) · 도시 수비대 없이 ${campaign.battle.field === 'gate' ? '좁은 길목에서' : '성벽 밖에서'} 싸웁니다` : campaign.invasion ? `적 군단이 ${campaign.battle.name}을 침공했습니다! (${fieldName(campaign.battle)})` : `${campaign.battle.stage}지역 ${campaign.battle.name} · ${campaign.battle.grade} · ${fieldName(campaign.battle)} · ${campaign.battle.note}` + ` · 전투력 아군 ⚔${S.armies.filter(A => A.team === "player" && !A.support).reduce((n, A) => n + Sim.battlePower(A), 0)} / 적 ⚔${S.armies.filter(A => A.team === "enemy").reduce((n, A) => n + Sim.battlePower(A), 0)}` });
-  if (S.map.gateList) S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: campaign.invasion ? '성문이 부서지기 전에는 적이 들어오지 못합니다 · 성벽 너머로 쏘십시오' : '닫힌 성문은 돌격하면 부숩니다 · 성벽 너머로 쏘면 피해가 절반입니다' });
+  if (S.map.gateList) S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: campaign.invasion ? '성벽 위에서는 덜 다칩니다 (기병 제외) · 성문은 돌격을 명령하거나 밀면 열립니다' : '닫힌 성문은 돌격하면 부숩니다 · 성벽 너머로 쏘면 피해가 절반입니다' });
   S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: eatText });
   { const start = S.events.filter(e => e.type === 'notice'); if (start.length) S.events = [{ type: 'notice', team: start.some(e => e.team === 'enemy') ? 'enemy' : 'player', title: '전투 시작', lines: [start[start.length - 1], ...start.slice(0, -1)].map(e => e.text) }, ...S.events.filter(e => e.type !== 'notice')]; }   // 시작 알림(전장 정보·수비군·동맹 참전)을 한 장으로 묶어 여러 번 누르지 않게 한다 — 전장 정보를 맨 위에
   mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = tutorialSeen ? -1 : 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
@@ -2373,6 +2373,8 @@ function drawGateBars(occupied) {   // 닫힌 성문의 이름과 남은 내구
     bar(x-44,y+10,88,7,g.hp/g.maxHp,S.attacker === 'player' ? COLORS.danger : COLORS.ally);
   }
 }
+const WALL_LIFT = 36;   // 성벽 위에 선 유닛은 이만큼 위에 그린다
+function wallLift(u) { const on = (x, y) => S.map.fort && S.map.walls.has(Sim.ti(x, y)) ? 1 : 0, a = on(u.tx, u.ty), p = u.mv ? Math.min(1, u.mv.t / u.mv.dur) : 0; return WALL_LIFT * (p ? a * (1 - p) + on(u.mv.nx, u.mv.ny) * p : a); }
 function drawWorld() {
   if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)battleTerrain();
   syncGates();
@@ -2394,17 +2396,18 @@ function drawWorld() {
   const props = (terrain.objects || []).filter(o => o.x < cam.x + vw && o.x + o.w > cam.x && o.y < cam.y + vhh && o.base > cam.y), hidden = new Set();
   // 프레임 안에서 발밑·몸·이름표가 같은 스타일을 사용한다. 다음 프레임의 전환과 승하마는 다시 읽는다.
   const controls=new Set(activePlayerArmies().filter(A=>A!==army()).map(A=>A.ctrl));
-  const overlays=seen.map(u=>unitOverlay(u,controls));
-  for(const {u,style} of overlays)drawUnitFeet(u,style);
+  const lifted=seen.map(u=>[u,wallLift(u)]).filter(([,h])=>h);for(const [u,h] of lifted)u.y-=h;   // 그리는 동안만 올린다 (아래에서 되돌림)
+  const lift=new Map(lifted), overlays=seen.map(u=>({...unitOverlay(u,controls),sort:lift.has(u)?(S.map.fort[1]+1-.6)*TILE+.02+u.y*1e-5:u.y}));
+  for(const {u,style} of overlays)if(!lift.has(u))drawUnitFeet(u,style);
   // 가림 검사는 해당 소품과 세로 범위가 겹치는 인물만 확인한다.
-  const byY=overlays.slice().sort((a,b)=>a.y-b.y);
+  const byY=overlays.slice().sort((a,b)=>a.sort-b.sort);
   for(const o of props){
     let lo=0, hi=byY.length, blocked=false;
     while(lo<hi){
       const mid=(lo+hi)>>1;
-      if(byY[mid].y<=o.y+6)lo=mid+1;else hi=mid;
+      if(byY[mid].sort<=o.y+6)lo=mid+1;else hi=mid;
     }
-    for(let i=lo;i<byY.length && byY[i].y<o.sort;i++){
+    for(let i=lo;i<byY.length && byY[i].sort<o.sort;i++){
       const info=byY[i];
       if(Math.abs(info.x-o.x-o.w/2)>=o.w*.45)continue;
       blocked=true;
@@ -2412,9 +2415,9 @@ function drawWorld() {
     }
     o.alpha+=((blocked ? .4 : 1)-o.alpha)*.15;
   }
-  const layers=byY.concat(props.map(o=>({o,y:o.sort}))).sort((a,b)=>a.y-b.y);
+  const layers=byY.concat(props.map(o=>({o,sort:o.sort}))).sort((a,b)=>a.sort-b.sort);
   for(const d of layers){
-    if(d.u){drawUnitBody(d.u,undefined,d.style);continue;}
+    if(d.u){if(lift.has(d.u))drawUnitFeet(d.u,d.style);drawUnitBody(d.u,undefined,d.style);continue;}
     const o=d.o;ctx.globalAlpha=o.alpha;ctx.drawImage(o.image,o.x,o.y,o.w,o.h);ctx.globalAlpha=1;
   }
   for(const info of hidden)drawUnitBody(info.u,.45,info.style);
@@ -2427,6 +2430,7 @@ function drawWorld() {
     if(ally || u.hp<u.maxHp || u.isLeader)occupied.push({x,y:(head+top)/2,rx:u.r*1.2,ry:(head-top)/2});
   }
   for(const info of overlays)drawUnitStatus(info,occupied,minNamePx);
+  for(const [u,h] of lifted)u.y+=h;
   drawGateBars(occupied);
   for (const p of S.proj) { if (p.big) { ctx.save(); ctx.translate(p.x, p.y); ctx.scale(2, 2); ctx.translate(-p.x, -p.y); drawBattleProjectile(ctx, p); ctx.restore(); } else drawBattleProjectile(ctx, p); }   // 강궁 화살(p.big): 그리기 배율 2배
   for (const t of S.texts) { if (t.k && t.k !== 'sys' && !SHOW[t.k]) continue; ctx.globalAlpha = Math.min(1, t.t * 2); label(String(t.s), t.x, t.y, 18, t.col, 'center'); ctx.globalAlpha = 1; }
@@ -3034,7 +3038,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.489', 24, 30, 16, COLORS.silver2);
+  label('v0.1.490', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
