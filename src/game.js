@@ -2171,7 +2171,7 @@ function drawUnitBody(u, alpha) {
 function unitOverlay(u) {
   const x = u.x, y = u.y, ally = u.team === 'player', mine = u === ctrlOf(), other = ally && activePlayerArmies().some(A => A !== army() && A.ctrl === u), style = styleOf(u);
   const frame = BATTLE_ART.roster && BATTLE_ART.models.get(battleModelKey(style,u.team))?.idle?.[battleDirection(u.face)];
-  const head = y - (frame?.footY || battleSpriteHeight(BATTLE_UNIT_RADIUS,style));
+  const head = y - (frame ? frame.footY * battleUnitScale(style) : battleSpriteHeight(BATTLE_UNIT_RADIUS,style));
   const top = head - (u.special ? 13 : u.maxMp && ally ? 10 : 7);
   return {u,x,y,head,top,ally,mine,other};
 }
@@ -2879,7 +2879,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.472', 24, 30, 16, COLORS.silver2);
+  label('v0.1.473', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';

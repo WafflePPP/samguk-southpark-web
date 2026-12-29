@@ -226,7 +226,8 @@ function drawBattlePortrait(g,x,y,w,h,s,o={}){
   const key=battleModelKey(s,o.team),model=BATTLE_ART.models.get(key),image=model?.idle?.[1]||model?.frames?.[0];
   if(!image){if(BATTLE_ART.deferred)BATTLE_ART.want([key]);return;}
   const ref=model.idleHeight||battleFrameHeight(image),foot=image.footX??image.width/2;
-  const scale=Math.min(battleSpriteHeight(Math.min(w/6,h/5.4),s)/ref, (w-4)/image.width, (h-4)/image.height);
+  // 무기가 칸 경계에 닿아도 병사 배율이 사라지지 않게, 칸에 맞춘 다음 한 번만 적용한다.
+  const scale=battleUnitScale(s)*Math.min(battleBaseHeight(Math.min(w/6,h/5.4),s)/ref, (w-4)/image.width, (h-4)/image.height);
   if(scale<=0)return;
   const pivotX=Math.max(2+foot*scale,Math.min(w/2,w-2-(image.width-foot)*scale));
   const belowFoot=image.height-(image.footY??image.height);
@@ -543,7 +544,7 @@ function loadBattleArt(defer=false) {
     BATTLE_ART.roster=roster;
     add('units-v444',467,list,h=>[h.key],(spec,image)=>{
       // 발을 원점으로 제작한 도트다. 투구·무기 크기가 체격에 영향을 주지 않는다.
-      const bodyHeight=battleSpriteHeight(BATTLE_UNIT_RADIUS,{horse:spec.mounted})*.8;
+      const bodyHeight=battleBaseHeight(BATTLE_UNIT_RADIUS,{horse:spec.mounted})*.8;
       const frames=spec.rects.map(([x,y,w,h,footX,footY,flip])=>{
         if(w<=0||h<=0||x<0||y<0||x+w>image.width||y+h>image.height)throw Error('도트 경계 오류');
         const density=spec.density||1;
@@ -609,8 +610,14 @@ function loadBattleArt(defer=false) {
 }
 // 시뮬레이션의 판정 반경과 독립된 공통 외형 크기. 기병은 말까지 포함한다.
 const BATTLE_UNIT_RADIUS=8.5;
-// 같은 전투 반경에서 보행 인물과 기마 인물(말 포함)의 기준 높이 비는 3:4다.
-function battleSpriteHeight(r,s){return r*1.2*.95*(s.horse?4.8:3.6);}
+// 시트 기준 높이는 보행과 승마가 3:4다. 장비·진영·승하마와 무관하게
+// 병사는 같은 병종 장수의 90%로 그린다. 원본 시트 좌표와 전투 판정은 유지한다.
+function battleBaseHeight(r,s){return r*1.2*.95*(s.horse?4.8:3.6);}
+function battleUnitScale(s){
+  const key=s.unitKey||ROSTER_STYLE_KEYS[s.battleStyle]||s.battleStyle;
+  return typeof Sim!=='undefined'&&Sim.U?.[key]?.generic ? .9 : 1;
+}
+function battleSpriteHeight(r,s){return battleBaseHeight(r,s)*battleUnitScale(s);}
 function battleFrameHeight(image){return image.bodyHeight>0?image.bodyHeight/.8:image.height;}
 function animationFrameHeight(frames){const heights=frames.map(battleFrameHeight).sort((a,b)=>a-b);return heights[Math.floor(heights.length/2)];}
 function installDiaoRework(sheets){
