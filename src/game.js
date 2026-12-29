@@ -384,7 +384,7 @@ function addEnemyFaction(faction) {   // AI 세력의 군단 전부: 군단장(�
   });
 }
 const stageEnemyCount = stage => allForces().filter(f => f.active && f.at === stage.id && forceFaction(f) !== playerFaction()).reduce((n, f) => n + f.army.units.length, 0);
-const campaign = { playerFaction: '여포', at: START_STAGE, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: JSON.parse(JSON.stringify(DEFAULT_RELATIONS)), aiRelations: initialAiRelations(), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, lvCap30: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, training: [], trainNews: [], notice: START_NOTICE['여포'], ...econInit(), ...dipInit() };
+const campaign = { playerFaction: '여포', at: START_STAGE, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: JSON.parse(JSON.stringify(DEFAULT_RELATIONS)), aiRelations: initialAiRelations(), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, heroX: Sim.HERO_X, lvCap30: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, training: [], trainNews: [], notice: START_NOTICE['여포'], ...econInit(), ...dipInit() };
 const INDEP_REL = Object.freeze({ status: 'war', truceUntil: 0 });   // 독립 도시는 외교가 없고 늘 공격할 수 있다 (명세85)
 const relationOf = faction => faction === INDEP ? INDEP_REL : campaign.relations?.[faction] || DEFAULT_RELATIONS[faction] || { status: 'neutral', truceUntil: 0 };
 // 원정 지도 편성: 기존 본대·기마대·궁병대는 한 군단의 6명 단위 묶음이다.
@@ -420,7 +420,7 @@ function resetCampaignData(faction = '여포') {
   STAGES.forEach((s, i) => { s.faction = INITIAL_FACTIONS[i]; s.owner = s.faction === faction ? 'player' : 'enemy'; }); enemyForces.length = 0;
   campaign.prisoners = []; campaign.fallen = []; campaign.custodyNews = []; campaign.debuted = []; campaign.ronin = roninInit(); campaign.training = []; campaign.trainNews = [];
   const at = CAPITALS[faction];
-  Object.assign(campaign, { playerFaction: faction, at, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: initialPlayerRelations(faction), aiRelations: initialAiRelations(faction), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, lvCap30: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, notice: `${faction}군의 수도 ${stageById(at).name}에서 원정을 시작한다.` });
+  Object.assign(campaign, { playerFaction: faction, at, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: initialPlayerRelations(faction), aiRelations: initialAiRelations(faction), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, heroX: Sim.HERO_X, lvCap30: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, notice: `${faction}군의 수도 ${stageById(at).name}에서 원정을 시작한다.` });
   buildPlayerRoster(faction); for (const f of FACTIONS) if (f !== faction) addEnemyFaction(f);
   distributePlayerInfantry(); cityGuards.length = 0; STAGES.forEach(s => resetCityGuards(s));
   campaign.pacified = null; Object.assign(campaign, econInit(), dipInit()); for (const s of STAGES) campaign.econOwner[s.id] = stageFaction(s);
@@ -494,12 +494,18 @@ function restoreCampaign(data) {
     for (const f of data.enemyForces) f.level = Math.min(f.level, Sim.MAX_LEVEL);
     cp.lvCap30 = true;
   }
+  const eachHero = fn => {   // 저장에서 이름 있는 장수·일반 대장의 성장치가 있는 곳 전부
+    const visit = (key, g) => { if (key && g && Sim.U[key] && !Sim.U[key].generic) fn(key, g); };
+    for (const c of data.roster) c.units.forEach((k, i) => visit(k, c.growth && c.growth[i]));
+    for (const f of data.enemyForces) f.army.units.forEach((k, i) => visit(k, f.army.growth && f.army.growth[i]));
+    for (const p of cp.prisoners) visit(p.key, p.growth);
+    for (const h of cp.hostages || []) if (h) visit(h.key, h.growth);
+  };
+  if ((cp.heroX || 1) !== Sim.HERO_X) {   // 명세 114: 저장된 장수의 공격·방어를 지금 배율로 (v0.1.474 까지의 저장은 1배). 아래 마일스톤 소급은 새 기준값으로 더하므로 그보다 먼저
+    const k = Sim.HERO_X / (cp.heroX || 1); eachHero((key, g) => { for (const s of ['atk', 'df']) if (Number.isFinite(g[s])) g[s] = Math.round(g[s] * k * 10) / 10; }); cp.heroX = Sim.HERO_X;
+  }
   if (!cp.milestoneV1) {   // 명세 82 B4: 이미 도달한 마일스톤(5·10·…·Lv)을 한 번 소급 지급 (levelStats 로 새로 만든 값과 같아진다). 일반 병사는 대상 아님
-    const grant = (key, g) => { if (key && g && Sim.U[key] && !Sim.U[key].generic) Sim.grantMilestones(g, key, 0, g.lv); };
-    for (const c of data.roster) c.units.forEach((k, i) => grant(k, c.growth && c.growth[i]));
-    for (const f of data.enemyForces) f.army.units.forEach((k, i) => grant(k, f.army.growth && f.army.growth[i]));
-    for (const p of cp.prisoners) grant(p.key, p.growth);
-    for (const h of cp.hostages || []) if (h) grant(h.key, h.growth);
+    eachHero((key, g) => Sim.grantMilestones(g, key, 0, g.lv));
     cp.milestoneV1 = true;
   }
   STAGES.forEach((s, i) => { s.owner = data.owners[i]; s.faction = data.factions && data.factions[i] || INITIAL_FACTIONS[i]; }); enemyForces.splice(0, enemyForces.length, ...data.enemyForces); roster.splice(0, roster.length, ...data.roster);
@@ -2886,7 +2892,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.474', 24, 30, 16, COLORS.silver2);
+  label('v0.1.475', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';

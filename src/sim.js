@@ -9,7 +9,9 @@ const GRASS = 0, FOREST = 1, ROCK = 2, WATER = 3, ROAD = 4;
 const SOLDIER_HP = 1.25;   // 일반 병사 HP 누적 배율 정리: 물리 교전이 20~45초 안에 끝나도록 조정
 const FRONTLINE_HP = 1.5;  // 보병·방패병은 같은 HP, 방패병 생존력은 DF·AD·정면 방패로 확보
 const SIZE = 0.6;   // 캐릭터 크기 배율 (몸·무기·체력바·피격 판정 반지름에 모두 적용)
-const HP_X = 3;   // 명세 110: 모든 장수·병사(적·수비대 포함) 최대 체력 3배. 피해량은 그대로라 전투가 그만큼 길어지므로, 횟수·시간마다 쌓이는 경험치와 피로는 이 배율로 나눠 한 판이 남기는 양을 예전과 같게 둔다
+const HP_X = 3;   // 명세 110: 모든 장수·병사(적·수비대 포함) 최대 체력 3배. 피해량은 그대로라 전투가 그만큼 길어진다 (경험치·피로 보정은 BATTLE_X)
+const HERO_X = 2;   // 명세 114: 모든 장수(적·적 장수·적 군사 포함)의 공격·방어 2배. 병사·장비·궁방·술방은 그대로
+const BATTLE_X = HP_X / HERO_X;   // 한 판에서 주고받는 대수가 v0.1.467 의 약 몇 배인가 (체력으로 늘고 장수 공격으로 준다). 한 대마다의 경험치·피로를 이 값으로 나눠 한 판이 남기는 양을 비슷하게 둔다
 const HP_SCALE = 0.7;   // v0.1.259: 전 세력 장수·병사 최대 HP만 30% 감소
 const HP_MUL = 2.5;   // v0.1.216: 모든 장수·병사 체력 2배 (1.25→2.5, 고정 회복량도 동일 비율)
 const DMG = 0.45;   // 물리 피해 배율. 적도 아군과 같은 능력치 기준 — 강도는 군단 수·레벨·AI로 맞춘다
@@ -129,6 +131,7 @@ const HERO_STATS = [...STAT5, 'aa', 'hr', 'sp', 'cd', 'r', 'mp', 'range'];
 for (const [k, u] of Object.entries(U)) if (!u.generic) {
   STAT5.forEach((f, i) => { if (!Number.isFinite(u[f])) u[f] = ROLE_CAPTAIN[roleOf(k)][i]; });
   for (const [f, value] of Object.entries(ROLE_AUX[roleOf(k)])) if (!Number.isFinite(u[f])) u[f] = value;
+  u.atk *= HERO_X; u.df *= HERO_X;   // 레벨 성장·마일스톤은 이 값의 비율이라 모든 레벨에서 2배가 된다
   if (HERO_STATS.some(f => !Number.isFinite(u[f]))) throw new Error(u.name + ': 누락된 능력치가 있습니다.');
 }
 // 일반 병사만 현재 전투 능력치의 2.5배. 이동·사거리·공격 간격·MP와 장수 등급은 유지한다.
@@ -374,8 +377,8 @@ const validGrade = sg => SOLDIER_GRADE[sg] ? sg : 'C';
 // 한 유닛의 능력치를 가중합해 하나의 수로 환산한다 (체력 300당 1, 공격·방어·명중 계열은 반영, 이동 속도는 약하게). 군단 전투력은 소속 유닛 전투력의 합.
 // 장수는 일반 병사의 약 3~10배가 되도록 능력치가 설계돼 있으므로 환산값도 그 비율을 따른다.
 const POWER_W = { maxHp: 0.01 / HP_X, atk: 1, df: 1, ad: 0.5, md: 1.5, aa: 0.5, hr: 1, sp: 0.1 };
-// 군사/치유 보정(명세 52 §7): 이름 있는 군사는 주문 위력(spellPower)이 등급으로 크게 오르는데 능력치 합으로는 안 보이므로 A급(3배) 초과분에 비례해 더하고, 치유는 단독 전투력이 약해 절반으로 본다.
-const SPELL_POWER_W = 300, HEALER_POWER = 0.5;
+// 군사/치유 보정(명세 52 §7): 이름 있는 군사는 주문 위력(spellPower)이 등급으로 크게 오르는데 능력치 합으로는 안 보이므로 A급(3배) 초과분에 비례해 더하고, 치유는 단독 전투력이 약해(실측 병사 1명) 0.35 로 본다 (명세 114 전 0.5).
+const SPELL_POWER_W = 300, HEALER_POWER = 0.35;
 const statPower = s => {
   let p = Object.entries(POWER_W).reduce((n, [k, w]) => n + (Number(s[k]) || 0) * w, 0) + ((s.ar ?? 100) - 100 + (s.dr ?? 100) - 100) * 0.25;
   const T = s.key && U[s.key]; if (T && !T.generic) { if (T.cls === 'mage') p += SPELL_POWER_W * Math.max(0, spellPower({ key: s.key }) - 3); else if (T.cls === 'cleric') p *= HEALER_POWER; }
@@ -561,7 +564,7 @@ function createBattle(seed = 1, opts = {}) {
 // 피로도(FT 0~100) 설정 — 한 곳에서 조절한다. 효율(eff) = 쌓이는 속도 1/eff · 회복 속도 eff배 (1 이면 교전 1분에 100 가까이, 10 이면 거의 안 쌓임; 3 이면 격렬한 교전 뒤에만 50~70까지 오르고 쉬면 내려감)
 const FT = { eff: 3, gain: { hit: 1.8, spell: 2, special: 3, step: 0.1 }, recover: 0.02, penalty: 0.004, max: 100, rest: 20 };   // gain: 행동 한 번당 상승량 / recover: 초당 회복 / penalty: FT 1 당 능력 감소 (100 이면 -40%) / rest: 진행하기 1턴 휴식 회복 (명세 97: 피로는 전투 사이에 이어진다)
 const ftGainMul = u => { const drum = u.army && u.army.units.find(m => m !== u && live(m) && (itemOf(m.item).fx || {}).armyFt); return ((itemOf(u.item).fx || {}).ftGain ?? 1) * (drum ? itemOf(drum.item).fx.armyFt : 1) * (1 - (u.army ? u.army.units.reduce((n, m) => m.grow && live(m) ? Math.max(n, growSum(m, 'corpsFt')) : n, 0) : 0) / 100); };   // 명세 97 §10: 보검(착용자)·전고(같은 군단원)
-const tire = (u, kind) => { u.ft = Math.min(FT.max, u.ft + FT.gain[kind] / FT.eff / HP_X * ftGainMul(u)); };
+const tire = (u, kind) => { u.ft = Math.min(FT.max, u.ft + FT.gain[kind] / FT.eff / BATTLE_X * ftGainMul(u)); };
 const effectiveFt = u => Math.min(FT.max, u.ft + (u.ftDebuffT > 0 ? (u.ftDebuffAmt || 10) : 0));
 const ftMul = u => 1 - effectiveFt(u) * FT.penalty;   // 공격·이동 속도 배율
 const ftDef = u => 1 - effectiveFt(u) * FT.penalty;   // 방어 배율 (설계값, ftMul 과 별개로 둘 수 있게 분리)
@@ -710,7 +713,7 @@ function gainXp(S, u, n) {
   }
   if (u.lv >= MAX_LEVEL) u.xp = 0;
 }
-const gainCombatXp = (S, u, base) => gainXp(S, u, Math.max(1, Math.round(base * (u.named ? 1.5 : 1))) / HP_X);
+const gainCombatXp = (S, u, base) => gainXp(S, u, Math.max(1, Math.round(base * (u.named ? 1.5 : 1))) / BATTLE_X);
 function tryRout(S, A) {
   if (S.rnd() >= S.routChance) { A.nextRoutCheck = S.t + 15; return false; }
   let fleeing = false; for (const m of A.units) if (live(m) && !m.fanatic) { m.surrenderChecked = false; m.order = { type: 'flee' }; m.path = null; fleeing = true; }
@@ -1274,7 +1277,7 @@ function updateUnit(S, u, dt) {
   const HT = (TITLE_EFFECT[u.subclass] || {}).hp; if (HT) lowHp(S, u, HT, 'hpTrig', 'hp', titleMul(u)); if (u.grow) for (const f of u.grow) if (f.hp) lowHp(S, u, f.hp, 'growTrig', 'grow', 1, 6);
   if (!u.mv && !u.dashQ && !u.knockQ && u.anim <= 0 && u.hitT <= 0 && S.t - u.lastHurt > 3 && u.hp < u.maxHp) healTo(u, u, u.maxHp * combatStat(S, u, 'hr') * 0.001 * dt * (u.dying ? DYING_REGEN : 1));   // HR: 서 있는 동안 체력이 조금씩 찬다 (빈사 중 ×3, 명세 97 §3)
   if (u.maxMp && u.mp < u.maxMp) u.mp = Math.min(u.maxMp, u.mp + 0.6 * dt);
-  u.ft = Math.max(0, u.ft - FT.recover * FT.eff / HP_X * dt);
+  u.ft = Math.max(0, u.ft - FT.recover * FT.eff / BATTLE_X * dt);
   if (u.stun > 0) { u.stun -= dt; return; }
   promoteIdle(S, u);
   if (u.mv) { advanceMove(S, u, dt); if (u.mv) { if (U[u.key].movingShot && !u.dismounted && u.cdT <= 0) { const t = pickTarget(S, u, u.range / TILE, false); if (t) attack(S, u, t); } return; } }   // 기마궁병만 이동 중 사격, 나머지는 도착 후 행동
@@ -1519,6 +1522,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { HP_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, GROW, GROW_LV, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, GROW, GROW_LV, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
