@@ -1,13 +1,13 @@
 'use strict';
 // 사운드 (명세 96): 음원 파일 없이 WebAudio 로 합성한다 — 라이선스 문제 없음.
-// 톤: 효과음은 D 5음계(어떤 음이 겹쳐도 어울림, TKC 아트방향 7장), 배경음은 코에이 삼국지풍 관현악(명세 102, 선율은 새로 지음).
+// 톤: 효과음은 D 5음계(어떤 음이 겹쳐도 어울림, TKC 아트방향 7장), 배경음은 삼국지5 의 관현악 편성을 참고한 합성 관현악(명세 102·128, 선율은 모두 새로 지음).
 // 믹스: 효과음 동시 8개·같은 소리 40ms 간격 제한, 배경음은 효과음보다 작게(BGM_VOL). AudioContext 가 없으면(시험 샌드박스) 모두 아무 일도 안 한다.
 const SND = (() => {
   const AC = typeof AudioContext !== 'undefined' ? AudioContext : typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null;
   const MODES = ['all', 'sfx', 'off'], MODE_NAME = { all: '소리: 모두', sfx: '소리: 효과음만', off: '소리: 끔' };
   const PENTA = [293.66, 329.63, 369.99, 440, 493.88], note = i => PENTA[((i % 5) + 5) % 5] * 2 ** Math.floor(i / 5);   // i: 5음계 계단 (0 = D4, 5 = D5, −5 = D3)
   let ctx = null, master, sfxBus, bgmBus, noiseBuf = null, mode = 'all', voices = 0, track = null, nextAt = 0, step = 0;
-  const last = {}, BGM_VOL = 0.55;   // 명세 102: 0.28 은 지도 곡이 평균 −39dB 라 거의 안 들렸다
+  const last = {}, BGM_VOL = 0.8;   // 명세 128: 악기를 좌우로 벌리면 3dB 작아져 0.55 에서 올렸다
   try { mode = MODES.includes(localStorage.getItem('sgsp-sound')) ? localStorage.getItem('sgsp-sound') : 'all'; } catch (e) { /* 저장소 없음 */ }
 
   function unlock() {   // 브라우저 자동 재생 정책: 첫 터치·클릭·키 입력 때 만든다
@@ -15,7 +15,7 @@ const SND = (() => {
     if (!ctx) {
       ctx = new AC(); master = ctx.createGain(); master.connect(ctx.destination);
       sfxBus = ctx.createGain(); sfxBus.connect(master); bgmBus = ctx.createGain(); bgmBus.connect(master);
-      const verb = ctx.createConvolver(), wet = ctx.createGain(), len = Math.floor(ctx.sampleRate * 2.2), ir = ctx.createBuffer(2, len, ctx.sampleRate);   // 명세 99: 배경음 잔향(합성 임펄스 2.2초)
+      const verb = ctx.createConvolver(), wet = ctx.createGain(), len = Math.floor(ctx.sampleRate * 2.8), ir = ctx.createBuffer(2, len, ctx.sampleRate);   // 배경음 잔향(합성 임펄스 2.8초, 연주회장)
       for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
       verb.buffer = ir; wet.gain.value = 0.3; bgmBus.connect(verb); verb.connect(wet); wet.connect(master);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -72,19 +72,27 @@ const SND = (() => {
     last[name] = t; voices++; const d = SFX[name](t + 0.005, Math.min(1, v)); setTimeout(() => voices--, d * 1000); return true;
   }
 
-  // ---------- 배경음 (명세 102): 코에이 삼국지풍 관현악(현악 합주·금관·팀파니·큰북·하프·디즈·얼후). 편성·분위기만 참고했고 선율은 모두 새로 지었다 ----------
+  // ---------- 배경음 (명세 128): 관현악 합주(현악·금관·목관·하프·팀파니)에 디즈·얼후 독주. 삼국지5 는 편성만 참고했고 선율·화음은 모두 새로 지었다 ----------
   const PC = { C: 0, 'C#': 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, Ab: 8, A: 9, Bb: 10, B: 11 };
   const mid = s => { const [, n, o] = /^([A-G][#b]?)(\d)$/.exec(s); return PC[n] + 12 * (+o + 1); }, hz = m => 440 * 2 ** ((m - 69) / 12);   // 음이름(A4) ↔ MIDI ↔ Hz
   const line = s => { const out = []; for (const tok of s.split(/\s+/)) { if (!tok || tok === '|') continue; const [d, n = 1] = tok.split(':'); out.push(d === '.' ? null : [mid(d), +n]); for (let k = 1; k < n; k++) out.push(null); } return out; };   // "음:길이" (8분음표 칸, | 는 마디선, '.' 는 쉼)
-  const chordOf = s => { const [, r, q] = /^([A-G][#b]?)(m?)$/.exec(s); return { r: PC[r], iv: q ? [0, 3, 7] : [0, 4, 7] }; };
-  const voice = (c, lo) => { const b = lo + ((c.r - lo) % 12 + 12) % 12; return [b, b + c.iv[1], b + c.iv[2], b + 12]; }, bassOf = c => 36 + c.r;   // lo 이상에서 시작하는 화음 4음 / 베이스 근음(C2~B2)
+  const chordOf = s => { const [, r, q, b] = /^([A-G][#b]?)(m?)(?:\/([A-G][#b]?))?$/.exec(s); return { r: PC[r], iv: q ? [0, 3, 7] : [0, 4, 7], b: PC[b || r] }; };   // Bm, D/F#(베이스가 F#)
+  const near = (pc, m) => m + ((pc - m) % 12 + 18) % 12 - 6;   // m 에서 가장 가까운 pc 음
+  function score(T) {   // 악보 준비: 화음 3성부는 앞 화음에서 가장 적게 움직이고(평행 이동 없음), 대선율은 반 마디마다 선율 아래의 화음음을 잇는다
+    T.len = T.mel.length; T.ch = T.prog.map(chordOf); let v = [57, 62, 66];
+    T.pad = T.ch.map(c => { const n = c.iv.map(x => (c.r + x) % 12); let best = null, bd = 1e9; for (const p of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) { const w = p.map((k, i) => near(n[k], v[i])), d = w.reduce((a, m, i) => a + Math.abs(m - v[i]), 0) + Math.abs(w[1] - 62) * 0.6 + (w[0] < w[1] && w[1] < w[2] ? 0 : 50); if (d < bd) { bd = d; best = w; } } return v = best; });
+    let last = 64, top = 74; T.inner = Array.from({ length: T.len / 4 }, (_, h) => { for (let k = h * 4; k < h * 4 + 4; k++) if (T.mel[k]) { top = T.mel[k][0]; break; } const c = T.ch[h >> 1], own = c.iv.map(x => near((c.r + x) % 12, last)).flatMap(m => [m - 12, m, m + 12]).filter(m => m >= 55 && m <= Math.min(72, top - 3)); if (own.length) last = own.sort((a, b) => Math.abs(a - last) + (a === last ? 1.5 : 0) - Math.abs(b - last) - (b === last ? 1.5 : 0))[0]; return last; });
+    return T;
+  }
+  const bassOf = c => 36 + c.b;   // C2~B2
   const cents = c => 2 ** (c / 1200);
-  function strings(bus, ms, t, d, vol, { a = 0.4, cut = 2400, r = 0.25, trem = 0 } = {}) {   // 현악 합주: 음마다 톱니파 3대(±9센트) → 저역 통과, 천천히 부푼다. trem = 트레몰로 Hz
+  function strings(bus, ms, t, d, vol, { a = 0.4, cut = 2400, r = 0.25, trem = 0, vib = 0 } = {}) {   // 현악 합주: 음마다 톱니파 3대(±9센트) → 저역 통과, 천천히 부푼다. trem = 트레몰로 Hz
     const flt = ctx.createBiquadFilter(), g = ctx.createGain(); flt.type = 'lowpass'; flt.frequency.value = cut; flt.Q.value = 0.5; flt.connect(g);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + a); g.gain.setValueAtTime(vol, t + Math.max(a, d - 0.3)); g.gain.exponentialRampToValueAtTime(0.0001, t + d + r);
     if (trem) { const tg = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain(); tg.gain.value = 0.6; lfo.frequency.value = trem; lg.gain.value = 0.4; lfo.connect(lg); lg.connect(tg.gain); g.connect(tg); tg.connect(bus); lfo.start(t); lfo.stop(t + d + r + 0.05); }
     else g.connect(bus);
-    for (const m of ms) for (const c of [-9, 0, 9]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz(m) * cents(c); o.connect(flt); o.start(t); o.stop(t + d + r + 0.05); }
+    let lg = null; if (vib) { const lfo = ctx.createOscillator(); lg = ctx.createGain(); lfo.frequency.value = 5.4; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(vib, t + Math.min(0.5, d * 0.7)); lfo.connect(lg); lfo.start(t); lfo.stop(t + d + r + 0.05); }   // vib = 비브라토 깊이(센트)
+    for (const m of ms) for (const c of [-9, 0, 9]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz(m) * cents(c); if (lg) lg.connect(o.detune); o.connect(flt); o.start(t); o.stop(t + d + r + 0.05); }
   }
   const stac = (bus, m, t, vol) => strings(bus, [m], t, 0.1, vol, { a: 0.012, cut: 1500, r: 0.08 });   // 저음 현 짧게 끊기 (오스티나토)
   function brass(bus, m, t, d, vol, bright = 1) {   // 금관: 톱니파 2대, 필터가 확 열렸다 닫히고(브라스 어택) 음을 살짝 밀어 올린다. bright 1 = 트럼펫, 0.6 = 호른
@@ -99,76 +107,101 @@ const SND = (() => {
     lfo.connect(lg); lg.connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.12, d / 3)); g.gain.setValueAtTime(vol, t + d * 0.85); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.1);
     o.connect(flt); flt.connect(g); g.connect(bus); o.start(t); lfo.start(t); o.stop(t + d + 0.15); lfo.stop(t + d + 0.15);
   };
+  function oboe(bus, m, t, d, vol) {   // 오보에: 톱니파를 콧소리 대역(1.1kHz)으로 걸러 낸다
+    const f = hz(m), o = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = ctx.createGain(), flt = ctx.createBiquadFilter(), g = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = f; lfo.frequency.value = 5; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * 0.007, t + Math.min(0.5, d * 0.7));
+    flt.type = 'bandpass'; flt.frequency.value = Math.max(1100, f * 1.6); flt.Q.value = 0.9; lfo.connect(lg); lg.connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.07); g.gain.setValueAtTime(vol, t + Math.max(0.08, d * 0.85)); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.08);
+    o.connect(flt); flt.connect(g); g.connect(bus); o.start(t); lfo.start(t); o.stop(t + d + 0.12); lfo.stop(t + d + 0.12);
+  }
   const timp = (bus, m, t, vol = 0.3) => { const f = hz(m); tone(bus, f, t, 1.0, { vol, a: 0.004 }); tone(bus, f * 1.8, t, 0.09, { vol: vol * 0.4, to: f, a: 0.003 }); noise(bus, t, 0.05, { vol: vol * 0.4, f: 350, q: 0.8 }); };   // 팀파니
   const roll = (bus, m, t, d, vol = 0.16) => { const n = Math.floor(d / 0.07); for (let k = 0; k < n; k++) timp(bus, m, t + k * 0.07, vol * (0.35 + 0.65 * k / n)); };   // 팀파니 굴림(점점 크게)
   const cymbal = (bus, t, vol = 0.1) => { noise(bus, t, 0.9, { vol, f: 6500, type: 'highpass' }); noise(bus, t, 0.5, { vol: vol * 0.6, f: 4200, q: 1.5 }); };
   const snare = (bus, t, vol) => { noise(bus, t, 0.11, { vol, f: 2300, q: 0.7 }); tone(bus, 210, t, 0.07, { vol: vol * 0.5, to: 160, a: 0.002 }); };
+  // 자리: 연주회장처럼 제1바이올린·하프는 왼쪽, 첼로·베이스·금관은 오른쪽 (곡마다 한 벌)
+  const SEATS = { vn: -0.45, va: 0.15, vc: 0.45, br: 0.3, ww: -0.1, hp: -0.6, pc: 0 };
+  const seat = bus => Object.fromEntries(Object.entries(SEATS).map(([k, x]) => { const p = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain(); if (p.pan) p.pan.value = x; p.connect(bus); return [k, p]; }));
+  const LEAD = {   // 선율 악기 (o: 자리, m: 음, d: 길이)
+    vn: (o, m, t, d, v = 1) => { strings(o.vn, [m], t, d, 0.034 * v, { a: Math.min(0.12, d / 3), cut: 3400, r: 0.18, vib: 11 }); strings(o.va, [m - 12], t, d, 0.026 * v, { a: Math.min(0.12, d / 3), cut: 2200, r: 0.18 }); },   // 바이올린과 비올라가 옥타브로
+    flute: (o, m, t, d, v = 1) => flute(o.ww, hz(m), t, d, 0.085 * v), oboe: (o, m, t, d, v = 1) => oboe(o.ww, m, t, d, 0.1 * v), erhu: (o, m, t, d, v = 1) => erhu(o.ww, m, t, d, 0.055 * v),
+    horn: (o, m, t, d, v = 1) => brass(o.br, m - 12, t, d, 0.05 * v, 0.6), tpt: (o, m, t, d, v = 1) => brass(o.br, m, t, d, 0.05 * v, 0.95), vc: (o, m, t, d, v = 1) => strings(o.vc, [m - 24], t, d, 0.055 * v, { a: 0.1, cut: 1300, r: 0.2, vib: 8 }),
+  };
+  function bed(T, o, t, i, b, { pad = 0.022, bass = 0.045, cut = 1900, inner = 0, by = 'va', harp = 0, trem = 0, up = 0 }) {   // 반주: 화음 현, 베이스, 대선율(비올라 또는 호른), 하프
+    const bar = i >> 3, k = i % 8, c = T.ch[bar], P = T.pad[bar];
+    if (k === 0) { strings(o.vn, P.map(m => m + up), t, b * 8, pad, { a: trem ? 0.15 : 0.5, cut, trem }); if (bass) strings(o.vc, [bassOf(c)], t, b * 8, bass, { a: 0.2, cut: 750 }); }
+    if (inner && k % 4 === 0) by === 'horn' ? brass(o.br, T.inner[i >> 2], t, b * 3.8, inner, 0.45) : strings(o.va, [T.inner[i >> 2]], t, b * 4, inner, { a: 0.15, cut: 1700, vib: 7 });
+    if (harp && (harp < 0 ? k % 2 === 0 : true)) pluck(o.hp, hz([P[0], P[1], P[2], P[0] + 12, P[1] + 12, P[0] + 12, P[2], P[1]][k]), t, Math.abs(harp), 1.1);
+  }
   const TRACKS = {
-    title: { bpm: 72, len: 128, prog: 'D Bm G A D F#m G A Bm G D A G A D D'.split(' '),   // 로비 서곡: 금관 → 디즈·하프, 현악이 끝까지 받친다
-      mel: line('A4:3 D5:1 E5:2 F#5:2 | F#5:4 E5:2 D5:2 | B4:2 D5:2 G5:3 F#5:1 | E5:8 | A4:3 D5:1 E5:2 F#5:2 | A5:4 F#5:2 E5:2 | D5:2 E5:2 G5:2 F#5:2 | E5:6 .:2 | ' +
-        'F#5:4 D5:2 B4:2 | G5:2 F#5:2 E5:2 D5:2 | F#5:6 A5:2 | E5:6 .:2 | B5:4 A5:2 G5:2 | A5:3 G5:1 F#5:2 E5:2 | D5:8 | .:8'),
-      play(bus, t, i, b) {
-        const bar = i >> 3, k = i % 8, c = chordOf(this.prog[bar]), m = this.mel[i], B = bassOf(c);
-        if (i === 0) { roll(bus, 38, t, 1.4); cymbal(bus, t + 1.4, 0.08); }
-        if (k === 0) { strings(bus, voice(c, 50), t, b * 8, 0.03, { a: 0.7 }); strings(bus, [B], t, b * 8, 0.05, { a: 0.3, cut: 800 }); if (bar % 4 === 0 && bar) timp(bus, B + 12, t, 0.2); }
-        if (m) bar < 8 ? brass(bus, m[0], t, m[1] * b, 0.05, 0.8) : flute(bus, hz(m[0]), t, m[1] * b, 0.09);
-        if (bar >= 8 && k % 2 === 0) pluck(bus, hz(voice(c, 62)[k / 2]), t, 0.06, 1.1);
-      } },
-    map: { bpm: 80, len: 128, prog: 'D A Bm F#m G D Em A G A F#m Bm Em A D D'.split(' '),   // 전략 지도: 얼후 → 디즈·하프, 첼로 저음과 옅은 큰북
-      mel: line('D5:3 E5:1 F#5:2 A5:2 | A5:4 G5:2 F#5:2 | F#5:3 E5:1 D5:2 B4:2 | C#5:6 .:2 | B4:3 D5:1 G5:2 F#5:2 | F#5:3 E5:1 D5:4 | E5:2 G5:2 B5:2 A5:2 | A5:6 .:2 | ' +
-        'B5:4 A5:2 G5:2 | A5:3 B5:1 C#6:4 | A5:2 C#6:2 F#5:4 | F#5:3 E5:1 D5:2 F#5:2 | G5:4 E5:2 B4:2 | C#5:2 E5:2 A5:4 | F#5:4 E5:2 D5:2 | D5:6 .:2'),
-      play(bus, t, i, b) {
-        const bar = i >> 3, k = i % 8, c = chordOf(this.prog[bar]), m = this.mel[i], A = bar < 8;
-        if (k === 0) { strings(bus, voice(c, 50), t, b * 8, 0.022, { a: 0.8, cut: 1900 }); strings(bus, [bassOf(c)], t, b * 8, 0.045, { a: 0.25, cut: 700 }); if (bar % 2 === 0) drum(bus, t, 0.14, 80); }
-        if (m) A ? erhu(bus, m[0], t, m[1] * b, 0.06) : flute(bus, hz(m[0]), t, m[1] * b, 0.09);
-        if (A ? k % 4 === 0 : k % 2 === 0) pluck(bus, hz(voice(c, 62)[(A ? k / 4 : k / 2) % 4]), t, A ? 0.045 : 0.06, 1.0);
-      } },
-    battle: { bpm: 132, len: 128, prog: 'Dm Dm Bb C Dm Dm Gm A Bb C Dm A Bb C Gm A'.split(' '),   // 공격전: 저음 현 오스티나토 → 호른 선율 → 트럼펫·심벌·고음 현 트레몰로
-      mel: line('A4:1 D5:1 F5:1 A5:1 D6:3 C6:1 | A5:2 F5:1 G5:1 A5:4 | Bb5:3 A5:1 G5:2 F5:2 | G5:2 E5:2 C5:2 E5:2 | A4:1 D5:1 F5:1 A5:1 D6:3 E6:1 | F6:2 E6:1 D6:1 C6:2 A5:2 | Bb5:2 D6:2 G5:3 A5:1 | A5:4 C#6:2 E6:2 | ' +
-        'D6:3 C6:1 Bb5:2 F5:2 | E5:2 G5:1 A5:1 G5:2 C6:2 | A5:3 G5:1 F5:2 D5:2 | E5:4 C#5:2 A4:2 | F5:2 Bb5:2 D6:2 C6:1 Bb5:1 | C6:3 Bb5:1 A5:2 G5:2 | G5:2 A5:2 Bb5:2 D6:2 | C#6:6 .:2'),
-      play(bus, t, i, b, lv) {
-        const bar = i >> 3, k = i % 8, c = chordOf(this.prog[bar]), m = this.mel[i], B = bassOf(c), hi = lv === 2;
-        if (k === 0) strings(bus, voice(c, hi ? 62 : 50), t, b * 8, hi ? 0.045 : lv ? 0.026 : 0.02, { a: 0.2, trem: hi ? 13 : 0 });
-        if (lv || k % 2 === 0) stac(bus, B + 12 + [0, 0, 12, 0, 7, 0, 12, 7][k], t, k % 4 === 0 ? 0.09 : 0.06);
-        if (k === 0 || (lv && k === 4)) timp(bus, B + 12, t, lv ? 0.28 : 0.2);
-        if (lv && [0, 3, 4, 6].includes(k)) drum(bus, t, k === 0 ? 0.42 : 0.24, k === 0 ? 85 : 130);
-        if (m && lv) brass(bus, m[0] - 12, t, m[1] * b * 0.95, 0.055, 0.6);
-        if (hi) { if (m) brass(bus, m[0], t, m[1] * b * 0.95, 0.07, 1); if (k === 0 && bar % 4 === 0) cymbal(bus, t, 0.09); if (bar % 4 === 3 && k >= 4) snare(bus, t, 0.05 + 0.02 * (k - 4)); }
-      } },
-    defense: { bpm: 144, len: 128, prog: 'Em Em C B Em Am B B Am B Em C Am B Em B'.split(' '),   // 방어전: 화성단음계 E, 현악 트레몰로와 다급한 얼후, 저음 금관이 받친다
-      mel: line('E5:1 E5:1 G5:2 F#5:1 E5:1 D#5:2 | E5:2 B4:2 E5:2 G5:2 | G5:1 G5:1 C6:2 B5:1 A5:1 G5:2 | F#5:6 .:2 | E5:1 E5:1 G5:2 B5:2 G5:2 | A5:2 C6:2 B5:1 A5:1 E5:2 | D#5:2 F#5:2 A5:2 F#5:2 | B5:6 .:2 | ' +
-        'C6:3 B5:1 A5:2 E5:2 | B5:3 A5:1 F#5:2 D#5:2 | G5:2 F#5:2 E5:2 B4:2 | C5:2 E5:2 G5:2 C6:2 | A5:3 G5:1 F#5:2 E5:2 | D#5:2 F#5:2 B5:4 | E5:2 G5:2 B5:2 E6:2 | F#5:4 D#5:4'),
-      play(bus, t, i, b, lv) {
-        const bar = i >> 3, k = i % 8, c = chordOf(this.prog[bar]), m = this.mel[i], B = bassOf(c), hi = lv === 2;
-        if (k === 0) strings(bus, voice(c, 57), t, b * 8, hi ? 0.04 : lv ? 0.024 : 0.018, { a: 0.15, trem: 14 });
-        stac(bus, B + 12 + (k % 2 ? 0 : k === 6 ? 7 : 0), t, k % 4 === 0 ? 0.08 : lv ? 0.055 : 0.035);
-        if (k === 0 || (lv && k === 4)) timp(bus, B + 12, t, lv ? 0.26 : 0.18);
-        if (lv && k % 2 === 0) drum(bus, t, k === 0 ? 0.38 : 0.2, k === 0 ? 80 : 135);
-        if (m && lv) erhu(bus, m[0], t, m[1] * b * 0.95, 0.065);
-        if (hi) { if (k === 0 || k === 3) brass(bus, B + 12, t, b * 1.5, 0.06, 0.5); if (m) brass(bus, m[0] - 12, t, m[1] * b * 0.9, 0.06, 0.8); if (k === 0 && bar % 2 === 0) cymbal(bus, t, 0.05); if (k % 2 && bar % 4 === 3) snare(bus, t, 0.06); }
-      } },
-    victory: { bpm: 100, len: 64, prog: 'D G D A D G A D'.split(' '),   // 승리: 금관 팡파르 + 하프 상행 + 팀파니
-      mel: line('D5:1 D5:1 D5:1 F#5:1 A5:4 | G5:2 B5:2 D6:4 | A5:2 F#5:2 D5:2 F#5:2 | E5:6 .:2 | D5:1 D5:1 D5:1 F#5:1 A5:4 | B5:2 A5:2 G5:2 B5:2 | A5:2 C#6:2 E6:4 | D6:8'),
-      play(bus, t, i, b) {
-        const bar = i >> 3, k = i % 8, c = chordOf(this.prog[bar]), m = this.mel[i], B = bassOf(c);
-        if (i === 0) cymbal(bus, t, 0.09);
-        if (k === 0) { strings(bus, voice(c, 50), t, b * 8, 0.03, { a: 0.25 }); strings(bus, [B], t, b * 8, 0.05, { a: 0.1, cut: 800 }); }
-        if (k === 0 || k === 4) timp(bus, B + 12, t, 0.24);
-        if (m) { brass(bus, m[0], t, m[1] * b * 0.95, 0.045, 1); brass(bus, m[0] - 12, t, m[1] * b * 0.95, 0.04, 0.6); }
-        if (k % 2 === 0) pluck(bus, hz(voice(c, 62)[k / 2]), t, 0.06, 0.8);
-      } },
-    defeat: { bpm: 56, len: 64, prog: 'Dm Bb Gm A Dm Gm A Dm'.split(' '),   // 패배: 얼후 독주, 낮은 현악과 먼 큰북
-      mel: line('A4:4 F5:2 E5:2 | D5:4 F5:2 D5:2 | G4:4 Bb4:2 D5:2 | C#5:6 .:2 | A4:3 D5:1 F5:2 A5:2 | G5:4 F5:2 D5:2 | E5:4 C#5:2 E5:2 | D5:8'),
-      play(bus, t, i, b) {
-        const bar = i >> 3, k = i % 8, c = chordOf(this.prog[bar]), m = this.mel[i];
-        if (i % 32 === 0) { gong(bus, t, 0.1, 98, 3.2); drum(bus, t, 0.3, 60); }
-        if (k === 0) { strings(bus, voice(c, 48), t, b * 8, 0.022, { a: 1.2, cut: 1300 }); strings(bus, [bassOf(c)], t, b * 8, 0.045, { a: 0.5, cut: 600 }); }
-        if (m) erhu(bus, m[0], t, m[1] * b * 0.95, 0.07);
-        if (k === 4) pluck(bus, hz(voice(c, 62)[bar % 4]), t, 0.045, 1.4);
-      } },
+    title: score({ bpm: 68, prog: 'D C G A | D A/C# Bm F#m G D/F# Em A | D A/C# Bm F#m G A D D | Bm F#m G D Em Bm G A | D C G D/F# G A D D'.split(/[ |]+/),   // 로비 서곡: 호른 부름 → 현악 주제 → 되풀이 → 오보에 → 총주
+      mel: line('D4:3 A4:1 D5:4 | E5:3 D5:1 C5:4 | B4:3 D5:1 G5:4 | E5:6 .:2 | ' +
+        'F#5:3 E5:1 D5:2 A4:2 | C#5:3 D5:1 E5:4 | D5:3 C#5:1 B4:2 F#5:2 | A5:4 F#5:2 C#5:2 | B5:3 A5:1 G5:2 D5:2 | F#5:3 G5:1 A5:4 | G5:3 F#5:1 E5:2 B4:2 | C#5:2 E5:2 A4:4 | ' +
+        'F#5:3 E5:1 D5:2 A5:2 | E5:3 F#5:1 E5:2 C#5:2 | D5:3 E5:1 F#5:2 B5:2 | A5:6 F#5:2 | B5:4 D6:2 B5:2 | C#6:3 B5:1 A5:2 E5:2 | D6:6 A5:2 | F#5:6 .:2 | ' +
+        'B4:3 C#5:1 D5:2 F#5:2 | F#5:3 E5:1 C#5:4 | D5:3 B4:1 G4:2 B4:2 | A4:6 D5:2 | E5:3 F#5:1 G5:2 B5:2 | F#5:4 D5:2 B4:2 | G5:3 A5:1 B5:2 D6:2 | C#6:6 .:2 | ' +
+        'D6:3 A5:1 F#5:2 A5:2 | G5:3 E5:1 C5:2 E5:2 | D5:2 G5:2 B5:2 D6:2 | A5:6 F#5:2 | B5:3 A5:1 G5:2 B5:2 | E5:2 A5:2 C#6:2 E6:2 | D6:8 | .:8'),
+      play(o, t, i, b) {
+        const bar = i >> 3, k = i % 8, m = this.mel[i], S = bar < 4 ? 0 : bar < 12 ? 1 : bar < 20 ? 2 : bar < 28 ? 3 : 4, d = m && m[1] * b, B = bassOf(this.ch[bar]) + 12;
+        bed(this, o, t, i, b, [{ pad: 0.018 }, { inner: 0.022, harp: -0.045 }, { pad: 0.026, inner: 0.028, by: 'horn', harp: 0.04 }, { pad: 0.018, bass: 0.035, harp: -0.05 }, { pad: 0.03, bass: 0.055, cut: 2600, inner: 0.034, by: 'horn', harp: 0.035 }][S]);
+        if (m) { [LEAD.horn, LEAD.vn, LEAD.vn, LEAD.oboe, LEAD.vn][S](o, m[0] + (S ? 0 : 12), t, d, [1.1, 1, 1.15, 1, 1.25][S]); if (S === 2) LEAD.flute(o, m[0], t, d, 0.5); if (S === 4) LEAD.tpt(o, m[0], t, d, 0.75); }
+        if ((bar === 3 || bar === 27) && k === 4) roll(o.pc, B, t, b * 4, 0.12); if (k === 0 && (bar === 4 || bar === 12 || bar === 28)) { cymbal(o.pc, t, bar === 28 ? 0.08 : 0.045); timp(o.pc, B, t, 0.24); }
+        if (S === 4 && k === 4 || S === 2 && k === 0 && bar % 2 === 0) timp(o.pc, B, t, 0.14);
+      } }),
+    map: score({ bpm: 76, prog: 'G D/F# Em Bm C G/B Am D | G D/F# Em Bm C D G G | Em Bm C G Am Em F D | C D Bm Em Am D G G'.split(/[ |]+/),   // 전략 지도: 디즈 → 현악 → 얼후 → 오보에와 현악. 북은 거의 쓰지 않는다
+      mel: line('B4:3 D5:1 G5:2 E5:2 | D5:6 A4:2 | G4:3 B4:1 E5:2 G5:2 | F#5:4 D5:4 | E5:3 G5:1 C6:2 G5:2 | D5:3 E5:1 D5:2 B4:2 | C5:3 D5:1 E5:2 A5:2 | F#5:4 D5:2 A4:2 | ' +
+        'B4:3 D5:1 G5:2 B5:2 | A5:6 F#5:2 | G5:3 A5:1 B5:2 E5:2 | D5:6 F#5:2 | E5:3 G5:1 C6:4 | A5:3 B5:1 A5:2 F#5:2 | G5:8 | .:8 | ' +
+        'E5:3 F#5:1 G5:2 B5:2 | F#5:6 D5:2 | E5:3 D5:1 C5:2 E5:2 | D5:6 B4:2 | C5:3 D5:1 E5:2 A5:2 | G5:4 E5:2 B4:2 | A4:3 C5:1 F5:2 A5:2 | F#5:6 .:2 | ' +
+        'G5:3 E5:1 C5:2 E5:2 | A5:3 F#5:1 D5:2 F#5:2 | D5:2 F#5:2 B5:4 | G5:3 F#5:1 E5:2 B4:2 | C5:2 E5:2 A5:2 C6:2 | A5:3 F#5:1 D5:4 | G5:8 | .:8'),
+      play(o, t, i, b) {
+        const bar = i >> 3, k = i % 8, m = this.mel[i], S = bar >> 3, d = m && m[1] * b;
+        bed(this, o, t, i, b, [{ harp: 0.05 }, { pad: 0.024, inner: 0.024, harp: -0.05 }, { pad: 0.02, cut: 1500, harp: -0.05 }, { pad: 0.025, inner: 0.026, by: 'horn', harp: 0.042 }][S]);
+        if (m) { [LEAD.flute, LEAD.vn, LEAD.erhu, LEAD.vn][S](o, m[0], t, d, [1.05, 0.9, 1, 0.9][S]); if (S === 3) LEAD.oboe(o, m[0], t, d, 0.55); }
+        if (k === 0 && bar % 8 === 0) timp(o.pc, bassOf(this.ch[bar]) + 12, t, 0.1);
+      } }),
+    battle: score({ bpm: 138, prog: 'Dm Dm Bb C Dm Gm A A | Dm C Bb F Gm A Dm Dm | Bb C F Dm Gm C F A | Dm C Bb F/A Gm A Dm A'.split(/[ |]+/),   // 공격전: 행진 리듬 위 금관 주제. 셋째 단은 장조로 열리는 현악
+      mel: line('D5:3 E5:1 F5:2 A5:2 | D5:2 A4:2 D5:4 | F5:3 D5:1 Bb4:2 D5:2 | E5:3 F5:1 G5:4 | A5:3 G5:1 F5:2 D5:2 | Bb5:3 A5:1 G5:2 D5:2 | C#5:2 E5:2 A5:2 G5:2 | E5:6 .:2 | ' +
+        'F5:3 G5:1 A5:2 D6:2 | C6:3 Bb5:1 G5:4 | Bb5:3 A5:1 F5:2 D5:2 | C5:2 F5:2 A5:4 | Bb5:2 D6:2 G5:2 Bb5:2 | A5:3 G5:1 E5:2 C#5:2 | D5:8 | .:4 A4:2 D5:2 | ' +
+        'F5:4 D5:2 F5:2 | G5:4 E5:2 G5:2 | A5:3 G5:1 F5:2 C6:2 | A5:6 F5:2 | G5:3 A5:1 Bb5:2 D6:2 | C6:4 G5:2 E5:2 | F5:3 G5:1 A5:2 C6:2 | C#6:4 E6:4 | ' +
+        'D6:3 C6:1 A5:2 F5:2 | E5:2 G5:2 C6:4 | D6:3 C6:1 Bb5:2 F5:2 | A5:3 Bb5:1 C6:4 | Bb5:2 A5:2 G5:2 D6:2 | C#6:3 D6:1 E6:4 | D6:8 | .:4 A4:2 C#5:2'),
+      play(o, t, i, b, lv) {
+        const bar = i >> 3, k = i % 8, m = this.mel[i], S = bar >> 3, B = bassOf(this.ch[bar]) + 12, hi = lv === 2, d = m && m[1] * b * 0.95;
+        bed(this, o, t, i, b, { pad: hi ? 0.032 : lv ? 0.026 : 0.018, bass: 0, up: hi ? 12 : 0, trem: hi ? 13 : 0, inner: lv && S > 1 ? 0.034 : 0, by: 'horn' });
+        if (lv || k % 2 === 0) stac(o.vc, B + [0, 0, 12, 0, 7, 0, 12, 7][k], t, k % 4 === 0 ? 0.09 : 0.06);
+        if (k === 0 || (lv && k === 4)) timp(o.pc, B, t, lv ? 0.26 : 0.18);
+        if (lv && [0, 3, 4, 6].includes(k)) drum(o.pc, t, k === 0 ? 0.4 : 0.22, k === 0 ? 85 : 130);
+        if (m) { if (!lv) LEAD.vc(o, m[0], t, d, 0.8); else if (S === 2) { LEAD.vn(o, m[0], t, d, 1.3); if (hi) LEAD.horn(o, m[0], t, d, 0.9); } else { LEAD.horn(o, m[0], t, d, 1.1); if (hi) LEAD.tpt(o, m[0], t, d, 1.25); } }
+        if (hi) { if (k === 0 && bar % 4 === 0) cymbal(o.pc, t, 0.08); if (bar % 4 === 3 && k >= 4) snare(o.pc, t, 0.05 + 0.02 * (k - 4)); }
+        if (lv && bar % 8 === 7 && k === 4) roll(o.pc, B, t, b * 4, 0.12);
+      } }),
+    defense: score({ bpm: 126, prog: 'Em C Am B Em D C B | Em C Am B C D Em Em | G D Am Em C G Am B | Em C Am B C B Em B'.split(/[ |]+/),   // 방어전: 현악 트레몰로와 첼로의 버티는 음형, 셋째 단에서 얼후가 노래한다
+      mel: line('E5:2 B4:1 E5:1 G5:4 | G5:2 E5:1 G5:1 C6:4 | A5:3 G5:1 E5:2 C5:2 | D#5:2 F#5:2 B4:4 | E5:2 G5:2 B5:4 | A5:3 F#5:1 D5:4 | E5:2 G5:2 C6:2 B5:2 | B5:3 A5:1 F#5:2 D#5:2 | ' +
+        'G5:2 E5:1 G5:1 B5:4 | C6:3 B5:1 G5:2 E5:2 | A5:2 C6:2 E6:4 | D#6:3 B5:1 F#5:4 | G5:3 A5:1 G5:2 E5:2 | F#5:3 G5:1 A5:2 F#5:2 | E5:8 | .:8 | ' +
+        'D5:3 G5:1 B5:4 | A5:3 B5:1 A5:2 F#5:2 | E5:3 A5:1 C6:4 | B5:3 G5:1 E5:4 | G5:3 E5:1 C5:2 E5:2 | D5:2 G5:2 B5:2 D6:2 | C6:4 A5:2 E5:2 | F#5:4 D#5:2 F#5:2 | ' +
+        'E6:3 D6:1 B5:2 G5:2 | C6:3 B5:1 G5:4 | A5:2 C6:2 E6:2 C6:2 | B5:6 F#5:2 | E5:2 G5:2 C6:4 | D#5:2 F#5:2 B5:4 | E5:8 | .:4 B4:2 D#5:2'),
+      play(o, t, i, b, lv) {
+        const bar = i >> 3, k = i % 8, m = this.mel[i], S = bar >> 3, B = bassOf(this.ch[bar]) + 12, hi = lv === 2, d = m && m[1] * b * 0.95;
+        bed(this, o, t, i, b, { pad: hi ? 0.034 : lv ? 0.025 : 0.018, bass: 0, trem: 13, inner: lv && S > 1 ? 0.034 : 0, by: 'horn' });
+        stac(o.vc, B + (k === 6 ? 7 : k === 3 ? 12 : 0), t, k % 4 === 0 ? 0.085 : lv ? 0.055 : 0.035);
+        if (k === 0 || (lv && k === 6)) timp(o.pc, B, t, lv ? 0.26 : 0.18); if (lv && k % 2 === 0) drum(o.pc, t, k === 0 ? 0.38 : 0.18, k === 0 ? 80 : 135);
+        if (m) { if (!lv) LEAD.vc(o, m[0], t, d, 0.8); else if (S === 2) { LEAD.erhu(o, m[0], t, d, 1.25); if (hi) LEAD.vn(o, m[0], t, d, 1); } else { LEAD.vn(o, m[0], t, d, 1.35); if (hi) LEAD.horn(o, m[0], t, d, 1.2); } }
+        if (hi) { if (k === 0 || k === 3) brass(o.br, B, t, b * 1.5, 0.05, 0.5); if (k === 0 && bar % 4 === 0) cymbal(o.pc, t, 0.06); if (k % 2 && bar % 4 === 3) snare(o.pc, t, 0.06); }
+      } }),
+    victory: score({ bpm: 104, prog: 'D A/C# Bm G D/F# G A A | D C G D/F# G A D D'.split(/[ |]+/),   // 승리: 트럼펫 팡파르, 뒤 여덟 마디는 현악까지 총주
+      mel: line('D5:2 D5:1 D5:1 F#5:2 A5:2 | A5:3 E5:1 C#5:4 | B4:2 D5:2 F#5:2 B5:2 | B5:4 G5:4 | A5:3 F#5:1 D5:2 F#5:2 | G5:2 A5:2 B5:4 | C#6:3 B5:1 A5:4 | E5:6 .:2 | ' +
+        'D6:3 A5:1 F#5:4 | G5:2 E5:2 C6:4 | B5:3 A5:1 G5:2 B5:2 | A5:6 F#5:2 | G5:2 B5:2 D6:4 | C#6:3 D6:1 E6:4 | D6:8 | .:8'),
+      play(o, t, i, b) {
+        const bar = i >> 3, k = i % 8, m = this.mel[i], B = bassOf(this.ch[bar]) + 12, d = m && m[1] * b * 0.95, all = bar > 7;
+        bed(this, o, t, i, b, { pad: 0.028, bass: 0.05, inner: all ? 0.034 : 0.026, by: 'horn', harp: 0.045 }); if (m) { LEAD.tpt(o, m[0], t, d, all ? 0.85 : 0.95); all ? LEAD.vn(o, m[0], t, d, 1.2) : LEAD.horn(o, m[0], t, d, 0.8); }
+        if (k === 0 || k === 4) timp(o.pc, B, t, 0.2); if (k === 0 && bar % 8 === 0) cymbal(o.pc, t, 0.08); if (bar === 7 && k === 4) roll(o.pc, B, t, b * 4, 0.12);
+      } }),
+    defeat: score({ bpm: 56, prog: 'Dm C/E F Bb Gm Dm/F A A | Dm C Bb F/A Gm A Dm Dm'.split(/[ |]+/),   // 패배: 얼후 독주 → 첼로와 바이올린이 이어받는다
+      mel: line('A4:4 D5:2 F5:2 | E5:4 C5:2 G4:2 | A4:3 C5:1 F5:4 | D5:6 Bb4:2 | G4:3 Bb4:1 D5:2 G5:2 | F5:4 D5:4 | C#5:4 E5:2 A5:2 | E5:6 .:2 | ' +
+        'F5:3 E5:1 D5:2 A5:2 | G5:4 E5:2 C5:2 | D5:3 F5:1 Bb5:4 | A5:4 F5:2 C5:2 | Bb4:3 D5:1 G5:2 Bb5:2 | A5:3 G5:1 E5:2 C#5:2 | D5:8 | .:8'),
+      play(o, t, i, b) {
+        const bar = i >> 3, k = i % 8, m = this.mel[i], d = m && m[1] * b * 0.95, all = bar > 7;
+        bed(this, o, t, i, b, { pad: 0.02, bass: 0.042, cut: 1300, inner: all ? 0.026 : 0, harp: k === 0 || k === 4 ? 0.045 : 0 }); if (m) all ? LEAD.vn(o, m[0], t, d, 0.9) : LEAD.erhu(o, m[0], t, d, 1.15);
+        if (i % 64 === 0) { gong(o.pc, t, 0.08, 98, 3.2); drum(o.pc, t, 0.26, 60); }
+      } }),
   };
   const FADE = 1.5;   // 곡 전환 교차 페이드(초)
-  let trackBus = null, lv = 0, want = 0, calm = 0;
+  let trackBus = null, seats = null, lv = 0, want = 0, calm = 0;
   function music(name, delay = 0.15) {   // name: TRACKS 키 또는 null(무음) / delay: 새 곡 첫 음까지(승리·패배 곡은 효과음이 끝난 뒤)
     if (name === track) return; track = name; step = 0; lv = want = calm = 0;
     if (!ctx) return;
@@ -180,11 +213,11 @@ const SND = (() => {
   function tick() {
     if (!ctx || ctx.state !== 'running' || !track || mode !== 'all') return;
     const tr = TRACKS[track], beat = 60 / tr.bpm / 2;   // beat = 8분음표
-    if (!trackBus) { trackBus = ctx.createGain(); trackBus.gain.setValueAtTime(0.0001, ctx.currentTime); trackBus.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 1.2); trackBus.connect(bgmBus); }
+    if (!trackBus) { trackBus = ctx.createGain(); trackBus.gain.setValueAtTime(0.0001, ctx.currentTime); trackBus.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 1.2); trackBus.connect(bgmBus); seats = seat(trackBus); }
     if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + 0.05;   // 탭을 떠났다 오면 밀린 음을 몰아 치지 않는다
     while (nextAt < ctx.currentTime + 0.4) {
       if (step % 8 === 0) { if (want >= lv) { lv = want; calm = 0; } else if (++calm >= 2) { lv = want; calm = 0; } }
-      tr.play(trackBus, nextAt, step, beat, lv); step = (step + 1) % tr.len; nextAt += beat;
+      tr.play(seats, nextAt, step, beat, lv); step = (step + 1) % tr.len; nextAt += beat;
     }
   }
 
