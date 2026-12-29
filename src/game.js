@@ -2175,26 +2175,20 @@ function unitOverlay(u) {
   const top = head - (u.special ? 13 : u.maxMp && ally ? 10 : 7);
   return {u,x,y,head,top,ally,mine,other};
 }
-function drawUnitStatus({u,x,y,head,top,ally,mine,other,compact},occupied) {
+function drawUnitStatus({u,x,y,head,top,ally,mine,other},occupied) {
   const w = u.r * 2.4;
   const blocked = (cx,cy,rx,ry) =>
     cx-rx<cam.x || cx+rx>cam.x+VPW/wz || cy-ry<cam.y || cy+ry>cam.y+vh/wz ||
     occupied.some(b=>Math.abs(cx-b.x)<rx+b.rx && Math.abs(cy-b.y)<ry+b.ry);
   if(ally || u.hp < u.maxHp || u.isLeader){
-    const mp=u.maxMp && ally, skill=u.special && Sim.SPECIAL[u.special];
-    // 밀집 대형에서는 앞뒤 칸의 얼굴을 피해 오른쪽 여백에 세로로 표시한다.
-    if(compact){
-      ctx.save();ctx.translate(x+TILE/2-4,y-4);ctx.rotate(-Math.PI/2);
-    }
-    const bx=compact?0:x-w/2, by=compact?0:top, len=compact?16:w;
-    bar(bx,by,len,compact?2:4,u.hp/u.maxHp,u.dying?'#ff884b':hpCol(u.hp/u.maxHp,ally?COLORS.ally:COLORS.danger));
+    const mp=u.maxMp && ally, skill=u.special && Sim.SPECIAL[u.special], bx=x-w/2;
+    bar(bx,top,w,4,u.hp/u.maxHp,u.dying?'#ff884b':hpCol(u.hp/u.maxHp,ally?COLORS.ally:COLORS.danger));
     if(u.dying){
-      ctx.fillStyle='#54211a';ctx.fillRect(bx-6,by-2,5,9);
-      ctx.fillStyle='#ffca74';ctx.fillRect(bx-5,by-1,3,4);ctx.fillRect(bx-5,by+4,3,2);
+      ctx.fillStyle='#54211a';ctx.fillRect(bx-6,top-2,5,9);
+      ctx.fillStyle='#ffca74';ctx.fillRect(bx-5,top-1,3,4);ctx.fillRect(bx-5,top+4,3,2);
     }
-    if(mp)bar(bx,by+(compact?2:5),len,compact?1:2,u.mp/u.maxMp,'#8a6aff');
-    if(skill)bar(bx,by+(compact?3:mp?8:5),len,compact?1:2.5,1-Math.max(0,u.spT)/skill.cd,u.spT<=0?COLORS.gold:'#c7822f');
-    if(compact)ctx.restore();
+    if(mp)bar(bx,top+5,w,2,u.mp/u.maxMp,'#8a6aff');
+    if(skill)bar(bx,top+(mp?8:5),w,2.5,1-Math.max(0,u.spT)/skill.cd,u.spT<=0?COLORS.gold:'#c7822f');
   }
   if (mine || other) { ctx.fillStyle = mine ? COLORS.gold : COLORS.ally; ctx.beginPath(); ctx.moveTo(x - 7, top - 14); ctx.lineTo(x + 7, top - 14); ctx.lineTo(x, top - 4); ctx.closePath(); ctx.fill(); }
   if ((u.named && !Sim.U[u.key].synthetic) || u.isLeader) {
@@ -2284,12 +2278,8 @@ function drawWorld() {
   ctx.drawImage(battleGlaze(S.theme, VPW, vh), camX, camY, vw, vhh);
   const overlays=seen.sort((a, b) => a.y - b.y).map(unitOverlay);
   const occupied=overlays.map(({x,y,head})=>({x,y:(head+y)/2,rx:13,ry:(y-head)/2}));
-  for(const info of overlays){
-    const {x,head,top,u}=info;
-    info.compact=occupied.some(b=>Math.abs(x-b.x)<b.rx+u.r*1.2 && b.y+b.ry>top && b.y-b.ry<head-1);
-  }
-  for(const {x,head,top,compact,ally,u} of overlays){
-    if(!compact && (ally || u.hp<u.maxHp || u.isLeader))occupied.push({x,y:(head+top)/2,rx:u.r*1.2,ry:(head-top)/2});
+  for(const {x,head,top,ally,u} of overlays){
+    if(ally || u.hp<u.maxHp || u.isLeader)occupied.push({x,y:(head+top)/2,rx:u.r*1.2,ry:(head-top)/2});
   }
   for(const info of overlays)drawUnitStatus(info,occupied);
   drawGateBars();
@@ -2889,7 +2879,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.471', 24, 30, 16, COLORS.silver2);
+  label('v0.1.472', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
