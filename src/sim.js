@@ -376,9 +376,9 @@ const growOpen = lv => GROW_LV.filter(x => (lv || 1) >= x).length;   // 이 레�
 const growPath = g => (/^[01]{0,2}$/.exec((g && g.path) || '') || [''])[0].slice(0, growOpen(g && g.lv));   // 저장된 선택. 깨진 값이나 레벨보다 앞선 단계는 무시한다
 const growReady = g => growPath(g).length < growOpen(g && g.lv) ? growPath(g).length + 1 : 0;   // 지금 고를 수 있는 단계 (1·2, 없으면 0)
 const growNodes = (key, path) => [...path].map((_, i) => growTree(key)[path.slice(0, i + 1)]);   // 고른 길의 성장들 = 장수에게 걸리는 효과 전부
-function autoGrow(key, lv, path = '', max = 2) {   // 적·동맹 장수의 길 (max: 지금 허용된 단계 수): 돌진형은 첫째, 신중형은 둘째, 나머지는 이름으로 정해 같은 장수는 늘 같은 길을 간다. 이미 고른 단계는 지킨다
+function autoGrow(key, lv, path = '') {   // 적·동맹 장수의 길: 돌진형은 첫째, 신중형은 둘째, 나머지는 이름으로 정해 같은 장수는 늘 같은 길을 간다. 이미 고른 단계는 지킨다
   let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  while (path.length < Math.min(max, growOpen(lv))) path += path ? h >> 4 & 1 : TEMPER[key] === 'rush' ? 0 : TEMPER[key] === 'timid' ? 1 : h & 1;
+  while (path.length < growOpen(lv)) path += path ? h >> 4 & 1 : TEMPER[key] === 'rush' ? 0 : TEMPER[key] === 'timid' ? 1 : h & 1;
   return path;
 }
 const growSum = (u, k, sub) => { let n = 0; if (u && u.grow) for (const f of u.grow) n += (sub ? f[k] && f[k][sub] : f[k]) || 0; return n; };   // 유닛이 가진 병종 성장 효과 한 항목의 합 (병사는 grow 가 없다)
@@ -405,7 +405,7 @@ function fxDesc(key, f) {
   return L;
 }
 const dashAny = u => !!u.grow && u.grow.some(f => f.dash && f.dash.any);
-const skillPct = (u, k) => Math.min(k === 'cd' ? 60 : 300, (k === 'cd' ? lvCdPct(u) : 0) + growSum(u, 'skill', k));   // Lv20 마일스톤(cd) + 병종 성장, 합계 상한 cd 60%·그 밖 300%
+const skillPct = (u, k) => Math.min(k === 'cd' ? 60 : 300, growSum(u, 'skill', k));   // 병종 성장, 합계 상한 cd 60%·그 밖 300%
 
 // 군단 편성. 한 군단 = 부대 1개, 최대 18명(군단장 1명 + 나머지).
 // at = 진형 중심 타일. 적 군단은 trig 조건(접근·시간·다른 군단 붕괴)이 되면 wait → advance
@@ -616,7 +616,7 @@ function createBattle(seed = 1, opts = {}) {
         aa: G.aa ?? T.aa, hr: G.hr ?? T.hr, ar: G.ar ?? 100, dr: G.dr ?? 100, item: !T.generic && ITEMS[G.item] && (!ITEMS[G.item].owner || ITEMS[G.item].owner === key) ? G.item : null, named: !T.generic && !T.name.startsWith('적 '), generic: !!T.generic, sg: T.generic ? validGrade(G.sg) : null, rosterSlot, originTeam: d.team, forceId: d.forceId, growPath: T.generic ? '' : growPath(G), grow: null, surrenderChecked: false, lastHurt: -99, shield: !!T.shield, special: T.special || (T.cls === 'cavalry' ? 'dash' : null), spT: 0, spells: T.spells || [], fanatic: !!(T.fanatic || d.commander), isLeader: key === leaderKey,
         face: d.team === 'player' ? -Math.PI / 2 : Math.PI / 2, order: { type: 'idle' }, slot: { dx: tx - d.at[0], dy: ty - d.at[1] }, claim: -1, claimT: 0, repathT: 0, path: null, pathGoal: -1, waitT: 0, stuck: 0, thinkT: rnd() * 0.3, flash: 0, anim: 0, stun: 0, dashQ: null, knockQ: null, passT: 0, attackT: -1e9, atkBuffT: 0, guardBuffT: 0, ftDebuffT: 0, ironwallUsed: false, dead: false, out: reserve, reserve, retreated: false, fled: false, moving: false, autoCharge: false, manual: false };
       if (u.item) for (const k of ITEM_STATS) u[k] += itemOf(u.item)[k] || 0;
-      if (u.named) u.grow = growNodes(key, d.team === 'enemy' || d.ally ? autoGrow(key, u.lv, u.growPath, opts.aiGrow) : u.growPath);   // 명세 108: 적·동맹은 알아서 고르고(opts.aiGrow 단계까지), 내 장수는 고른 것만 (전투 중 오른 레벨은 다음 전투부터)
+      if (u.named) u.grow = growNodes(key, d.team === 'enemy' || d.ally ? autoGrow(key, u.lv, u.growPath) : u.growPath);   // 명세 108: 적·동맹은 알아서 고르고, 내 장수는 고른 것만 (전투 중 오른 레벨은 다음 전투부터)
       u.spellSel = 0; u.ctrlIn = null; u.root = 0; u.hitT = 0; u.hitAng = 0; u.hitMag = 1;
       if (!reserve) S.occ[ti(tx, ty)] = u.id; S.units.push(u); A.units.push(u); if (u.isLeader) A.leader = u;
     });
@@ -685,28 +685,24 @@ function release(S, u) {   // 점유 중인 칸(출발·도착)을 비운다
   u.mv = null;
 }
 // 레벨업 (원작식, 명세 21): 곱셈 성장 → 가산. 경험치는 "공격을 적중시킨 횟수" 위주(처치·피격·회피 보너스 없음).
-// HP +4~6%(1레벨 기준 최대 체력의 가산), 레벨업 차례마다 AT→DF→AR→DR 순서로 한 항목씩(AT·DF 는 1레벨 기준값의 8%, AR·DR 은 역할별 +1~3, 합 4 — 명세 51), 16의 배수 레벨에 HR→AA→AD→MD 순서로 한 항목(HR·AA +1, AD·MD 는 기준값의 8%).
-const MAX_LEVEL = 30;   // 명세 82: 이름 있는 장수의 최대 레벨 (16 배수 보너스는 상한 안에서 Lv16 의 HR 만 해당)
+// HP +4~6%(1레벨 기준 최대 체력의 가산), 레벨업 차례마다 AT→DF→AR→DR 순서로 한 항목씩(AT·DF 는 1레벨 기준값의 8%, AR·DR 은 역할별 +1~3, 합 4 — 명세 51).
+const MAX_LEVEL = 15;   // 명세 125: 이름 있는 장수의 최대 레벨 (전에는 30)
 const XP_NEED = lv => lv * 30;
 const lvGain = (T, k, w = 1) => Math.max(1, Math.round((T[k] || 0) * 0.08 * w));
-// ---------- 마일스톤 (명세 82 B): 5·10·15·20·25·30 레벨에 도달하면 한 번씩 추가 성장. 모두 이 프로젝트의 설계값 ----------
+// ---------- 마일스톤 (명세 82 B·125): 5·10·15 레벨에 도달하면 한 번씩 추가 성장. 모두 이 프로젝트의 설계값 ----------
 // 등급 계수: 기본 성장은 등급에 비례해 절대량이 커지므로 마일스톤은 하위 등급을 살짝 끌어올린다 (같은 비율의 곱이라 절대량 순서는 그대로).
 const GRADE_GROWTH = { SS: 0.85, S: 0.9, A: 1, B: 1.1, C: 1.2, D: 1.3 };
-const MILESTONE_SCALE = 1;   // 조정 노브: 마일스톤 % 와 쿨타임 감소에 곱한다 (밸런스가 어긋나면 0.75 → 0.5)
+const MILESTONE_SCALE = 1;   // 조정 노브: 마일스톤 % 에 곱한다 (밸런스가 어긋나면 0.75 → 0.5)
 const MILESTONE_HP_ROLE = { '군사': 0.5, '치유': 0.5 };   // 마법사·치유사는 체력 마일스톤을 절반만 (역할 편중 유지)
-// fx: hp·atk·df·ad·md = 1레벨 기준값 대비 비율 / hr·aa = 가산 / ar·dr = 역할 단계(ROLE_GROWTH)의 배수 / cd = 특수기·마법 쿨타임 감소 % (저장하지 않고 레벨에서 계산).
+// fx: hp·atk·df·ad·md = 1레벨 기준값 대비 비율 / hr = 가산.
 // sp·range·mp·r·special·spells 는 어디에도 없다 — 병종 개성 불변. 군사는 AT 마일스톤 제외(평타가 장풍이라 AT 를 쓰지 않는다).
 const MILESTONES = [
   { lv: 5, name: '단련', fx: { hp: 0.04, hr: 1 } },
   { lv: 10, name: '방비', fx: { ad: 0.06, md: 0.06 } },
   { lv: 15, name: '주특기', fx: { atk: 0.06, df: 0.06 } },
-  { lv: 20, name: '숙련', fx: { cd: 10, aa: 2 } },
-  { lv: 25, name: '강건', fx: { hp: 0.06, ar: 1, dr: 1 } },
-  { lv: 30, name: '극의', fx: { atk: 0.05, df: 0.05, ad: 0.05, md: 0.05 } },
 ];
 const gradeGrowth = key => GRADE_GROWTH[GRADE[key]] ?? 1;
 const hpPct = (key, team = 'player') => (baseHpInfo(key, team).floored ? 1 : gradeGrowth(key)) * MILESTONE_SCALE;   // HP 바닥(병사×1.5)에 걸려 등급이 HP 에 안 들어간 장수는 등급 계수 없이 — 안 그러면 C/D 의 HP 순서가 뒤집힌다
-const lvCdPct = u => u.generic ? 0 : MILESTONES.reduce((n, m) => n + (m.fx.cd && u.lv >= m.lv ? m.fx.cd * MILESTONE_SCALE : 0), 0);   // 일반 병사는 레벨 없음
 function applyMilestone(st, key, team, ms) {   // st: 능력치 객체(levelStats 의 st · 전투 중 유닛 · 저장된 growth 모두 같은 필드명)
   const T = U[key]; if (T.generic) return st;
   const role = roleOf(key), g = ROLE_GROWTH[role], pct = gradeGrowth(key) * MILESTONE_SCALE, f = ms.fx, gain = (k, v, w = 1) => Math.max(1, Math.round((T[k] || 0) * v * w * pct));
@@ -714,23 +710,20 @@ function applyMilestone(st, key, team, ms) {   // st: 능력치 객체(levelStat
   if (f.atk && role !== '군사') st.atk = Math.round((st.atk + gain('atk', f.atk, g[0])) * 10) / 10;
   if (f.df) st.df = Math.round((st.df + gain('df', f.df, g[1])) * 10) / 10;
   if (f.ad) st.ad += gain('ad', f.ad); if (f.md) st.md += gain('md', f.md);
-  if (f.ar) st.ar += g[2] * f.ar; if (f.dr) st.dr += g[3] * f.dr;
-  if (f.hr) st.hr = Math.min(100, st.hr + f.hr); if (f.aa) st.aa = Math.min(80, st.aa + f.aa);
+  if (f.hr) st.hr = Math.min(100, st.hr + f.hr);
   return st;
 }
-function grantMilestones(st, key, fromLv, toLv, team = 'player') {   // fromLv 초과 ~ toLv(상한 30) 이하의 마일스톤을 모두 지급 — 옛 저장 소급용 (applyLevelUp 와 같은 내부 함수)
+function grantMilestones(st, key, fromLv, toLv, team = 'player') {   // fromLv 초과 ~ toLv(상한) 이하의 마일스톤을 모두 지급 — 옛 저장 소급용 (applyLevelUp 와 같은 내부 함수)
   for (const ms of MILESTONES) if (ms.lv > fromLv && ms.lv <= Math.min(toLv, MAX_LEVEL)) applyMilestone(st, key, team, ms);
   return st;
 }
 const fmt1 = x => +x.toFixed(1);
 for (const ms of MILESTONES) ms.text = key => {   // 레벨업 안내·상세 화면 공용 문구 ("AD·MD +6%"). 같은 값의 능력치는 묶는다
-  const role = roleOf(key), g = ROLE_GROWTH[role], pct = gradeGrowth(key) * MILESTONE_SCALE, rows = [];
+  const role = roleOf(key), pct = gradeGrowth(key) * MILESTONE_SCALE, rows = [];
   for (const [k, v] of Object.entries(ms.fx)) {
     if (k === 'atk' && role === '군사') continue;
     if (k === 'hp') rows.push(['체력', '+' + fmt1(v * 100 * (MILESTONE_HP_ROLE[role] ?? 1) * hpPct(key)) + '%']);
     else if (k === 'atk' || k === 'df' || k === 'ad' || k === 'md') rows.push([STAT_NAME[k], '+' + fmt1(v * 100 * pct) + '%']);
-    else if (k === 'ar' || k === 'dr') rows.push([STAT_NAME[k], '+' + g[k === 'ar' ? 2 : 3] * v]);
-    else if (k === 'cd') rows.push(['쿨타임', '−' + fmt1(v * MILESTONE_SCALE) + '%']);
     else rows.push([STAT_NAME[k], '+' + v]);
   }
   const out = []; for (const [label, val] of rows) { const last = out[out.length - 1]; if (last && last[1] === val) last[0] += '·' + label; else out.push([label, val]); }
@@ -739,7 +732,6 @@ for (const ms of MILESTONES) ms.text = key => {   // 레벨업 안내·상세 �
 function applyLevelUp(st, key, team, lv, hpRate) {   // st: 능력치 객체(maxHp·atk·df·ad·md·aa·hr·ar·dr), lv: 오르기 전 레벨. hpRate: 0.04~0.06
   const T = U[key]; st.maxHp += Math.round(baseMaxHp(key, team) * hpRate);
   const g = ROLE_GROWTH[T.generic ? '검' : roleOf(key)], oi = (lv - 1) % 4, o = ['atk', 'df', 'ar', 'dr'][oi]; st[o] = oi > 1 ? st[o] + g[oi] : Math.round((st[o] + lvGain(T, o, g[oi])) * 10) / 10;   // AT·DF 는 역할 가중, AR·DR 은 역할별 정수 단계
-  if ((lv + 1) % 16 === 0) { const q = ['hr', 'aa', 'ad', 'md'][((lv + 1) / 16 - 1) % 4]; st[q] = q === 'ad' || q === 'md' ? st[q] + lvGain(T, q) : Math.min(q === 'aa' ? 80 : 100, st[q] + 1); }
   for (const ms of MILESTONES) if (ms.lv === lv + 1) applyMilestone(st, key, team, ms);   // 명세 82 B: 새 레벨이 마일스톤이면 한 번 지급
   return st;
 }
