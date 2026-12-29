@@ -537,13 +537,12 @@ let warnMove = null, diplomacyQueue = [];   // warnMove: 중립 도시 진입 �
 let recruitView = null;   // 인사 창(명세 86·105) { tab: talent·captive·office, page, msg, pick, kill } — 저장하지 않는다. pick: 관직 임명 중 { post } | { gov: true }(도시 고르기) | { city } / kill: 처형을 한 번 누른 포로
 let trainView = null;   // 훈련 팝업(명세 83) { page, sel: Set<장수 키>, msg } — 저장하지 않는다
 let econView = false, mapTool = null, scoutView = null, heroView = null, diplomacyView = null, diplomacyResult = null;   // heroView: 전략 화면 세력별 전체 장수 정보
-let heroGrowthView = false;   // 장수 상세: false 기본 정보(칭호·특수기·주문) / true 성장 정보(마일스톤·등급·칭호 티어·Lv1 대비)
+let heroGrowthView = false;   // 장수 상세: false 기본 정보(고유 효과·특수기·주문) / true 성장 정보(마일스톤·등급·Lv1 대비)
 let heroBranchView = false, branchPick = '';   // 장수 상세의 병종 성장 화면(명세 108) / branchPick: 확정하려고 한 번 누른 길 — 저장하지 않는다
 let rosterSource = 0, rosterTarget = null, rosterPage = 0, rosterMode = 'select', rosterPick = null, rosterNew = null, rosterDetailSlot = 0, moveSelectOpen = false, moveMode = 'corps', movePage = 0;
 const SPECIAL_EFFECT = { spin: '주변 적에게 강한 무기 피해', thrust: '정면 직선 4칸 관통 · 앞 칸일수록 강함 · 아군 무피해', pike: '정면 직선 2칸 관통', sweep: '전방 180° 5칸 베기', heavy: '크기·피해 2배 화살 1발', dash: '최대 6칸 돌진·밀치기·거리 비례 추가 피해', volley: '전방에 화살 5발을 부채꼴로 한 번에 발사 (각 발 독립 명중 판정)', bless: '주변 아군 체력 30% 회복·피로 20 감소' };
 const STAT_DESC = { 체력: '생명력', 기력: '술법 자원', 피로: '피로도', 공격: '무기 공격', 방어: '무기 방어', 궁방: '화살 방어', 술방: '술법 방어', 회피: '화살 회피', 회복: '체력 회복', 기동: '이동 속도', 공효: '공격 효율', 방효: '방어 효율' };   // 능력치 설명 — 장수 상세에서 실수치 칸 안에 한 줄로 보여 준다
-const titleOf = key => { const s = Sim.unitSubclass(key); return Sim.U[key].generic || s === Sim.CLS_NAME[Sim.U[key].cls] ? '' : s; };   // 칭호만 분류에 쓴다: 일반 병사의 세부 병과명(보병(검)·방패병 등)과 칭호 없는 장수의 병과 폴백(전사 등)은 쓰지 않는다
-const catTitle = (key, sep = '·') => CATEGORY_NAME[Sim.unitCategory(key)] + (titleOf(key) ? sep + titleOf(key) : '');
+const catName = key => CATEGORY_NAME[Sim.unitCategory(key)];
 const className = (key, path) => [CATEGORY_NAME[Sim.unitCategory(key)], ...Sim.growNodes(key, path).map(f => f.name)].join(' › ');   // 기병 › 철기병 › 파진기병 (명세 108)
 const battleClass = u => u.grow && u.grow.length && u.category === Sim.unitCategory(u.key) ? u.grow[u.grow.length - 1].name : CATEGORY_NAME[u.category];   // 전투 중 병종 이름. 말에서 내려 병종이 바뀌면 원래 병종 이름을 쓴다 (상성이 바뀌므로)
 const MU_ORDER = ['cavalry', 'sword', 'spear', 'archer', 'military'];   // 병종 상성 안내 (명세 외 요청): 우위=내가 주는 피해 ×1.2 · 열세=상대가 주는 피해 ×1.2 (내가 주면 ×0.8)
@@ -2170,7 +2169,7 @@ function drawUnitFeet(u,style=styleOf(u)) {   // 땅에 붙는 것(그림자·�
   drawUnitGround(ctx, x, y, u.r, !!style.horse, mine ? COLORS.gold : ally ? COLORS.ally : COLORS.danger, !ally && !mine, wz, mine);   // 팀 표시(아트방향 5-5): 아군 청 실선 / 적 주홍 점선 / 조작 중 금
   { const marks = [...(u.buffs || []).map(b => [true, b.col]), [u.ftDebuffT > 0, '#ff9a4a'], ...Object.entries(u.auraOn || {}).filter(([, on]) => on).map(([k]) => [true, Sim.AURAS[k].col])].filter(m => m[0]), pulse = 0.45 + 0.3 * Math.sin(T * 6);   // 효과가 켜져 있는 동안 발밑에 색 고리 (공격 금·방어 청·피로 디버프 주황)
     if (marks.length) { ctx.save(); marks.forEach((m, i) => { ctx.globalAlpha = pulse; drawBattleRing(ctx,x,y+u.r*0.35,u.r*(1.6+i*0.28),u.r*(1.6+i*0.28)*0.55,m[1]); }); ctx.restore(); }
-    const TA = Sim.AURAS[Sim.aurasOf(u)[0]]; if (TA) { ctx.save(); ctx.globalAlpha = 0.16 + 0.06 * Math.sin(T * 3); drawBattleRing(ctx,x,y+u.r*0.35,Sim.AURA_RANGE,Sim.AURA_RANGE*0.55,TA.col,true); ctx.restore(); } }   // 무신(관우 등) 공격·화살·마법 방어 +20%, 간웅(조조) 전 능력 +10% 오라 범위
+    const TA = Sim.AURAS[Sim.aurasOf(u)[0]]; if (TA) { ctx.save(); ctx.globalAlpha = 0.16 + 0.06 * Math.sin(T * 3); drawBattleRing(ctx,x,y+u.r*0.35,Sim.AURA_RANGE,Sim.AURA_RANGE*0.55,TA.col,true); ctx.restore(); } }   // 고유 효과·병종 성장 오라의 범위
 }
 function drawUnitBody(u, alpha, style=styleOf(u)) {
   const x = u.x, y = u.y;
@@ -2366,7 +2365,7 @@ function drawLeftPanel() {
   panel(0, TB_H, LEFT_W, vh, 'rgba(255,255,255,.2)', 1);
   const u = ctrlOf(); if (!u) return;
   const rows = [['체력', `${Math.ceil(u.hp)}/${u.maxHp}`], ['기력', mpText(u, true)], ['피로', Math.round(Sim.effectiveFt(u))], ...(u.generic ? [] : [['경험', u.lv >= Sim.MAX_LEVEL ? '최고' : `${Math.floor(u.xp)}/${Sim.XP_NEED(u.lv)}`]]), ['공격', statShow(u, 'atk')], ['방어', statShow(u, 'df')], ['공효', statShow(u, 'ar')], ['방효', statShow(u, 'dr')], ['궁방', statShow(u, 'ad')], ['술방', statShow(u, 'md')], ['회피', statShow(u, 'aa')], ['회복', statShow(u, 'hr')], ['기동', statShow(u, 'sp')], ['상성', u.category ? matchupShort(u.category) : '—'], ['상태', stText(u)]];
-  label(u.name, 10, TB_H + 18, 20, hpCol(u.hp / u.maxHp, COLORS.gold)); if (u.sg) label(gradeTag(u.sg), LEFT_W - 6, TB_H + 18, 13, Sim.SOLDIER_GRADE_COLOR[u.sg], 'right'); label(`${battleClass(u)}·${u.subclass}${u.generic ? '' : ' Lv' + u.lv}`, 10, TB_H + 42, u.grow && u.grow.length ? 13 : 16, COLORS.silver);
+  label(u.name, 10, TB_H + 18, 20, hpCol(u.hp / u.maxHp, COLORS.gold)); if (u.sg) label(gradeTag(u.sg), LEFT_W - 6, TB_H + 18, 13, Sim.SOLDIER_GRADE_COLOR[u.sg], 'right'); label(battleClass(u) + (u.generic ? '·' + u.subclass : ' Lv' + u.lv), 10, TB_H + 42, u.grow && u.grow.length ? 13 : 16, COLORS.silver);
   bar(8, TB_H + 58, LEFT_W - 16, 5, u.hp / u.maxHp, hpCol(u.hp / u.maxHp));
   rows.forEach((r, i) => { const y = TB_H + 76 + i * 21.5, [v, size] = fitText(r[1], 16, LEFT_W - 58); label(r[0], 10, y, 16, COLORS.silver2); label(v, LEFT_W - 8, y, size, r[1] && r[1].col ? r[1].col : r[0] === '체력' ? hpCol(u.hp / u.maxHp, COLORS.silver) : r[0] === '피로' && r[1] > 50 ? '#ffb04d' : COLORS.silver, 'right'); });
 }
@@ -2509,7 +2508,7 @@ function drawMobileStatus() {   // 전장을 가리지 않도록 조작에 필�
   panel(x, y, w, 184, UI_STYLE.border, 1, UI_STYLE.glass);
   label(u.name, x + 10, y + 20, 20, hpCol(u.hp / u.maxHp, COLORS.gold), 'left', 130);
   label(u.generic ? (u.sg ? gradeTag(u.sg) : '') : 'Lv' + u.lv, x + w - 10, y + 20, 15, orange, 'right');
-  label(`${u.generic ? catTitle(u.key) : battleClass(u) + (titleOf(u.key) ? '·' + titleOf(u.key) : '')} · ${itemName(u)}`, x + 10, y + 43, 14, COLORS.silver, 'left', w - 20);
+  label(`${u.generic ? catName(u.key) : battleClass(u)} · ${itemName(u)}`, x + 10, y + 43, 14, COLORS.silver, 'left', w - 20);
   bar(x + 10, y + 54, w - 20, 8, u.hp / u.maxHp, hpCol(u.hp / u.maxHp));
   label(`체력 ${Math.ceil(u.hp)}/${u.maxHp}`, x + 10, y + 79, 15, COLORS.silver);
   label(`기력 ${mpText(u, true)}`, x + w - 10, y + 79, 15, COLORS.silver, 'right');
@@ -2929,7 +2928,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.478', 24, 30, 16, COLORS.silver2);
+  label('v0.1.479', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3579,11 +3578,11 @@ const HR_COLS = { talent: [['장수', 270, 190], ['머무는 곳', 470, 180], ['
 function hrRows(V) {
   const P = playerFaction(), who = key => `${Sim.U[key].name} / ${Sim.GRADE[key] || '-'}급`;
   if (V.tab === 'talent') return recruitRows().map(r => {
-    const own = stageFaction(r.stage), where = `${r.stage.name} · ${own === INDEP ? '독립' : own === P ? '아군' : own + '군'}`, hist = roninFaction(r.key) + '군', pct = Math.round(recruitChance(r.key, P) * 100) + '%', why = recruitCheck(r.key, P), name = `${who(r.key)} · ${catTitle(r.key)}`;
+    const own = stageFaction(r.stage), where = `${r.stage.name} · ${own === INDEP ? '독립' : own === P ? '아군' : own + '군'}`, hist = roninFaction(r.key) + '군', pct = Math.round(recruitChance(r.key, P) * 100) + '%', why = recruitCheck(r.key, P), name = `${who(r.key)} · ${catName(r.key)}`;
     return { icon: r.key, cells: [name, where, hist, pct], title: name, sub: `${where} · ${hist} 계열 · 성공 ${pct}`, why, acts: why ? [] : [['try:' + r.key, `등용 −${RECRUIT.cost}`, true]] };
   });
   if (V.tab === 'captive') return captives().map(p => {
-    const pct = Math.round(recruitmentChance(p) * 100) + '%', name = `${who(p.key)} · ${catTitle(p.key)}`, held = `${campaign.turn - p.turn}턴째 · Lv${p.growth.lv}`, tried = p.lastAttempt === campaign.turn;
+    const pct = Math.round(recruitmentChance(p) * 100) + '%', name = `${who(p.key)} · ${catName(p.key)}`, held = `${campaign.turn - p.turn}턴째 · Lv${p.growth.lv}`, tried = p.lastAttempt === campaign.turn;
     return { icon: p.key, cells: [name, p.origin + '군', held, pct], title: name, sub: `${p.origin}군 · 억류 ${held} · 투항 ${pct}`, why: tried ? '이번 턴 거절' : '', acts: [['kill:' + p.key, V.kill === p.key ? '처형 확정' : '처형', false], ...(tried ? [] : [['yield:' + p.key, '투항 권유', true]])] };
   });
   const book = officeBook(), rank = rankOf(P), need = n => `'${RANKS[n - 1][0]}'(도시 ${RANKS[n - 1][1]}곳)부터`;
@@ -3770,13 +3769,13 @@ function drawFactionHeroes() {
   if (!mobile) label('세력 장수 정보', x + w / 2, y + 36, 26, COLORS.gold, 'center');
   const tw = mb(124, 282), tg = mb(130, 298), ty = mb(55, 8), hy = mb(122, 218), ry0 = mb(151, 252), rp = mb(34, 40), cx = mobile ? [30, 255, 560, 880] : [35, 220, 465, 690];
   FACTIONS.forEach((name, i) => button(`campaign:heroes:faction:${name}`, x + mb(25, 24) + (mobile ? i % 4 : i) * tg, y + ty + (mobile ? Math.floor(i / 4) * 94 : 0), tw, tb(38), `${name} ${FACTION_HEROES[name].length}명`, name === faction, 16));
-  label('이름 / 등급', x + cx[0], y + hy, 14, COLORS.silver2); label('병종 · 칭호', x + cx[1], y + hy, 14, COLORS.silver2); label('기본 능력치', x + cx[2], y + hy, 14, COLORS.silver2); label('현재 상태', x + cx[3], y + hy, 14, COLORS.silver2);
+  label('이름 / 등급', x + cx[0], y + hy, 14, COLORS.silver2); label('병종', x + cx[1], y + hy, 14, COLORS.silver2); label('기본 능력치', x + cx[2], y + hy, 14, COLORS.silver2); label('현재 상태', x + cx[3], y + hy, 14, COLORS.silver2);
   list.slice(page * per, page * per + per).forEach((key, i) => {
     const u = Sim.U[key], info = heroInfo(faction, key), st = Sim.levelStats(key, faction === playerFaction() ? 'player' : 'enemy', info.lv), ry = y + ry0 + i * rp, ruler = rulerKey(faction) === key ? ' ★군주' : '';
     if (i % 2 === 0) { ctx.fillStyle = UI_STYLE.row; ctx.fillRect(x + 24, ry - rp / 2 + 2, w - 48, rp - 4); }
     drawUnitIcon(key,x+cx[0],ry-14,26,28,faction===playerFaction()?'player':'enemy');
     label(`${u.name}${ruler} / ${Sim.GRADE[key]}급`, x + cx[0]+32, ry, 15, ruler ? COLORS.goldSel : FACTION_STYLE[faction].light, 'left', cx[1] - cx[0] - 40);
-    label(CATEGORY_NAME[Sim.unitCategory(key)] + (info.path ? ' › ' + Sim.GROW[Sim.unitCategory(key)][info.path].name : '') + (titleOf(key) ? ' · ' + titleOf(key) : ''), x + cx[1], ry, 14, COLORS.silver, 'left', cx[2] - cx[1] - 8);
+    label(CATEGORY_NAME[Sim.unitCategory(key)] + (info.path ? ' › ' + Sim.GROW[Sim.unitCategory(key)][info.path].name : ''), x + cx[1], ry, 14, COLORS.silver, 'left', cx[2] - cx[1] - 8);
     label(`Lv${info.lv} 체력${st.maxHp} 공격${st.atk} 방어${st.df}`, x + cx[2], ry, 13, COLORS.silver2, 'left', cx[3] - cx[2] - 8);
     label(info.status, x + cx[3], ry, 13, /전사/.test(info.status) ? COLORS.danger : COLORS.silver, 'left', w - cx[3] - 24);
   });
@@ -3905,10 +3904,10 @@ function autoDisbandEmpty() {   // 장수·병사가 하나도 없는 군단은 
   if (removedCount) { rosterPage = 0; if (rosterMode === 'exchange' && (rosterTarget === null || rosterTarget === rosterSource)) { rosterMode = 'select'; rosterTarget = null; } const active = roster[campaign.corps]; if (active) { campaign.at = active.at; campaign.destination = active.target; } campaign.notice = (state === 'roster' && campaign.notice ? campaign.notice + ' ' : '') + `빈 군단 ${removedCount}개는 해제했습니다.`; }
   return removedCount;
 }
-function shownStats(key, growth) {   // 화면에 보이는 능력치: 저장값 + 상시 효과(칭호·병종 성장)
-  const st = Sim.unitStats(key, 'player', growth); for (const f of [Sim.TITLE_EFFECT[Sim.unitSubclass(key)], ...(Sim.U[key].generic ? [] : Sim.growNodes(key, Sim.growPath(growth)))]) for (const [k, pct] of Object.entries((f && f.passive) || {})) st[k] *= 1 + pct / 100; return st;
+function shownStats(key, growth) {   // 화면에 보이는 능력치: 저장값 + 병종 성장의 상시 효과(고유 효과 포함)
+  const st = Sim.unitStats(key, 'player', growth); if (!Sim.U[key].generic) for (const f of Sim.growFx(key, Sim.growPath(growth))) for (const [k, pct] of Object.entries(f.passive || {})) st[k] *= 1 + pct / 100; return st;
 }
-const BRANCH_HINT = `병종 성장: 1차는 Lv${Sim.GROW_LV[0]}, 2차는 Lv${Sim.GROW_LV[1]}에 둘 중 하나를 고릅니다. 병종과 상성은 그대로이고, 한 번 고르면 바꿀 수 없습니다.`;
+const BRANCH_HINT = `병종 성장: 1차는 Lv${Sim.GROW_LV[0]}, 2차는 Lv${Sim.GROW_LV[1]}에 둘 중 하나를 고릅니다. 고유 효과는 어느 길이든 함께 열립니다. 한 번 고르면 바꿀 수 없습니다.`;
 function growPick(p) {   // 병종 성장 고르기: 첫 번째 누름은 표시만, 같은 칸을 한 번 더 누르면 확정 (되돌릴 수 없으므로)
   const corps = roster[rosterSource], key = corps.units[rosterDetailSlot], f = namedRosterUnit(key) && Sim.GROW[Sim.unitCategory(key)][p]; if (!f) return;
   const g = corps.growth[rosterDetailSlot] || {}, path = Sim.growPath(g), need = Sim.GROW_LV[p.length - 1], who = Sim.U[key].name, again = branchPick === p; branchPick = '';
@@ -3919,8 +3918,11 @@ function growPick(p) {   // 병종 성장 고르기: 첫 번째 누름은 표시
   else if (!again) { branchPick = p; campaign.notice = `${who} → ${f.name}: 한 번 더 누르면 확정합니다. 확정하면 바꿀 수 없습니다.`; }
   else { g.path = p; const n = growWaiting().length; campaign.notice = `${who} — ${p.length}차 성장 ${f.name}!` + (n ? ` 성장을 기다리는 장수 ${n}명 (▲)` : ''); }
 }
+const ownLines = (key, path) => [1, 2].map(n => ({ on: path.length >= n, text: `${path.length >= n ? '✔' : '·'} 고유 ${n}차: ${Sim.ownDesc(key, n).join(' · ')}` }));   // 장수마다 다른 효과 (명세 116). 어느 길을 골라도 같다. 모바일 병종 성장 화면은 자리가 모자라 다음에 얻을 단계만 보인다
 function drawHeroBranch(key, g, x, y, w, h) {   // 병종 성장(명세 108): 한 줄이 한 길 — 1차와 거기서 이어지는 2차 둘. 여섯 가지를 한 화면에서 비교하고 고른다
-  const path = Sim.growPath(g), ready = Sim.growReady(g), lv = g.lv || 1, gap = 8, cw = (w - gap * 2) / 3, ch = (h - gap) / 2;
+  const path = Sim.growPath(g), ready = Sim.growReady(g), lv = g.lv || 1, gap = 8;
+  for (const l of ownLines(key, path).filter((_, i) => !mobile || i === Math.min(path.length, 1))) for (const t of wrapPx(l.text, w, mb(14, MIN_FONT))) { label(t, x, y + mb(9, 12), 14, l.on ? COLORS.goldSel : COLORS.silver, 'left', w); y += mb(20, 25); h -= mb(20, 25); }
+  y += 6; h -= 6; const cw = (w - gap * 2) / 3, ch = (h - gap) / 2;
   ['0', '00', '01', '1', '10', '11'].forEach((p, i) => {
     const f = Sim.GROW[Sim.unitCategory(key)][p], n = p.length, need = Sim.GROW_LV[n - 1], own = path.startsWith(p), lost = !own && !p.startsWith(path), open = !own && !lost && ready === n, picked = open && branchPick === p, id = 'roster:grow:' + p, cx = x + (i % 3) * (cw + gap), cy = y + Math.floor(i / 3) * (ch + gap);
     drawButtonFace(cx, cy, cw, ch, own || picked, false, !mobile && open && hoverId === id, pressId === id && T - pressT < .12); btns.push({ id, x: cx, y: cy, w: cw, h: ch });
@@ -3934,11 +3936,11 @@ function drawHeroInfo() {   // 장수 상세의 오른쪽 칸: 왼쪽에서 고�
   const corps = roster[rosterSource], key = corps.units[rosterDetailSlot], px = mb(622, 626), y = mb(94, 108), pw = mb(630, 648), bottom = mb(630, 660);
   panel(px, y, pw, bottom - y, COLORS.gold, 2, UI_STYLE.panel);
   if (!key) { label('이 군단은 비어 있습니다.', px + pw / 2, (y + bottom) / 2, 17, COLORS.dim, 'center'); return; }
-  const unit = Sim.U[key], hero = !unit.generic, g = corps.growth[rosterDetailSlot] || {}, stats = shownStats(key, g), item = Sim.ITEMS[g.item], lv = g.lv || 1, xp = g.xp || 0, sub = Sim.unitSubclass(key), grade = hero ? Sim.GRADE[key] || '일반' : gradeTag(Sim.validGrade(g.sg));
+  const unit = Sim.U[key], hero = !unit.generic, g = corps.growth[rosterDetailSlot] || {}, stats = shownStats(key, g), item = Sim.ITEMS[g.item], lv = g.lv || 1, xp = g.xp || 0, grade = hero ? Sim.GRADE[key] || '일반' : gradeTag(Sim.validGrade(g.sg));
   const x = px + mb(22, 14), w = pw - mb(44, 28), hx = x + mb(126, 116), hw = x + w - hx, top = y + mb(150, 148);
   drawUnitIcon(key, x, y + 12, mb(114, 106), mb(126, 122));
   label(unit.name, hx, y + 26, 26, COLORS.goldSel); label(`레벨 ${lv}${lv >= Sim.MAX_LEVEL ? ' 최고' : `${hero ? ` / ${Sim.MAX_LEVEL}` : ''} · 경험 ${xp}/${Sim.XP_NEED(lv)}`} · 등급 ${grade}`, hx, y + 55, 16, COLORS.silver, 'left', hw);
-  label(hero ? `병종 ${className(key, Sim.growPath(g))} · 칭호 ${titleOf(key) || '없음'}` : `병종 ${CATEGORY_NAME[Sim.unitCategory(key)]}`, hx, y + 81, 17, COLORS.gold, 'left', hw);
+  label(hero ? `병종 ${className(key, Sim.growPath(g))}` : `병종 ${CATEGORY_NAME[Sim.unitCategory(key)]}`, hx, y + 81, 17, COLORS.gold, 'left', hw);
   label(`전투력 ⚔${Sim.statPower(stats)} · 장비 ${item ? item.name : '없음'}`, hx, y + 107, 15, COLORS.silver2, 'left', hw); label('상성 ' + matchupLine(Sim.unitCategory(key)).replace('상성 ', ''), hx, y + 131, 14, COLORS.silver2, 'left', hw);
   if (heroBranchView && hero) { drawHeroBranch(key, g, x, top, w, bottom - top - 10); return; }
   const grow = heroGrowthView && hero, line = (t, col = COLORS.silver) => { for (const s of wrapPx(t, w, mb(15, MIN_FONT))) { label(s, x, yy, 15, col, 'left', w); yy += mb(21, 25); } }; let yy = top;
@@ -3947,16 +3949,16 @@ function drawHeroInfo() {   // 장수 상세의 오른쪽 칸: 왼쪽에서 고�
     values.forEach(([name, value], i) => { const cx = x + (i % 4) * (cw + 8), cy = yy + Math.floor(i / 4) * 42, ly = cy + mb(12, 19); panel(cx, cy, cw, 38, COLORS.silver2, 1, UI_STYLE.button); label(name, cx + 10, ly, 15, COLORS.gold); label(String(Math.round(value * 10) / 10), cx + cw - 8, ly, 16, COLORS.silver, 'right'); if (!mobile) label(STAT_DESC[name], cx + 10, cy + 28, 11, COLORS.silver2); });
     yy += 3 * 42;
   }
-  label(grow ? '성장 정보' : '칭호·고유 효과', x, yy + 15, 18, COLORS.gold); yy += 40;
-  if (grow) {   // 등급 계수·칭호 티어·Lv1 대비 증가량·마일스톤
-    const tier = Sim.titleTier(sub), tl = Sim.titleLv(lv), step = Sim.TITLE_STEP[tier], base = Sim.levelStats(key, 'player', 1), cur = Sim.unitStats(key, 'player', { ...g, item: undefined });   // 아이템 보정은 빼고 비교
+  label(grow ? '성장 정보' : hero ? '병종 성장·고유 효과' : '특수기·주문', x, yy + 15, 18, COLORS.gold); yy += 40;
+  if (grow) {   // 등급 계수·Lv1 대비 증가량·마일스톤
+    const base = Sim.levelStats(key, 'player', 1), cur = Sim.unitStats(key, 'player', { ...g, item: undefined });   // 아이템 보정은 빼고 비교
     const diff = [['체력', 'maxHp'], ['공격', 'atk'], ['방어', 'df'], ['궁방', 'ad'], ['술방', 'md'], ['공효', 'ar'], ['방효', 'dr'], ['회복', 'hr'], ['회피', 'aa']].map(([n, k]) => [n, Math.round((cur[k] - base[k]) * 10) / 10]).filter(([, v]) => v).map(([n, v]) => `${n}+${v}`).join(' ');
-    line(`Lv1 대비 ${diff || '증가 없음'}`); line(`등급 ${grade} ×${Sim.GRADE_GROWTH[grade] ?? 1} · 칭호 티어 T${tier} · 칭호 Lv ${tl}/3 (×${(1 + step * tl).toFixed(2)}, 10레벨마다 +${Math.round(step * 100)}%${tier ? '' : ' 공격·방어'})`);
+    line(`Lv1 대비 ${diff || '증가 없음'}`); line(`등급 ${grade} ×${Sim.GRADE_GROWTH[grade] ?? 1}`);
     for (const m of Sim.MILESTONES) line(`${lv >= m.lv ? '✔' : '·'} Lv${m.lv} ${m.name}  ${m.text(key)}`, lv < m.lv ? COLORS.dim : COLORS.silver);
     return;
   }
   if (hero) { const next = Sim.MILESTONES.find(m => m.lv > lv); line(`성장 ${Sim.MILESTONES.map(m => m.lv + (lv >= m.lv ? '✔' : '·')).join(' ')}${next ? ` → Lv${next.lv} ${next.name}${mobile ? '' : ` (${next.text(key)})`}` : ' — 모두 달성'}`); }
-  for (const t of Sim.titleDesc(sub, lv, mobile) || ['고유 효과 없음. 기본 병종과 특수기를 사용한다.']) line(t);
+  if (hero) for (const l of ownLines(key, Sim.growPath(g))) line(l.text, l.on ? COLORS.silver : COLORS.dim);
   if (unit.movingShot) line('기마궁술: 이동 중에도 원거리 공격 가능.');
   yy += 4; line(`특수기: ${unit.special ? `${SPECIAL[unit.special]?.name} — ${SPECIAL_EFFECT[unit.special] || '고유 행동'}` : '없음'}`, COLORS.goldSel);
   line(`주문: ${unit.spells?.length ? unit.spells.map(s => SPELL[s]?.name).filter(Boolean).join(' · ') : '없음'}`, COLORS.goldSel);
@@ -4006,7 +4008,7 @@ function corpsPanel(ci, side) {   // 군단 하나: 이름·전투력·도시·�
   }
   const at = !mobile && hoverId.startsWith(`roster:unit:${side}:`) ? +hoverId.split(':')[3] : sel, key = corps.units[at]; if (!key) return;   // 카드에 없는 능력치는 고른 사람(PC 는 가리킨 사람) 것만 정렬 버튼 옆에
   const g = corps.growth[at] || {}, st = shownStats(key, g), n = k => Math.round(st[k]), cls = namedRosterUnit(key) && Sim.growNodes(key, Sim.growPath(g)).pop(), body = `체력${n('maxHp')} 공격${n('atk')} 방어${n('df')}`, ward = `궁방${n('ad')} 술방${n('md')}`;
-  [`${Sim.U[key].name} · ${cls ? cls.name : CATEGORY_NAME[Sim.unitCategory(key)]}${titleOf(key) ? '·' + titleOf(key) : ''}${namedRosterUnit(key) ? '' : ' ' + gradeTag(Sim.validGrade(g.sg))}`, ...(mobile ? [body, ward] : [body + ' ' + ward])].forEach((t, i) => label(t, x + mb(281, 306), mb(583, 580) + i * mb(21, 29), i ? 13 : 14, i ? COLORS.silver : COLORS.gold, 'left', 296));
+  [`${Sim.U[key].name} · ${cls ? cls.name : CATEGORY_NAME[Sim.unitCategory(key)]}${namedRosterUnit(key) ? '' : ' ' + gradeTag(Sim.validGrade(g.sg))}`, ...(mobile ? [body, ward] : [body + ' ' + ward])].forEach((t, i) => label(t, x + mb(281, 306), mb(583, 580) + i * mb(21, 29), i ? 13 : 14, i ? COLORS.silver : COLORS.gold, 'left', 296));
 }
 function rosterPager(x) {   // 오른쪽 목록이 한 쪽을 넘칠 때만
   const n = rosterPages(), y = mb(564, 566), h = mb(42, TOUCH); if (n < 2) return;

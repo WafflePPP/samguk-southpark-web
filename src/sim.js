@@ -73,7 +73,7 @@ const ROLE_W = {
 };
 const ROLE_CAPTAIN = Object.fromEntries(Object.entries(ROLE_W).map(([r, w]) => [r, ROLE_REF.map((v, i) => Math.round(v * w[i]))]));   // 군단장급 병사(= 가상 대장·적 장수·적 군사)의 역할별 기준값
 const CAPTAIN = { warrior: ROLE_CAPTAIN['검'], cavalry: ROLE_CAPTAIN['기병'], archer: ROLE_CAPTAIN['궁병'], mage: ROLE_CAPTAIN['군사'], cleric: ROLE_CAPTAIN['치유'] };   // 호환용 별칭
-const HERO_ROLE = { dian: '방패' };   // 철벽 칭호와 맞춘 개별 역할
+const HERO_ROLE = { dian: '방패' };   // 방패 역할(개별 지정)
 const CLS_ROLE = { shield: '방패', cavalry: '기병', archer: '궁병', mage: '군사', cleric: '치유' };
 const roleOf = key => HERO_ROLE[key] || CLS_ROLE[U[key].cls] || (unitCategory(key) === 'spear' ? '창' : '검');
 // 레벨업 성장 가중 [AT, DF, AR 단계, DR 단계] (AR+DR=4). 이름 있는 장수만 — 일반 병사는 검 기준 그대로(명세 42 균형 유지)
@@ -118,7 +118,7 @@ U.jang.style = 'zhangliao';
 for (const k of ['xiahouyuan', 'xuhuang', 'yan', 'wen', 'gong']) Object.assign(U[k], { cls: 'cavalry', sp: 252, cd: 0.8, r: 15, aa: 8, special: 'dash', range: 0 });   // 참조 디자인에서 말에 탑승한 장수는 기병
 for (const k of ['xiahouyuan', 'gong']) Object.assign(U[k], { range: 270, movingShot: true });   // 기마궁병은 이동 중에도 원거리 공격
 for (const k of ['ecap', 'esage']) STAT5.forEach((f, i) => { U[k][f] = ROLE_CAPTAIN[roleOf(k)][i]; });
-// 조조는 SS 칭호·등급을 유지하되 다섯 기본 능력치 배율은 A(3)와 S(4) 사이 3.8 (명세 52: A 배율이면 S·A 검병장보다 약했고, 3.9 이상이면 SS 창병장을 완파).
+// 조조는 SS 등급을 유지하되 다섯 기본 능력치 배율은 A(3)와 S(4) 사이 3.8 (명세 52: A 배율이면 S·A 검병장보다 약했고, 3.9 이상이면 SS 창병장을 완파).
 const CAO_MUL = 3.8;
 for (const [k, x] of Object.entries(ELITE)) STAT5.forEach((f, i) => { U[k][f] = Math.round(ROLE_CAPTAIN[roleOf(k)][i] * (k === 'cao' ? CAO_MUL : x)); });
 const ROLE_AUX = {   // 보조 능력치는 등급과 무관한 역할 고정값(명세 17·51). 장수 개별 값이 없을 때만 쓴다
@@ -145,8 +145,7 @@ const TARGET_PRIORITY = {
   archer: { archer: 2, spear: 2, sword: 2, cavalry: 1, military: 1 },
   cavalry: { cavalry: 3, sword: 3, archer: 2, military: 2, spear: 1 }
 };
-const SUBCLASS = { yangchou: '살주', dongzhao: '충헌', yangfeng: '백파', tiankai: '유주검', yangang: '유주창', gongsunxu: '북평', guanjing: '유주모사', gongsunfan: '유주기', gongsundu: '요동왕', gongsunkang: '요동후', gongsungong: '요동검', gongsunyuan: '요동기', xuyou: '자원', xunchen: '우약', xinpi: '좌치', chenzhen: '효기참모', gaorou: '문혜', qianzhao: '자경', hanjuzi: '오소기도', suiyuanjin: '오소독장', zhaorui: '오소수장', zhangnan_yuan: '하북장남', lifu: '숙달', yinkui: '원씨사신', shenrong: '업성동문', jiaxu: '독사', caoang: '자수', caozhi: '자건', simalang: '백달', haozhao: '백도', wenpin: '중업', guan: '무신', dian: '철벽', cao: '간웅', lubu: '비장', zhao: '상승', jang: '전신', huang: '신궁', zhangfei: '만인적', machao: '금마초', hua: '효장', kong: '와룡', pangtong: '봉추', xun: '왕좌', chengong: '모주', diao: '경국', xia: '맹장', xuchu: '호치', liubei: '인덕', weiyan: '반골', jiangwei: '지용', lulingqi: '소비장', yan: '상장', wen: '용장', dong: '폭군', guo: '귀재', sima: '총호', yuan: '맹주', gao: '함진', zhanghe: '교변', xuhuang: '주아부', gong: '백마', lijue: '횡포', caopi: '세자', liushan: '후주', yuantan: '장자', fazheng: '기모', xiahouyuan: '신속', caoren: '천인', mizhu: '자중', lady_mi: '현덕부인', haomeng: '건장', yujin: '의중', yuejin: '선등', caohong: '복장', caozhen: '대사마', caoxiu: '천리구', yanyan: '노장', zangba: '태산', gaolan: '용건', quyi: '선등장', jushou: '충렬', tianfeng: '강직', shenpei: '정렬', caoxing: '명사', yuanxi: '중자', chenglian: '효기', songxian: '건위', weixu: '친장', houcheng: '마도', chunyuqiong: '오소', hanmeng: '맹진', jiangyiqu: '독장', guotu: '참모', fengji: '권모', mifang: '남군', zhangmiao: '진류후', zhangchao: '광릉장', zhangyang: '하내장', xuelan: '연주장', lifeng_lu: '성렴장', wangkai: '종사', yinli: '태산장', xusi: '설객', yuanshang: '삼공자', gaogan: '병주목', xinping: '별가', chenlin: '격문가', lvweihuang: '기주장', lvkuang: '여씨장형', lvxiang: '여씨장제', mayan: '하북장', zhangyi_yuan: '하북효장', jiaochu: '유주장', lvyang: '여씨도독', guoyuan: '하동장', lidian: '유아장', chengyu: '중덕', xunyou: '모주공달', manchong: '강직태수', liuye: '좌세', lvqian: '위장', guanping: '소관장', zhoucang: '충용', sunqian: '사신', jianyong: '설객헌화', sword: '보병(검)', shield: '방패병(검)', mage: '공격', emage: '공격', healer: '회복', esage: '법사', spear: '보병(창)', esword: '보병(검)', eshield: '방패병(창)', archer: '궁병', earcher: '궁병', cav: '기병', ecav: '기병', f_xian: '함진병', f_bing: '병주기병', f_nu: '선등강노', f_ji: '대극사', f_qing: '청주병', f_hubao: '호표기', f_bai: '백이병', f_dan: '단양병' };   // 칭호(명세 26). 이름 있는 장수는 TITLE_EFFECT 에 효과가 있다
-const RANK_ONLY_KEYS = ['yangchou', 'dongzhao', 'yangfeng', 'tiankai', 'yangang', 'gongsunxu', 'guanjing', 'gongsunfan', 'gongsundu', 'gongsunkang', 'gongsungong', 'gongsunyuan', 'xuyou', 'xunchen', 'xinpi', 'chenzhen', 'gaorou', 'qianzhao', 'hanjuzi', 'suiyuanjin', 'zhaorui', 'zhangnan_yuan', 'lifu', 'yinkui', 'shenrong', 'jiaxu', 'caoang', 'caozhi', 'simalang', 'haozhao', 'wenpin', 'caopi', 'liushan', 'yuantan', 'fazheng', 'xiahouyuan', 'caoren', 'mizhu', 'lady_mi', 'haomeng', 'yujin', 'yuejin', 'caohong', 'caozhen', 'caoxiu', 'yanyan', 'zangba', 'gaolan', 'quyi', 'jushou', 'tianfeng', 'shenpei', 'caoxing', 'yuanxi', 'chenglian', 'songxian', 'weixu', 'houcheng', 'chunyuqiong', 'hanmeng', 'jiangyiqu', 'guotu', 'fengji', 'mifang', 'zhangmiao', 'zhangchao', 'zhangyang', 'xuelan', 'lifeng_lu', 'wangkai', 'yinli', 'xusi', 'yuanshang', 'gaogan', 'xinping', 'chenlin', 'lvweihuang', 'lvkuang', 'lvxiang', 'mayan', 'zhangyi_yuan', 'jiaochu', 'lvyang', 'guoyuan', 'lidian', 'chengyu', 'xunyou', 'manchong', 'liuye', 'lvqian', 'guanping', 'zhoucang', 'sunqian', 'jianyong'];
+const SUBCLASS = { sword: '보병(검)', shield: '방패병(검)', mage: '공격', emage: '공격', healer: '회복', spear: '보병(창)', esword: '보병(검)', eshield: '방패병(창)', archer: '궁병', earcher: '궁병', cav: '기병', ecav: '기병', f_xian: '함진병', f_bing: '병주기병', f_nu: '선등강노', f_ji: '대극사', f_qing: '청주병', f_hubao: '호표기', f_bai: '백이병', f_dan: '단양병' };   // 병사의 세부 병과 이름 (장수의 칭호는 명세 116 에서 없앴다)
 // 표에 적힌 공격 병과별 최종 피해 배율.
 const CLASS_DAMAGE = { cavalry: { cavalry: 1, sword: 1.2, archer: 1, military: 1, spear: 0.8 }, sword: { sword: 1, spear: 1.2, archer: 1, military: 1, cavalry: 0.8 }, spear: { spear: 1, sword: 0.8, archer: 1, military: 1, cavalry: 1.2 }, archer: { archer: 1, sword: 1, spear: 1, cavalry: 1, military: 1 }, military: { military: 1, sword: 1, spear: 1, cavalry: 1, archer: 1 } };   // 상성: 기병>검병>창병>기병 (우위 ×1.2·열세 ×0.8), 궁병·군사는 우위·열세 없음 (사용자 지정, v0.1.363)
 // CLASS_DAMAGE 가 최종 피해 배율이다. 별도 우세 보너스를 겹치지 않는다.
@@ -218,50 +217,9 @@ for (const [k, T] of Object.entries(U)) {   // 배정: 창 장수 thrust · 검 
 }
 const TRAIT_TIME = 5, AURA_RANGE = 195;
 const ALL_STATS = ['atk', 'df', 'ad', 'md', 'aa', 'hr', 'sp', 'ar', 'dr'], STAT_NAME = { atk: '공격', df: '방어', ad: '궁방', md: '술방', aa: '회피', hr: '회복', sp: '기동', ar: '공효', dr: '방효' };
-// 칭호 효과 (명세 26). aura 반경 안 아군(cats 가 있으면 그 병종만) · passive 상시 · hp 기준 이하 진입 시 5초 버프 · dash 돌진 후 · onSpecial 특수기 발동 시 · skill 군사의 스킬 효율(마법 피해·쿨타임·치유량 %). 수치는 % (자기 능력치 곱).
-const TITLE_EFFECT = {
-  무신: { aura: { stats: ['atk', 'ad', 'md'], pct: 20 }, col: '#ffb347', glyph: 'atk' },
-  간웅: { aura: { stats: ALL_STATS, pct: 10 }, col: '#c78bff', glyph: 'all' },
-  함진: { aura: { stats: ['df'], pct: 10, cats: ['sword', 'spear'] }, col: '#9fdcff', glyph: 'guard' },
-  인덕: { aura: { stats: ['dr', 'hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' },
-  맹주: { aura: { stats: ['hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' },
-  철벽: { hp: { below: 0.3, mods: { ad: 30, md: 30, ar: 30 }, glyph: 'guard', col: '#9fdcff', text: '철벽 발동' } },
-  맹장: { hp: { below: 0.5, mods: { atk: 30 }, glyph: 'atk', col: '#ffd34d', text: '맹장 발동' } },
-  반골: { hp: { below: 0.5, mods: { atk: 20, sp: 10 }, glyph: 'atk', col: '#ffd34d', text: '반골 발동' } },
-  비장: { dash: { any: true, self: { atk: 30 }, foeFt: 10 } }, 전신: { dash: { any: true, foeFt: 10 } }, 상승: { dash: { any: true, self: { atk: 30 } } },
-  소비장: { dash: { any: true, self: { atk: 30 }, foeFt: 10, scale: 0.7 } },
-  금마초: { dash: { self: { sp: 20, atk: 15 } } }, 지용: { dash: { self: { ar: 15, dr: 15 }, glyph: 'guard', col: '#9fdcff' } }, 백마: { dash: { self: { sp: 15 } } },
-  신궁: { onSpecial: { volley: { self: { atk: 30 } } } }, 효장: { onSpecial: { thrust: { self: { atk: 20 } } } },
-  만인적: { onSpecial: { thrust: { foeFt: 10 } } }, 폭군: { onSpecial: { spin: { foeFt: 10 } } },
-  경국: { skill: { heal: 30, cd: 20 }, onSpecial: { bless: { foeFt: 10 } } },
-  와룡: { skill: { dmg: 30, cd: 20 } }, 봉추: { skill: { dmg: 20 } }, 왕좌: { skill: { cd: 15 } }, 모주: { skill: { dmg: 10, cd: 10 } }, 귀재: { skill: { dmg: 10 } },
-  호치: { passive: { df: 10, ad: 10 } }, 교변: { passive: { sp: 10, aa: 5 } }, 주아부: { passive: { df: 8, ad: 8 } }, 상장: { passive: { atk: 10 } }, 용장: { passive: { df: 10 } }, 총호: { passive: { md: 15, dr: 10 } }, 횡포: { passive: { atk: 5 } },
-};
-for (const key of RANK_ONLY_KEYS) TITLE_EFFECT[SUBCLASS[key]] = { rank: true };   // 신규 장수는 이번 리밸런싱에서 등급 능력치만 적용
-const modsText = (m, k = 1, tm = 1) => Object.entries(m).map(([s, v]) => STAT_NAME[s] + ' +' + +(v * k * (s === 'sp' ? 1 : tm)).toFixed(1) + '%').join(' ');   // tm: 칭호 레벨 배수 (sp 는 병종 개성이라 제외)
-// ---------- 칭호 티어 (명세 82 C): 효과 구조에서 계산한다. 3 군단형(aura) · 2 발동형(hp·dash·onSpecial) · 1 보조형(passive·skill) · 0 무명(rank 또는 효과 없음) ----------
-const TITLE_STEP = [0.01, 0.10, 0.06, 0.03];   // 칭호 레벨(Lv10·20·30 마다 +1)당 배수 증가. 약한 칭호일수록 크다(보정). 티어 0 은 칭호 수치가 없어 AT·DF 곱 (설계값)
-const tierMemo = {};
-const titleTier = name => tierMemo[name] ??= (T => !T || T.rank ? 0 : T.aura ? 3 : T.hp || T.dash || T.onSpecial ? 2 : T.passive || T.skill ? 1 : 0)(TITLE_EFFECT[name]);
-const titleLv = lv => Math.floor(Math.min(lv || 1, MAX_LEVEL) / 10);
-const titleMul = u => u.generic ? 1 : 1 + TITLE_STEP[titleTier(u.subclass)] * titleLv(u.lv);   // 일반 병사는 1
-function titleDesc(name, lv, compact = false) {   // 장수 상세에 쓰는 칭호 효과 문장. lv 를 주면 그 레벨의 값(`+20% → +21.8%`, compact 는 현재 값만)을 보인다
-  const T = TITLE_EFFECT[name], tl = lv ? titleLv(lv) : 0, m = 1 + TITLE_STEP[titleTier(name)] * tl, n = x => +x.toFixed(1), L = [];
-  if (!T) return tl ? [`칭호 성장: 공격·방어 +${tl}%${compact ? '' : ` (Lv${lv})`}.`] : null;
-  const pv = x => m === 1 ? String(n(x)) : compact ? String(n(x * m)) : n(x) + '% → +' + n(x * m);   // "+${pv}%" 로 쓴다
-  const mt = (mods, k = 1) => Object.entries(mods).map(([s, v]) => STAT_NAME[s] + ' +' + (s === 'sp' ? n(v * k) : pv(v * k)) + '%').join(' ');
-  const push = (s, scaled = true) => L.push(scaled && m !== 1 && !compact ? s.replace(/\.$/, ` (Lv${lv}).`) : s);   // compact(모바일)는 줄 수가 모자라 (Lv) 표기를 뺀다
-  if (T.rank) L.push('등급 능력치만 적용.' + (tl ? ` 칭호 성장: 공격·방어 +${tl}%${compact ? '' : ` (Lv${lv})`}.` : ''));
-  if (T.aura) push(`반경 ${AURA_RANGE}px 아군${T.aura.cats ? ' ' + T.aura.cats.map(x => CATEGORY_NAME[x]).join('·') : ''}의 ${T.aura.stats === ALL_STATS ? '전 능력' : T.aura.stats.map(x => STAT_NAME[x]).join('·')} +${pv(T.aura.pct)}%.`);
-  if (T.passive) push('상시 자신 ' + mt(T.passive) + '.');
-  if (T.hp) push(`체력 ${T.hp.below * 100}% 이하 진입 시 ${mt(T.hp.mods)} ${TRAIT_TIME}초.`);
-  if (T.dash) { const k = T.dash.scale || 1; if (T.dash.any) L.push('최소 거리 제한 없이 돌진. 근접(0칸)에서도 충격 발동.', '현재 바라보는 방향으로 제자리에서 6칸 돌진하며 경로 내 적을 밀쳐 빈칸으로 이동시키고 충격 피해 발동.'); const p = []; if (T.dash.self) p.push('돌진 후 ' + mt(T.dash.self, k) + ' ' + TRAIT_TIME + '초'); if (T.dash.foeFt) p.push('맞은 적 피로 +' + pv(T.dash.foeFt * k) + '% ' + TRAIT_TIME + '초'); if (p.length) push(p.join(' · ') + '.'); }
-  if (T.onSpecial) for (const [sp, o] of Object.entries(T.onSpecial)) push(`${SPECIAL[sp].name} 발동 시 ${[o.self && '자신 ' + mt(o.self) + ' ' + TRAIT_TIME + '초', o.foeFt && '주변 적 피로 +' + pv(o.foeFt) + '% ' + TRAIT_TIME + '초'].filter(Boolean).join(' · ')}.`);
-  if (T.skill) push('스킬 효율: ' + [T.skill.dmg && '술법 피해 +' + pv(T.skill.dmg) + '%', T.skill.cd && '쿨타임 −' + pv(T.skill.cd).replace('→ +', '→ −') + '%', T.skill.heal && '치유량 +' + pv(T.skill.heal) + '%'].filter(Boolean).join(' · ') + '.');
-  return L;
-}
+const modsText = m => Object.entries(m).map(([s, v]) => STAT_NAME[s] + ' +' + v + '%').join(' ');
 // ---------- 병종 성장 (명세 108): 이름 있는 장수만 Lv5 에 1차, Lv15 에 2차를 둘 중 하나씩 고른다. 수치는 모두 이 프로젝트의 설계값 ----------
-// 키는 고른 번호를 이은 글자: '0'·'1' = 1차, '00'~'11' = 2차(1차 효과도 그대로 남는다). 효과 구조는 칭호(TITLE_EFFECT)와 같고 병종 특화 값을 더 쓴다 (모두 %):
+// 키는 고른 번호를 이은 글자: '0'·'1' = 1차, '00'~'11' = 2차(1차 효과도 그대로 남는다). 수치는 모두 %. aura 반경 안 아군(cats 가 있으면 그 병종만) · passive 상시 · hp 기준 이하 진입 시 5초 · dash 돌진 뒤(any: 붙어 있어도 돌진해 경로의 적을 민다) · onSpecial 특수기 뒤 · skill 술법 피해·치유·쿨타임 ·
 //   power 특수기 위력 · vs/ward 그 병종에게 주는/받는 피해 · finish 약해진 적에게 주는 피해 · far 관통창이 한 칸 멀어질 때마다 위력 · fall 화살 거리 감쇠 완화 · pierce 적 궁방 무시 · arrowFt 다발사격에 맞은 적 피로 · corpsFt 군단 피로 쌓임 감소
 // 병종의 성격은 바꾸지 않는다: 사거리·이동 속도·공격 간격·특수기 종류와 범위·주문 목록·상성 관계는 이 표에 넣지 않는다 (명세 82 §4 불변 목록).
 const GROW_LV = [5, 15], GROW_WEAK = 0.4, GUARD_COL = '#9fdcff';
@@ -307,10 +265,50 @@ const GROW = {
     '11': { name: '위무관', corpsFt: 25 },
   },
 };
+// ---------- 장수 고유 효과 (명세 116): 장수마다 다른 효과가 병종 성장에 붙는다. 어느 길을 골라도 1차에 열리고 2차에 강해진다. 예전 칭호(명세 26)의 효과이고 수치는 설계값 ----------
+const OWN = {
+  guan: { aura: { stats: ['atk', 'ad', 'md'], pct: 20 }, col: '#ffb347', glyph: 'atk' },   // 관우
+  gao: { aura: { stats: ['df'], pct: 10, cats: ['sword', 'spear'] }, col: GUARD_COL, glyph: 'guard' },   // 고순
+  yuan: { aura: { stats: ['hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' },   // 원소
+  cao: { aura: { stats: ALL_STATS, pct: 10 }, col: '#c78bff', glyph: 'all' },   // 조조
+  liubei: { aura: { stats: ['dr', 'hr'], pct: 10 }, col: '#7dff9a', glyph: 'heal' },   // 유비
+  dian: { hp: { below: 0.3, mods: { ad: 30, md: 30, ar: 30 }, glyph: 'guard', col: GUARD_COL } },   // 전위
+  xia: { hp: { below: 0.5, mods: { atk: 30 }, glyph: 'atk', col: '#ffd34d' } },   // 하후돈
+  weiyan: { hp: { below: 0.5, mods: { atk: 20, sp: 10 }, glyph: 'atk', col: '#ffd34d' } },   // 위연
+  zhao: { dash: { any: true, self: { atk: 30 } } },   // 조운
+  lubu: { dash: { any: true, self: { atk: 30 }, foeFt: 10 } },   // 여포
+  jang: { dash: { any: true, foeFt: 10 } },   // 장료
+  gong: { dash: { self: { sp: 15 } } },   // 공손찬
+  lulingqi: { dash: { any: true, self: { atk: 21 }, foeFt: 7 } },   // 여령기
+  machao: { dash: { self: { sp: 20, atk: 15 } } },   // 마초
+  jiangwei: { dash: { self: { ar: 15, dr: 15 }, glyph: 'guard', col: GUARD_COL } },   // 강유
+  huang: { onSpecial: { volley: { self: { atk: 30 } } } },   // 황충
+  diao: { skill: { heal: 30, cd: 20 }, onSpecial: { bless: { foeFt: 10 } } },   // 초선
+  hua: { onSpecial: { thrust: { self: { atk: 20 } } } },   // 화웅
+  dong: { onSpecial: { spin: { foeFt: 10 } } },   // 동탁
+  zhangfei: { onSpecial: { thrust: { foeFt: 10 } } },   // 장비
+  kong: { skill: { dmg: 30, cd: 20 } },   // 제갈량
+  xun: { skill: { cd: 15 } },   // 순욱
+  yan: { passive: { atk: 10 } },   // 안량
+  wen: { passive: { df: 10 } },   // 문추
+  guo: { skill: { dmg: 10 } },   // 곽가
+  zhanghe: { passive: { sp: 10, aa: 5 } },   // 장합
+  xuhuang: { passive: { df: 8, ad: 8 } },   // 서황
+  xuchu: { passive: { df: 10, ad: 10 } },   // 허저
+  sima: { passive: { md: 15, dr: 10 } },   // 사마의
+  lijue: { passive: { atk: 5 } },   // 이각
+  chengong: { skill: { dmg: 10, cd: 10 } },   // 진궁
+  pangtong: { skill: { dmg: 20 } },   // 방통
+};
+const OWN_ETC = [{ passive: { atk: 1, df: 1 } }, { passive: { atk: 3, df: 3 } }];   // 표에 없는 장수 (1차, 2차)
+const ownUp = f => f.aura ? 1.09 : f.hp || f.dash || f.onSpecial ? 1.18 : 1.3;   // 2차 배수: 예전 칭호 레벨이 Lv30 에 닿던 값. 이동 속도와 발동 조건은 그대로 (조조의 오라만 모든 능력치가 한 수치라 이동 속도도 11%)
+const ownScale = (o, m, k) => typeof o === 'number' ? k === 'sp' || k === 'below' ? o : Math.round(o * m) : !o || typeof o !== 'object' || Array.isArray(o) ? o : Object.fromEntries(Object.entries(o).map(([x, v]) => [x, ownScale(v, m, x)]));
+const OWN_GROW = Object.fromEntries(Object.keys(U).filter(k => !U[k].generic).map(k => [k, (OWN[k] ? [OWN[k], ownScale(OWN[k], ownUp(OWN[k]))] : OWN_ETC).map(f => ({ ...f, name: U[k].name + ' 고유', own: true }))]));
 const growOpen = lv => GROW_LV.filter(x => (lv || 1) >= x).length;   // 이 레벨까지 열린 성장 단계 수
 const growPath = g => (/^[01]{0,2}$/.exec((g && g.path) || '') || [''])[0].slice(0, growOpen(g && g.lv));   // 저장된 선택. 깨진 값이나 레벨보다 앞선 단계는 무시한다
 const growReady = g => growPath(g).length < growOpen(g && g.lv) ? growPath(g).length + 1 : 0;   // 지금 고를 수 있는 단계 (1·2, 없으면 0)
 const growNodes = (key, path) => [...path].map((_, i) => GROW[unitCategory(key)][path.slice(0, i + 1)]);
+const growFx = (key, path) => path ? [OWN_GROW[key][path.length - 1], ...growNodes(key, path)] : [];   // 장수에게 걸리는 성장 효과 전부: 고유 효과 + 고른 길
 function autoGrow(key, lv, path = '', max = 2) {   // 적·동맹 장수의 길 (max: 지금 허용된 단계 수): 돌진형은 첫째, 신중형은 둘째, 나머지는 이름으로 정해 같은 장수는 늘 같은 길을 간다. 이미 고른 단계는 지킨다
   let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   while (path.length < Math.min(max, growOpen(lv))) path += path ? h >> 4 & 1 : TEMPER[key] === 'rush' ? 0 : TEMPER[key] === 'timid' ? 1 : h & 1;
@@ -318,27 +316,29 @@ function autoGrow(key, lv, path = '', max = 2) {   // 적·동맹 장수의 길 
 }
 const growSum = (u, k, sub) => { let n = 0; if (u && u.grow) for (const f of u.grow) n += (sub ? f[k] && f[k][sub] : f[k]) || 0; return n; };   // 유닛이 가진 병종 성장 효과 한 항목의 합 (병사는 grow 가 없다)
 const growHit = (a, t) => (1 + (growSum(a, 'vs', t.category) + (t.hp <= t.maxHp * GROW_WEAK ? growSum(a, 'finish') : 0)) / 100) * (1 - growSum(t, 'ward', a.category) / 100);
-function growDesc(key, path) {   // 한 단계의 효과 문구 목록 (장수 상세·전투 정보). path 의 마지막 글자가 그 단계
-  const cat = unitCategory(key), f = GROW[cat][path], sp = { cavalry: '돌진', sword: '회전참', spear: '관통창', archer: '다발사격', military: '술법' }[cat], L = [], join = (m, s = '+') => Object.entries(m).map(([k, v]) => `${STAT_NAME[k]} ${s}${v}%`).join(' · ');
+const growDesc = (key, path) => fxDesc(key, GROW[unitCategory(key)][path]), ownDesc = (key, stage) => fxDesc(key, OWN_GROW[key][stage - 1]);   // 한 단계의 효과 문구 목록 (장수 상세): 고른 길 / 고유 효과(stage 1·2)
+function fxDesc(key, f) {
+  const cat = unitCategory(key), sp = { cavalry: '돌진', sword: '회전참', spear: '관통창', archer: '다발사격', military: f.onSpecial ? SPECIAL[U[key].special].name : '술법' }[cat], L = [], join = (m, s = '+') => Object.entries(m).map(([k, v]) => `${STAT_NAME[k]} ${s}${v}%`).join(' · ');
   if (f.power) L.push(`${sp} 위력 +${f.power}%`);
   if (f.far) L.push(`${sp} 먼 칸 위력 한 칸마다 +${f.far}%`);
   if (f.fall) L.push(`멀리 쏠 때 위력 손실 −${f.fall}%`);
   if (f.pierce) L.push(`적 궁방 ${f.pierce}% 무시`);
-  if (f.skill && f.skill.dmg) L.push(`술법 피해·치유량 +${f.skill.dmg}%`);
-  if (f.skill && f.skill.cd) L.push(`${sp} 쿨타임 −${f.skill.cd}%`);
+  if (f.dash && f.dash.any) L.push('붙어 있어도 돌진 · 경로의 적을 밀침');
+  if (f.skill) { const { dmg, heal, cd } = f.skill; if (dmg && dmg === heal) L.push(`술법 피해·치유량 +${dmg}%`); else { if (dmg) L.push(`술법 피해 +${dmg}%`); if (heal) L.push(`치유량 +${heal}%`); } if (cd) L.push(`${cat === 'military' ? '술법' : sp} 쿨타임 −${cd}%`); }
   for (const [k, v] of Object.entries(f.vs || {})) L.push(`${CATEGORY_NAME[k]}에게 주는 피해 +${v}%${f.ward && f.ward[k] ? ` · 받는 피해 −${f.ward[k]}%` : ''}`);
   if (f.finish) L.push(`체력 ${GROW_WEAK * 100}% 이하 적에게 주는 피해 +${f.finish}%`);
-  const own = f.dash && f.dash.self || f.onSpecial && Object.values(f.onSpecial)[0].self;
+  const act = f.onSpecial && Object.values(f.onSpecial)[0], own = f.dash && f.dash.self || act && act.self;
   if (own) L.push(`${sp} 뒤 ${TRAIT_TIME}초 ${join(own)}`);
   if (f.dash && f.dash.foeFt || f.arrowFt) L.push(`${sp}에 맞은 적 ${TRAIT_TIME}초 피로 +${f.arrowFt || f.dash.foeFt}%`);
+  if (act && act.foeFt) L.push(`${sp} 뒤 주변 적 ${TRAIT_TIME}초 피로 +${act.foeFt}%`);
   if (f.hp) L.push(`체력 ${f.hp.below * 100}% 이하 진입 시 ${TRAIT_TIME}초 ${join(f.hp.mods)}`);
-  if (f.aura) L.push(`반경 ${Math.floor(AURA_RANGE / TILE)}칸 아군${f.aura.cats ? ' ' + f.aura.cats.map(c => CATEGORY_NAME[c]).join('·') : ''} ${f.aura.stats.map(s => STAT_NAME[s]).join('·')} +${f.aura.pct}%`);
+  if (f.aura) L.push(`반경 ${Math.floor(AURA_RANGE / TILE)}칸 아군${f.aura.cats ? ' ' + f.aura.cats.map(c => CATEGORY_NAME[c]).join('·') : ''} ${f.aura.stats === ALL_STATS ? '모든 능력치' : f.aura.stats.map(s => STAT_NAME[s]).join('·')} +${f.aura.pct}%`);
   if (f.corpsFt) L.push(`군단 피로 쌓임 −${f.corpsFt}%`);
   if (f.passive) L.push(`상시 ${join(f.passive)}`);
   return L;
 }
-const dashAny = u => !!((TITLE_EFFECT[u.subclass] || {}).dash || {}).any;
-const skillPct = (u, k) => Math.min(k === 'cd' ? 60 : 300, (((TITLE_EFFECT[u.subclass] || {}).skill || {})[k] || 0) * titleMul(u) + (k === 'cd' ? lvCdPct(u) : 0) + growSum(u, 'skill', k));   // 칭호 값 × 칭호 레벨 배수 + Lv20 마일스톤(cd) + 병종 성장, 합계 상한 cd 60%·그 밖 300%
+const dashAny = u => !!u.grow && u.grow.some(f => f.dash && f.dash.any);
+const skillPct = (u, k) => Math.min(k === 'cd' ? 60 : 300, (k === 'cd' ? lvCdPct(u) : 0) + growSum(u, 'skill', k));   // Lv20 마일스톤(cd) + 병종 성장(고유 효과 포함), 합계 상한 cd 60%·그 밖 300%
 
 // 군단 편성. 한 군단 = 부대 1개, 최대 18명(군단장 1명 + 나머지).
 // at = 진형 중심 타일. 적 군단은 trig 조건(접근·시간·다른 군단 붕괴)이 되면 wait → advance
@@ -549,7 +549,7 @@ function createBattle(seed = 1, opts = {}) {
         aa: G.aa ?? T.aa, hr: G.hr ?? T.hr, ar: G.ar ?? 100, dr: G.dr ?? 100, item: !T.generic && ITEMS[G.item] && (!ITEMS[G.item].owner || ITEMS[G.item].owner === key) ? G.item : null, named: !T.generic && !T.name.startsWith('적 '), generic: !!T.generic, sg: T.generic ? validGrade(G.sg) : null, rosterSlot, originTeam: d.team, forceId: d.forceId, growPath: T.generic ? '' : growPath(G), grow: null, surrenderChecked: false, lastHurt: -99, shield: !!T.shield, special: T.special || (T.cls === 'cavalry' ? 'dash' : null), spT: 0, spells: T.spells || [], fanatic: !!(T.fanatic || d.commander), isLeader: key === leaderKey,
         face: d.team === 'player' ? -Math.PI / 2 : Math.PI / 2, order: { type: 'idle' }, slot: { dx: tx - d.at[0], dy: ty - d.at[1] }, claim: -1, claimT: 0, repathT: 0, path: null, pathGoal: -1, waitT: 0, stuck: 0, thinkT: rnd() * 0.3, flash: 0, anim: 0, stun: 0, dashQ: null, knockQ: null, passT: 0, attackT: -1e9, atkBuffT: 0, guardBuffT: 0, ftDebuffT: 0, ironwallUsed: false, dead: false, out: reserve, reserve, retreated: false, fled: false, moving: false, autoCharge: false, manual: false };
       if (u.item) for (const k of ITEM_STATS) u[k] += itemOf(u.item)[k] || 0;
-      if (u.named) u.grow = growNodes(key, d.team === 'enemy' || d.ally ? autoGrow(key, u.lv, u.growPath, opts.aiGrow) : u.growPath);   // 명세 108: 적·동맹은 알아서 고르고(opts.aiGrow 단계까지), 내 장수는 고른 것만 (전투 중 오른 레벨은 다음 전투부터)
+      if (u.named) u.grow = growFx(key, d.team === 'enemy' || d.ally ? autoGrow(key, u.lv, u.growPath, opts.aiGrow) : u.growPath);   // 명세 108: 적·동맹은 알아서 고르고(opts.aiGrow 단계까지), 내 장수는 고른 것만 (전투 중 오른 레벨은 다음 전투부터)
       u.spellSel = 0; u.ctrlIn = null; u.root = 0; u.hitT = 0; u.hitAng = 0; u.hitMag = 1;
       if (!reserve) S.occ[ti(tx, ty)] = u.id; S.units.push(u); A.units.push(u); if (u.isLeader) A.leader = u;
     });
@@ -572,16 +572,13 @@ const live = u => !u.dead && !u.out;
 let cur = null;   // step() 중인 전투 (phys 의 난수용)
 function combatStat(S, u, key) {
   let value = u[key]; if (!S || !Number.isFinite(value)) return value;
-  const TE = TITLE_EFFECT[u.subclass], tm = key === 'sp' ? 1 : titleMul(u);   // 명세 82 C: 칭호 수치는 칭호 레벨 배수(titleMul)로 자란다. sp(이동 속도)는 병종 개성이라 배수 제외
-  if (TE && TE.passive && TE.passive[key]) value *= 1 + TE.passive[key] * tm / 100;
-  if (u.grow) value *= 1 + growSum(u, 'passive', key) / 100;   // 명세 108 병종 성장
-  if (tm !== 1 && titleTier(u.subclass) === 0 && (key === 'atk' || key === 'df')) value *= tm;   // 티어 0(무명): 칭호 수치가 없으니 AT·DF 곱
-  if (u.buffs) for (const b of u.buffs) if (b.mods[key]) value *= 1 + b.mods[key] / 100 * (key === 'sp' ? b.sc ?? b.mul : b.mul);
+  if (u.grow) value *= 1 + growSum(u, 'passive', key) / 100;   // 명세 108·116 병종 성장
+  if (u.buffs) for (const b of u.buffs) if (b.mods[key]) value *= 1 + b.mods[key] / 100;
   if (u.dismounted) { if (key === 'aa') value += DISMOUNT.aa; else if (key === 'sp') value *= DISMOUNT.sp; }   // 명세 97 §8 병종 전환
   if (u.meleeMode && key === 'atk') value *= MELEE_MODE_ATK;
   const L = LEAD_KEYS[key] && u.army && u.army.leader; if (L && L !== u && live(L)) value *= 1 + leadPct(L, key) / 100;   // 명세 97 §6 리더쉽: 군단장이 전장에 있으면 군단원 AT·DF·AR·DR 가산
   const C = u.army && u.army.court; if (C && C[key]) value *= 1 + C[key] / 100;   // 명세 105 관직: 대장군(AT)·거기장군(DF) 가산
-  let got = null; for (const a of S.units) if (a !== u && live(a) && a.team === u.team && dist(a, u) <= AURA_RANGE) { const A = (TITLE_EFFECT[a.subclass] || {}).aura; if (A && A.stats.includes(key) && (!A.cats || A.cats.includes(u.category))) value *= 1 + A.pct * (key === 'sp' ? 1 : titleMul(a)) / 100; if (a.grow) for (const { aura: G } of a.grow) if (G && !(got && got.has(G)) && G.stats.includes(key) && (!G.cats || G.cats.includes(u.category))) { (got ||= new Set()).add(G); value *= 1 + G.pct / 100; } }   // 같은 병종 성장 오라는 여러 장수가 있어도 한 번만
+  let got = null; for (const a of S.units) if (a !== u && live(a) && a.team === u.team && dist(a, u) <= AURA_RANGE) { if (a.grow) for (const { aura: G } of a.grow) if (G && !(got && got.has(G)) && G.stats.includes(key) && (!G.cats || G.cats.includes(u.category))) { (got ||= new Set()).add(G); value *= 1 + G.pct / 100; } }   // 같은 병종 성장 오라는 여러 장수가 있어도 한 번만
   return value;
 }
 const mitigate = (a, d) => a * a / (a + Math.max(0, d));   // 공격 a 가 방어 d 를 만났을 때의 유효 공격 (방어가 같으면 절반)
@@ -590,9 +587,9 @@ function text(S, x, y, s, col, k = 'sys') { S.texts.push({ x, y, s, col, t: 1.0,
 function notice(S, team, text) { S.events.push({ type: 'notice', team, text }); }
 function dialogue(S, u, text) { S.events.push({ type: 'dialogue', unitId: u.id, team: u.team, key: u.key, speaker: u.name, text }); }
 function buffFx(S, u, glyph, col) { S.fx.push({ kind: 'buff', glyph, x: u.x, y: u.y, r: u.r, col, t: 0.9, max: 0.9 }); }   // 버프·디버프·회복이 걸릴 때 유닛 위에 뜨는 이펙트 (glyph: atk ▲ / guard 방패 / down ▼ / heal +)
-// 범위 버프(오라, TITLE_EFFECT.aura): 범위에 들어오면 이펙트, 있는 동안은 u.auraOn[칭호] 표시. 능력치 계산(combatStat)과 같은 조건.
-const AURAS = Object.fromEntries([...Object.entries(TITLE_EFFECT), ...Object.values(GROW).flatMap(t => Object.values(t).map(f => [f.name, f]))].filter(([, t]) => t.aura));   // 칭호·병종 성장의 오라 (이름 → 효과)
-const aurasOf = u => [u.subclass, ...(u.grow || []).map(f => f.name)].filter(n => AURAS[n]);
+// 범위 버프(병종 성장의 aura): 범위에 들어오면 이펙트, 있는 동안은 u.auraOn[이름] 표시. 능력치 계산(combatStat)과 같은 조건.
+const AURAS = Object.fromEntries([...Object.values(OWN_GROW).map(g => g[0]), ...Object.values(GROW).flatMap(t => Object.values(t))].filter(f => f.aura).map(f => [f.name, f]));   // 고유 효과와 병종 성장의 오라 (이름 → 효과)
+const aurasOf = u => (u.grow || []).map(f => f.name).filter(n => AURAS[n]);
 function updateAuras(S) {
   const bearers = S.units.filter(b => live(b) && aurasOf(b).length); if (!bearers.length && !S.units.some(u => u.auraOn && Object.values(u.auraOn).some(Boolean))) return;
   for (const u of S.units) {
@@ -605,13 +602,13 @@ function updateAuras(S) {
     }
   }
 }
-// 칭호 버프(발동형)와 적 FT 디버프
-function addBuff(S, u, id, mods, glyph, col, scale = 1, tm = 1, up = 4) {   // scale: 칭호 자체 배율(소비장 0.7) · tm: 칭호 레벨 배수(명세 82 C, sp 는 곱하지 않는다) · up: 글자 높이(칭호와 병종 성장이 함께 발동할 때 겹치지 않게)
-  const mul = scale * tm; u.buffs = u.buffs || []; const old = u.buffs.find(b => b.id === id);
-  if (old) { old.t = TRAIT_TIME; old.mods = mods; old.mul = mul; old.sc = scale; old.glyph = glyph; old.col = col; } else u.buffs.push({ id, t: TRAIT_TIME, mods, mul, sc: scale, glyph, col });
-  buffFx(S, u, glyph, col); text(S, u.x, u.y - u.r * up, modsText(mods, scale, tm), col, 'buff');
+// 병종 성장의 발동 버프와 적 피로 디버프
+function addBuff(S, u, f, mods, glyph, col) {   // f: 버프를 준 성장 효과. 고유 효과와 고른 길은 따로 걸리고, 함께 발동해도 글자가 겹치지 않게 높이를 달리한다
+  const id = f.own ? 'own' : 'grow', b = { id, t: TRAIT_TIME, mods, glyph, col }, old = (u.buffs ||= []).find(x => x.id === id);
+  if (old) Object.assign(old, b); else u.buffs.push(b);
+  buffFx(S, u, glyph, col); text(S, u.x, u.y - u.r * (f.own ? 4 : 6), modsText(mods), col, 'buff');
 }
-function foeFt(S, e, amt, scale = 1) { e.ftDebuffT = TRAIT_TIME; e.ftDebuffAmt = amt * scale; buffFx(S, e, 'down', '#ff9a4a'); text(S, e.x, e.y - e.r * 4, '피로 +' + +(amt * scale).toFixed(1) + '%', '#ff9a4a', 'buff'); }
+function foeFt(S, e, amt) { e.ftDebuffT = TRAIT_TIME; e.ftDebuffAmt = amt; buffFx(S, e, 'down', '#ff9a4a'); text(S, e.x, e.y - e.r * 4, `피로 +${amt}%`, '#ff9a4a', 'buff'); }
 function ring(S, x, y, r, col, t = 0.4) { S.fx.push({ kind: 'ring', x, y, r, col, t, max: t }); }
 function release(S, u) {   // 점유 중인 칸(출발·도착)을 비운다
   const p = u.mv && u.mv.swap;   // 맞바꾸던 상대가 쓰러지거나 떠나면, 남은 쪽은 그 칸으로 가는 보통 이동으로 바꾸고 도착 칸을 바로 점유한다 (아니면 빈 칸으로 보여 다른 유닛이 겹쳐 들어온다)
@@ -873,14 +870,14 @@ function sweepFoes(S, u, dx, dy, fx = true) {   // 인접 8칸 중 정면 쪽 �
 }
 function useSpecial(S, u, x, y) {
   if (!live(u) || !u.special || u.spT > 0 || u.stun > 0 || u.dashQ || u.knockQ) return false;
-  cur = S; const titleDash = u.special === 'dash' && dashAny(u), sp = SPECIAL[u.special], pw = 1 + growSum(u, 'power') / 100; let ang = titleDash ? u.face : Math.atan2(y - u.y, x - u.x);
+  cur = S; const pushDash = u.special === 'dash' && dashAny(u), sp = SPECIAL[u.special], pw = 1 + growSum(u, 'power') / 100; let ang = pushDash ? u.face : Math.atan2(y - u.y, x - u.x);
   if (u.special === 'spin') aoe(S, u, u.x, u.y, 80, e => hurt(S, u, e, phys(u, e, 2.2 * pw)), '#ffd34d');
-  else if (u.special === 'dash') {   // 칭호 돌진은 6칸 경로의 적을 밀며 통과, 일반 돌진은 빈 칸으로 최대 6칸
-    const dx = Math.round(Math.cos(ang)), dy = Math.round(Math.sin(ang)), titled = titleDash, q = []; let cx = u.tx, cy = u.ty;
+  else if (u.special === 'dash') {   // 미는 돌진(dash.any)은 6칸 경로의 적을 밀며 통과, 일반 돌진은 빈 칸으로 최대 6칸
+    const dx = Math.round(Math.cos(ang)), dy = Math.round(Math.sin(ang)), titled = pushDash, q = []; let cx = u.tx, cy = u.ty;
     if ((!dx && !dy) || u.mv) return false;
     while (q.length < 6) { const nx = cx + dx, ny = cy + dy; if (!okTile(S, nx, ny) || !diagOk(S, cx, cy, dx, dy)) break; const o = S.units[S.occ[ti(nx, ny)] - 1]; if (o && (!titled || !live(o) || o.team === u.team)) break; q.push({ tx: nx, ty: ny }); cx = nx; cy = ny; }
     if (!q.length) return false;
-    u.dashQ = q; u.dashDir = [dx, dy]; u.dashMoved = 0; u.dashPushes = 0; u.titleDash = titled; u.dashHit = titled ? new Set() : null; ring(S, u.x, u.y, 30, '#7fd0ff', 0.3);
+    u.dashQ = q; u.dashDir = [dx, dy]; u.dashMoved = 0; u.dashPushes = 0; u.pushDash = titled; u.dashHit = titled ? new Set() : null; ring(S, u.x, u.y, 30, '#7fd0ff', 0.3);
   }
   else if (THRUST_MUL[u.special] || u.special === 'sweep') {   // 격자 특수기: 8방향 정면 직선 관통(thrust/pike) · 전방 180° 5칸(sweep). 아군은 칸만 차지하고 피해 없음
     const [dx, dy] = dir8(ang); ang = Math.atan2(dy, dx);
@@ -889,9 +886,7 @@ function useSpecial(S, u, x, y) {
   else if (u.special === 'heavy') shoot(S, u, x, y, 1, 0, { big: true, dmgMul: HEAVY_MUL });
   else if (u.special === 'volley') for (let k = 0; k < VOLLEY.n; k++) shoot(S, u, x, y, VOLLEY.mul * pw, (k - (VOLLEY.n - 1) / 2) * VOLLEY.step, { ft: growSum(u, 'arrowFt') });
   else if (u.special === 'bless') { for (const e of S.units) if (live(e) && e.team === u.team && dist(e, u) <= 150) { const h = Math.round(e.maxHp * 0.3 * (1 + skillPct(u, 'heal') / 100)); healTo(u, e, h); e.ft = Math.max(0, e.ft - 20); text(S, e.x, e.y - e.r * 4, '+' + h, '#7dff9a', 'buff'); buffFx(S, e, 'heal', '#7dff9a'); } ring(S, u.x, u.y, 150, '#7dff9a', 0.6); }
-  const OS = ((TITLE_EFFECT[u.subclass] || {}).onSpecial || {})[u.special];
-  if (OS) { const tm = titleMul(u); if (OS.self) addBuff(S, u, 'special', OS.self, 'atk', '#ffd34d', 1, tm); if (OS.foeFt) for (const e of S.units) if (live(e) && e.team !== u.team && dist(e, u) <= (u.special === 'bless' ? 150 : 100)) foeFt(S, e, OS.foeFt, tm); }
-  if (u.grow) for (const f of u.grow) { const G = f.onSpecial && f.onSpecial[u.special]; if (G) addBuff(S, u, 'grow', G.self, 'atk', '#ffd34d', 1, 1, 6); }
+  if (u.grow) for (const f of u.grow) { const G = f.onSpecial && f.onSpecial[u.special]; if (!G) continue; if (G.self) addBuff(S, u, f, G.self, 'atk', '#ffd34d'); if (G.foeFt) for (const e of S.units) if (live(e) && e.team !== u.team && dist(e, u) <= (u.special === 'bless' ? 150 : 100)) foeFt(S, e, G.foeFt); }
   u.spT = sp.cd * (1 - skillPct(u, 'cd') / 100); u.attackT = S.t; u.anim = 0.4; u.actionKind = u.special === 'heavy' ? 'attack' : u.special; u.face = ang; tire(u, 'special');   // heavy: art.js 가 아직 모르는 키라 일반 사격 자세를 재사용(명세 79 §4, 전용 자세는 Codex)
   return true;
 }
@@ -1265,16 +1260,14 @@ function promoteIdle(S, u) {   // 자동·동맹의 idle→charge 승격. 이동
   const o = u.order;
   if (o.type === 'idle' && ((S.auto && u.team === 'player' && !u.manual) || u.army.state === 'advance' || u.army.ally)) { u.order = { type: 'charge' }; u.autoCharge = u.team === 'player' && !u.army.ally; }
 }
-function lowHp(S, u, H, flag, id, tm, up = 4) {   // 체력이 기준 아래로 떨어진 순간 한 번 발동하고, 다시 올라가면 풀린다 (칭호·병종 성장 공용)
-  if (u.hp > u.maxHp * H.below) { u[flag] = false; return; } if (u[flag]) return;
-  u[flag] = true; addBuff(S, u, id, H.mods, H.glyph, H.col, 1, tm, up); text(S, u.x, u.y - u.r * (up + 1), H.text, H.col, 'buff'); ring(S, u.x, u.y, 36, H.col, 0.5);
+function lowHp(S, u, f) {   // 체력이 기준 아래로 떨어진 순간 한 번 발동하고, 다시 올라가면 풀린다
+  const H = f.hp, flag = f.own ? 'ownTrig' : 'growTrig'; if (u.hp > u.maxHp * H.below) { u[flag] = false; return; } if (u[flag]) return;
+  u[flag] = true; addBuff(S, u, f, H.mods, H.glyph, H.col); text(S, u.x, u.y - u.r * (f.own ? 5 : 7), H.text || '고유 효과 발동', H.col, 'buff'); ring(S, u.x, u.y, 36, H.col, 0.5);
 }
-function dashFoe(S, u, e) {   // 돌진에 맞은 적의 피로: 칭호 + 병종 성장
-  const D = (TITLE_EFFECT[u.subclass] || {}).dash, n = (D && D.foeFt ? D.foeFt * (D.scale || 1) * titleMul(u) : 0) + growSum(u, 'dash', 'foeFt'); if (n && live(e)) foeFt(S, e, n);
-}
+function dashFoe(S, u, e) { const n = growSum(u, 'dash', 'foeFt'); if (n && live(e)) foeFt(S, e, n); }   // 돌진에 맞은 적의 피로
 function updateUnit(S, u, dt) {
   u.cdT -= dt; u.spT -= dt; u.root -= dt; u.hitT -= dt; u.flash -= dt; u.anim -= dt; u.waitT -= dt; u.repathT -= dt; u.thinkT -= dt; u.passT -= dt; u.kiteT = (u.kiteT || 0) - dt; u.ftDebuffT -= dt; if (u.buffs) { for (const b of u.buffs) b.t -= dt; u.buffs = u.buffs.filter(b => b.t > 0); } u.moving = false;
-  const HT = (TITLE_EFFECT[u.subclass] || {}).hp; if (HT) lowHp(S, u, HT, 'hpTrig', 'hp', titleMul(u)); if (u.grow) for (const f of u.grow) if (f.hp) lowHp(S, u, f.hp, 'growTrig', 'grow', 1, 6);
+  if (u.grow) for (const f of u.grow) if (f.hp) lowHp(S, u, f);
   if (!u.mv && !u.dashQ && !u.knockQ && u.anim <= 0 && u.hitT <= 0 && S.t - u.lastHurt > 3 && u.hp < u.maxHp) healTo(u, u, u.maxHp * combatStat(S, u, 'hr') * 0.001 * dt * (u.dying ? DYING_REGEN : 1));   // HR: 서 있는 동안 체력이 조금씩 찬다 (빈사 중 ×3, 명세 97 §3)
   if (u.maxMp && u.mp < u.maxMp) u.mp = Math.min(u.maxMp, u.mp + 0.6 * dt);
   u.ft = Math.max(0, u.ft - FT.recover * FT.eff / BATTLE_X * dt);
@@ -1284,7 +1277,7 @@ function updateUnit(S, u, dt) {
   if (u.knockQ) { const n = u.knockQ.shift(); if (n && !S.occ[ti(n.tx, n.ty)]) { beginStep(S, u, n.tx, n.ty, 0.08); advanceMove(S, u, 0); return; } u.knockQ = null; return; }
   if (u.dashQ) {
     const n = u.dashQ[0], o = n && S.units[S.occ[ti(n.tx, n.ty)] - 1];
-    if (n && o && u.titleDash && live(o) && o.team !== u.team) {
+    if (n && o && u.pushDash && live(o) && o.team !== u.team) {
       if (u.dashHit.has(o.id) && o.mv) return;
       const line = pushDashLine(S, o, u.dashDir[0], u.dashDir[1], Math.max(1, 6 - u.dashMoved)), hit = line || [o], moved = line ? 1 : 0;
       for (let i = 0; i < hit.length; i++) { const e = hit[i]; if (!u.dashHit.has(e.id)) { u.dashHit.add(e.id); hurt(S, u, e, phys(u, e, (DASH_BASE + (1 + moved * 0.5) * DASH_EXTRA) * (i ? DASH_CHAIN_DAMAGE : 1) * dashPushMul(u.dashPushes) * (1 + growSum(u, 'power') / 100))); if (moved) u.dashPushes++; dashFoe(S, u, e); ring(S, e.x, e.y, 30, '#7fd0ff', 0.3); } }
@@ -1293,12 +1286,10 @@ function updateUnit(S, u, dt) {
     }
     if (n && !S.occ[ti(n.tx, n.ty)]) { u.dashQ.shift(); u.dashMoved++; beginStep(S, u, n.tx, n.ty, 0.06); advanceMove(S, u, 0); return; }
     const [dx, dy] = u.dashDir || [Math.round(Math.cos(u.face)), Math.round(Math.sin(u.face))], push = Math.max(1, Math.ceil((u.dashMoved || 1) / 2));
-    const titled = u.titleDash; u.dashQ = null; u.titleDash = false; u.dashHit = null; u.passT = 0;
-    const D = (TITLE_EFFECT[u.subclass] || {}).dash, sc = (D && D.scale) || 1;
+    const titled = u.pushDash; u.dashQ = null; u.pushDash = false; u.dashHit = null; u.passT = 0;
     let pushes = 0;
     if (!titled) aoe(S, u, u.x, u.y, 60, e => { const moved = knockBack(S, e, dx, dy, push); hurt(S, u, e, phys(u, e, (DASH_BASE + (1 + moved * 0.5) * DASH_EXTRA) * dashPushMul(pushes) * (1 + growSum(u, 'power') / 100))); if (moved) pushes++; dashFoe(S, u, e); }, '#7fd0ff');
-    if (D && D.self) addBuff(S, u, 'dash', D.self, D.glyph || 'atk', D.col || '#ffd34d', sc, titleMul(u));
-    if (u.grow) for (const { dash: G } of u.grow) if (G && G.self) addBuff(S, u, 'grow', G.self, G.glyph || 'atk', G.col || '#ffd34d', 1, 1, 6); return;
+    if (u.grow) for (const f of u.grow) if (f.dash && f.dash.self) addBuff(S, u, f, f.dash.self, f.dash.glyph || 'atk', f.dash.col || '#ffd34d'); return;
   }
   let o = u.order;
   if (o.type === 'retreat' || o.type === 'flee') return leave(S, u);
@@ -1522,6 +1513,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, TITLE_EFFECT, skillPct, titleDesc, titleTier, titleLv, titleMul, TITLE_STEP, GROW, GROW_LV, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, unitRetreat, skillPct, GROW, GROW_LV, OWN, OWN_GROW, growFx, ownDesc, growOpen, growPath, growReady, growNodes, growDesc, autoGrow, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
