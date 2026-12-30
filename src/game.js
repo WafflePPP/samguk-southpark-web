@@ -728,7 +728,7 @@ function startBattle(stage) {
   for (const n of aiGuest.notes) S.events.push({ type: 'notice', team: 'enemy', text: n });
   if (helpIds.length) S.events.push({ type: 'notice', team: 'player', text: `동맹군 ${helpIds.length}군단이 함께 싸웁니다.` });
   if (campaign.battle) S.events.push({ type: 'notice', team: 'enemy', text: isField(campaign.battle) ? `${campaign.battle.name} 야전 (${fieldName(campaign.battle)}) · 도시 수비대 없이 ${campaign.battle.field === 'gate' ? '좁은 길목에서' : '성벽 밖에서'} 싸웁니다` : campaign.invasion ? `적 군단이 ${campaign.battle.name}을 침공했습니다! (${fieldName(campaign.battle)})` : `${campaign.battle.stage}지역 ${campaign.battle.name} · ${campaign.battle.grade} · ${fieldName(campaign.battle)} · ${campaign.battle.note}` + ` · 전투력 아군 ⚔${S.armies.filter(A => A.team === "player" && !A.support).reduce((n, A) => n + Sim.battlePower(A), 0)} / 적 ⚔${S.armies.filter(A => A.team === "enemy").reduce((n, A) => n + Sim.battlePower(A), 0)}` });
-  if (S.map.gateList) S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: `${campaign.invasion ? '' : '적 '}${HOME_TEXT} (성안·성벽 위에 있을 때)` }, { type: 'notice', team: 'player', text: campaign.invasion ? '성벽 위에서는 덜 다칩니다 (기병 제외) · 성문은 돌격을 명령하거나 밀면 열립니다' : '닫힌 성문은 돌격하면 부숩니다 · 성벽 너머로 쏘면 피해가 절반입니다' });
+  if (S.map.gateList) S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: `${campaign.invasion ? '' : '적 '}${HOME_TEXT} (성안·성벽 위에 있을 때)` }, { type: 'notice', team: 'player', text: campaign.invasion ? '성벽은 계단으로 오르며 위에서는 덜 다칩니다 (기병 불가) · 성문은 돌격을 명령하거나 밀면 열립니다' : '닫힌 성문은 돌격하면 부숩니다 · 성벽 너머로 쏘면 피해가 절반입니다' });
   S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: eatText });
   { const start = S.events.filter(e => e.type === 'notice'); if (start.length) S.events = [{ type: 'notice', team: start.some(e => e.team === 'enemy') ? 'enemy' : 'player', title: '전투 시작', lines: [start[start.length - 1], ...start.slice(0, -1)].map(e => e.text) }, ...S.events.filter(e => e.type !== 'notice')]; }   // 시작 알림(전장 정보·수비군·동맹 참전)을 한 장으로 묶어 여러 번 누르지 않게 한다 — 전장 정보를 맨 위에
   mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = formOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = tutorialSeen ? -1 : 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
@@ -2433,7 +2433,7 @@ function gateSprite(n, col, frame) {   // n: 문 너비(칸) / col: 왼쪽부터
   gateSprites.set(key, c); return c;
 }
 function battleTerrain() {
-  const view = S.map.slice(); view.walls = S.map.walls; view.yard = S.map.yard;
+  const view = S.map.slice(); view.walls = S.map.walls; view.stairs = S.map.stairs; view.yard = S.map.yard;
   view.fort = S.map.fort; view.gateList = S.map.gateList; view.siegeSeed = campaign?.battle?.mapSeed;
   for (const [i, g] of S.map.gates || []) view[i] = g.path;
   terrain = buildTerrain(view, Sim.MW, Sim.MH, TILE, S.theme); syncGates();
@@ -2456,7 +2456,7 @@ function trackGate(g, i) {
     const spark = S.fx.findLast(f => f.kind === 'spark' && f.y === base - TILE - 14 && f.x >= x && f.x < x + w);
     const hit = spark?.x ?? x + w / 2;
     const wings = fallen ? terrain.objects.filter(o => o.wallIndex != null && !S.map.walls.has(o.wallIndex)
-      && o.base === base && Math.abs(o.x + o.w / 2 - x - w / 2) <= w / 2 + Sim.GATE.fall * TILE) : [];
+      && Math.abs(o.x + o.w / 2 - x - w / 2) <= w / 2 + Sim.GATE.fall * TILE) : [];
     state.fx = { start: S.t, fallen, x, w, base, hit, wings };
   }
   state.time = S.t; state.hp = g.hp;
@@ -2494,14 +2494,14 @@ function drawGateFall({ x, w, base, wings, start }) {
   if (t >= .65 || !BATTLE_ART.breachAtlas) return;
   const h = TILE * 2 + GATE_RISE, D = SCENE_DENSITY;
   ctx.save();
-  ctx.beginPath(); ctx.rect(x - TILE * 3, base - 152, w + TILE * 6, 152); ctx.clip();
+  ctx.beginPath(); ctx.rect(x - TILE * 3, base - 168, w + TILE * 6, Math.max(base, ...wings.map(o => o.base)) - base + 168); ctx.clip();
   ctx.imageSmoothingEnabled = false;
   for (const o of wings) {
     const sign = o.x + o.w / 2 < x + w / 2 ? -1 : 1;
     const tower = o.w !== TILE;
     // Break the flanks along the mortar joints. The heavy base gives way
     // before the watch room, with a separate trajectory for the roof.
-    const rows = tower ? [0, 31, 62, 90, o.h] : [0, 18, 36, 54, 72, o.h];
+    const rows = tower ? [0, 31, 62, 90, o.h] : [0, 18, 36, 54, 72, 96, 122, o.h].filter((y, i, a) => !i || y > a[i - 1] && y <= o.h);
     for (let i = rows.length - 2; i >= 0; i--) {
       const y = rows[i], h = rows[i + 1] - y;
       const delay = (tower ? .19 : .25) - y * .001 + (sign > 0 ? .03 : 0);
@@ -2588,7 +2588,7 @@ function drawGateBars(occupied) {   // 닫힌 성문의 이름과 남은 내구
   }
 }
 const WALL_LIFT = 36;   // 성벽 위에 선 유닛은 이만큼 위에 그린다
-function wallLift(u) { const on = (x, y) => S.map.fort && S.map.walls.has(Sim.ti(x, y)) ? 1 : 0, a = on(u.tx, u.ty), p = u.mv ? Math.min(1, u.mv.t / u.mv.dur) : 0; return WALL_LIFT * (p ? a * (1 - p) + on(u.mv.nx, u.mv.ny) * p : a); }
+function wallLift(u) { const on = (x, y) => Sim.height(S, Sim.ti(x, y)) / Sim.WALL.top, a = on(u.tx, u.ty), p = u.mv ? Math.min(1, u.mv.t / u.mv.dur) : 0; return WALL_LIFT * (p ? a * (1 - p) + on(u.mv.nx, u.mv.ny) * p : a); }
 function drawWorld() {
   if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)battleTerrain();
   syncGates();
@@ -2611,7 +2611,8 @@ function drawWorld() {
   // 프레임 안에서 발밑·몸·이름표가 같은 스타일을 사용한다. 다음 프레임의 전환과 승하마는 다시 읽는다.
   const controls=new Set(activePlayerArmies().filter(A=>A!==army()).map(A=>A.ctrl));
   const lifted=seen.map(u=>[u,wallLift(u)]).filter(([,h])=>h);for(const [u,h] of lifted)u.y-=h;   // 그리는 동안만 올린다 (아래에서 되돌림)
-  const lift=new Map(lifted), overlays=seen.map(u=>({...unitOverlay(u,controls),sort:lift.has(u)?(S.map.fort[1]+1-.6)*TILE+.02+u.y*1e-5:u.y}));
+  const fort=S.map.fort, lift=new Map(lifted), top=u=>lift.get(u)>WALL_LIFT*.7||fort&&fort[2]<0&&u.y>(S.map.gateList[0].y0+2)*TILE&&u.y<(fort[1]+.4)*TILE;   // 성벽 위, 또는 성문 앞 통로 (문루에 가리지 않게)
+  const overlays=seen.map(u=>({...unitOverlay(u,controls),sort:top(u)?(fort[1]+1-.6)*TILE+.02+u.y*1e-5:u.y+(lift.get(u)||0)}));   // 계단 위의 병사는 서 있는 칸의 앞뒤 순서를 따른다
   for(const {u,style} of overlays)if(!lift.has(u))drawUnitFeet(u,style);
   // 가림 검사는 해당 소품과 세로 범위가 겹치는 인물만 확인한다.
   const byY=overlays.slice().sort((a,b)=>a.sort-b.sort);
@@ -2623,7 +2624,7 @@ function drawWorld() {
     }
     for(let i=lo;i<byY.length && byY[i].sort<o.sort;i++){
       const info=byY[i];
-      if(Math.abs(info.x-o.x-o.w/2)>=o.w*.45)continue;
+      if(o.stair||lift.has(info.u)||Math.abs(info.x-o.x-o.w/2)>=o.w*.45)continue;
       blocked=true;
       if(info.mine||focus.has(info.u))hidden.add(info);
     }
@@ -3266,7 +3267,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.508', 24, 30, 16, COLORS.silver2);
+  label('v0.1.509', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3440,12 +3441,33 @@ const MAP_PROVINCE_LABELS = (() => {   // 소속 도시 평균에서 가장 가�
     const [x, y] = spots.filter(q => own(q) && free(box(q))).sort((u, v) => Math.hypot(u[0] - cx, u[1] - cy) - Math.hypot(v[0] - cx, v[1] - cy))[0]; rects.push(box([x, y])); return [p.name, x, y];
   });
 })();
+// 명세 142: 점령지 색칠. 지도 칸마다 가장 가까운 도시의 세력 색을 덧칠하고 경계에 밝은 선을 긋는다. 주인이 바뀔 때만 다시 굽는다
+const LAND_CELL = 4, LAND_W = WORLD_W / LAND_CELL, LAND_H = WORLD_H / LAND_CELL;
+let landNear = null, landCanvas = null, landKey = '';
+function paintedLand() {
+  const owners = STAGES.map(stageFaction), key = owners.join(); if (landCanvas && key === landKey) return landCanvas; landKey = key;
+  if (!landNear) { landNear = new Uint8Array(LAND_W * LAND_H); for (let y = 0; y < LAND_H; y++) for (let x = 0; x < LAND_W; x++) {
+    const px = (x + .5) * LAND_CELL + 16 * Math.sin(y * .09) + 7 * Math.sin(y * .27 + x * .07), py = (y + .5) * LAND_CELL + 16 * Math.sin(x * .07 + 2) + 7 * Math.sin(x * .25 + y * .07);   // 경계를 물결지게
+    let n = 0, bd = 1e9; STAGES.forEach((s, i) => { const d = (s.x - px) ** 2 + (s.y - py) ** 2; if (d < bd) { bd = d; n = i; } }); landNear[y * LAND_W + x] = n; } }
+  const c = landCanvas ||= document.createElement('canvas'); c.width = LAND_W; c.height = LAND_H; const g = c.getContext('2d'), at = (x, y) => x < 0 || y < 0 || x >= LAND_W || y >= LAND_H ? null : owners[landNear[y * LAND_W + x]];
+  for (let y = 0; y < LAND_H; y++) for (let x = 0, from = 0; x < LAND_W; x++) {
+    const look = i => { const f = at(i, y); return !f ? '' : f + (f !== INDEP && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const o = at(i + dx, y + dy); return o && o !== f; }) ? '|' : ''); }, now = look(x); if (now === look(x + 1)) continue;   // 같은 색은 한 줄로 묶어 칠한다
+    const [f, edge] = now.split(/(\|)/), style = FACTION_STYLE[f]; g.globalAlpha = edge ? .75 : f === INDEP ? .16 : .46; g.fillStyle = edge ? style.light : style.main; g.fillRect(from, y, x + 1 - from, 1); from = x + 1;
+  }
+  return c;
+}
 const provinceUnified = name => { const cities = STAGES.filter(s => provinceOf(s) === name); return cities.length > 0 && cities.every(s => stageFaction(s) === stageFaction(cities[0])); };
+const cityIcons = new Map();
+function cityIcon(tile, color) {   // 도시 그림에 세력 색을 덧칠한다 (명세 142)
+  const key = tile + color; if (cityIcons.has(key)) return cityIcons.get(key);
+  const c = document.createElement('canvas'); c.width = c.height = 80; const g = c.getContext('2d'); g.drawImage(mapLandmarks, tile * 80, 0, 80, 80, 0, 0, 80, 80);
+  g.globalCompositeOperation = 'source-atop'; g.globalAlpha = .5; g.fillStyle = color; g.fillRect(0, 0, 80, 80); cityIcons.set(key, c); return c;
+}
 function drawCityGate(s, style, on) {
   if (mapLandmarks?.naturalWidth) {
     const tile = s.kind === 'gate' ? 2 : isCapital(s) ? 1 : 0;
     ctx.save(); ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(mapLandmarks,tile*80,0,80,80,s.x-20,s.y-30,40,40);
+    ctx.drawImage(cityIcon(tile,style.main),s.x-20,s.y-30,40,40);
     // A faction-coloured standard stays visible even in an unoccupied town.
     ctx.fillStyle = COLORS.ink; ctx.fillRect(s.x-19,s.y-13,10,14);
     ctx.fillStyle = on ? COLORS.goldSel : style.light; ctx.fillRect(s.x-18,s.y-12,2,15);
@@ -3559,7 +3581,7 @@ function drawMapMini(sel) {
     label(`점령 ${n}/${STAGES.length}`,m.x+m.w/2,m.y+m.h+20,15,COLORS.goldSel,'center');
   }
 
-  ctx.save(); ctx.translate(m.x, m.y); ctx.scale(k, k); drawMapSea(); ctx.strokeStyle='#b7ac80';ctx.lineWidth=8;for(const a of STAGES)for(const id of a.links)if(a.id<id){mapRoadPath(a,stageById(id));ctx.stroke();} ctx.restore();
+  ctx.save(); ctx.translate(m.x, m.y); ctx.scale(k, k); ctx.drawImage(paintedLand(), 0, 0, WORLD_W, WORLD_H); drawMapSea(); ctx.strokeStyle='#b7ac80';ctx.lineWidth=8;for(const a of STAGES)for(const id of a.links)if(a.id<id){mapRoadPath(a,stageById(id));ctx.stroke();} ctx.restore();
   ctx.strokeStyle = '#98918d'; ctx.lineWidth = 1.5; ctx.beginPath();
   YELLOW_RIVER.forEach(([x, y], i) => { if (i) ctx.lineTo(m.x + x * k, m.y + y * k); else ctx.moveTo(m.x + x * k, m.y + y * k); }); ctx.stroke();
   for (const s of STAGES) { const style = FACTION_STYLE[stageFaction(s)]; ctx.fillStyle = style.dark; ctx.fillRect(m.x + s.x * k - 2.5, m.y + s.y * k - 2.5, 5, 5); ctx.fillStyle = style.main; ctx.fillRect(m.x + s.x * k - 1.5, m.y + s.y * k - 1.5, 3, 3); }
@@ -3630,6 +3652,7 @@ function drawStageMap() {
     ctx.save(); ctx.globalAlpha = .73; ctx.imageSmoothingEnabled = false;
     ctx.drawImage(campaignLandscape, 0, 0, WORLD_W, WORLD_H); ctx.restore();
   }
+  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(paintedLand(), 0, 0, WORLD_W, WORLD_H); ctx.restore();
   const water=BATTLE_ART.groundTiles?.[2];
   if(water!==seaTile){seaTile=water;seaPattern=water?ctx.createPattern(water,'repeat'):null;}
   ctx.save();ctx.imageSmoothingEnabled=false;drawMapSea(ctx,seaPattern||'#404c56');ctx.restore();

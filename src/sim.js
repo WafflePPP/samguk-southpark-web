@@ -446,26 +446,35 @@ const battlePower = A => A.units.filter(u => !u.dead && !u.fled).reduce((n, u) =
 const SIEGE_GATES = [[[4, 8], [16, 23], [31, 35]], [[7, 14], [25, 32]], [[2, 8], [17, 22], [29, 34]]];   // 성문이 열린 칸(가로): 정문+옆문 2 / 쌍문 / 정문+무너진 벽 2
 // 명세 112: 도시(castle)의 입구는 모두 닫힌 성문이다. 부서질 때까지 칸은 바위라 이동·돌진 판정이 벽과 같다. m.gates(닫힌 칸 → 성문) · m.gateList(전부) · m.fort([벽 윗줄, 아랫줄, 성 밖 쪽 부호])
 // hp: 부서질 때까지 맞는 횟수 (능력치와 무관해 초반·후반에 걸리는 시간이 같다) / hero: 이름 있는 장수의 한 번 / shot: 궁병·군사의 위력 / cover: 성 밖에서 성 안을 쏠 때의 피해 배율 / cost: 길찾기에서 닫힌 성문 한 칸이 더 먹는 걸음 / fall: 함께 무너지는 양옆 벽 칸 수 / push: 직접 조작한 장수가 이만큼 밀고 있으면 우리 성문이 열린다(초) / shut: 나간 뒤 문 앞이 이만큼 비면 닫힌다(초) / side: 수비 군단끼리 이 칸보다 가까우면 앞뒤로 선다 (설계값, 측정은 명세 112)
+// 명세 141: 도시(castle) 성벽은 두께 deep 칸. 성문은 바깥 두 줄에 서고 그 뒤는 통로다. 성벽 구간마다 안쪽에 너비 stair 칸 계단(m.stairs: 칸 → 1 아래 · 2 위)이 있고 그리로만 오르내린다
+const WALL = { deep: 4, stair: 3, top: 3, down: 0.5 };   // top: 성벽 위의 높이 (계단 1 · 2 다음)
 const GATE = { hp: 60, hero: 3, shot: 0.5, cover: 0.5, cost: 3, fall: 2, side: 7, push: 0.5, shut: 3, home: 0.4 };   // home: 수성 보너스 (명세 132·133)
 function buildWalls(m, field, armies, seed, team, path, castle) {   // path: 성문·길에 까는 칸 — 강변 전장의 ROAD 는 얕은 물로 그려지므로 풀밭을 쓴다
   const flip = y => team === 'enemy' ? y : MH - 1 - y;   // 적 수비 기준으로 계산하고 아군 수비면 위아래를 뒤집는다
   const box = armies.filter(a => !a.support && !a.reserve).map(a => [a.at[0], flip(a.at[1]), a.team]), busy = (x, y) => box.some(([bx, by]) => Math.abs(x - bx) <= 3 && Math.abs(y - by) <= 5);
-  const top = Math.min(30, Math.max(24, ...box.filter(b => b[2] === team).map(b => b[1] + 6))), at = (x, y) => flip(y) * MW + x, mid = [13, 20, 26][seed % 3];
+  const deep = castle ? WALL.deep : 2, back = castle ? 3 : 0, top = Math.min(30 + back, Math.max(castle ? 26 : 24, ...box.filter(b => b[2] === team).map(b => b[1] + 6 + back))), at = (x, y) => flip(y) * MW + x, mid = [13, 20, 26][seed % 3];
   const gates = field === 'siege' ? SIEGE_GATES[seed % 3] : [[mid - 5, mid + 4]];
-  for (let y = top - 4; y <= top + 5; y++) for (let x = 0; x < MW; x++) if (m[at(x, y)] === ROCK || m[at(x, y)] === FOREST && gates.some(([a, b]) => x >= a && x <= b)) m[at(x, y)] = GRASS;   // 벽 앞뒤는 비워 성문으로 돌아갈 길을 남긴다
+  for (let y = top - 4 - back; y <= top + 5; y++) for (let x = 0; x < MW; x++) if (m[at(x, y)] === ROCK || m[at(x, y)] === FOREST && gates.some(([a, b]) => x >= a && x <= b)) m[at(x, y)] = GRASS;   // 벽 앞뒤는 비워 성문으로 돌아갈 길을 남긴다
   if (field === 'gate') for (let y = top - 14; y <= top + 15; y++) for (let x = 0; x < MW; x++) {   // 절벽: 관문에서 멀어질수록 벌어진다
-    const d = Math.max(0, top - y, y - top - 1), w = 8 + d * 1.3 + Math.sin(y * 1.7 + seed) + (x < mid ? 0 : Math.cos(y * 1.1 + seed)); if (Math.abs(x + 0.5 - mid) > w && !busy(x, y)) m[at(x, y)] = ROCK;
+    const d = Math.max(0, top - y, y - top - 1), w = Math.max(castle && y >= top - 7 && y <= top + 1 ? 9.5 : 0, 8 + d * 1.3 + Math.sin(y * 1.7 + seed) + (x < mid ? 0 : Math.cos(y * 1.1 + seed))); if (Math.abs(x + 0.5 - mid) > w && !busy(x, y)) m[at(x, y)] = ROCK;
   }
   m.walls = new Map();
-  for (const y of [top, top + 1]) for (let x = 0; x < MW; x++) {
+  for (let y = top + 2 - deep; y <= top + 1; y++) for (let x = 0; x < MW; x++) {
     if (gates.some(([a, b]) => x >= a && x <= b)) m[at(x, y)] = path;
     else if (field === 'siege' || m[at(x, y)] !== ROCK) { m[at(x, y)] = ROCK; m.walls.set(at(x, y), gates.some(([a, b]) => x === a - 1 || x === b + 1) ? 2 : 1); }
   }
   for (const [a, b] of gates) for (let y = top - 5; y <= top + 8; y++) for (const x of [(a + b) >> 1, ((a + b) >> 1) + 1]) if (m[at(x, y)] !== ROAD) m[at(x, y)] = path;   // 성문을 지나는 길 (강의 여울은 그대로)
-  if (field === 'siege') m.yard = team === 'enemy' ? [0, top] : [MH - top, MH];
+  if (field === 'siege') m.yard = team === 'enemy' ? [0, top + 2 - deep] : [MH - top - 2 + deep, MH];
   if (castle) {
-    const lo = Math.min(flip(top), flip(top + 1)); m.fort = [lo, lo + 1, team === 'enemy' ? 1 : -1]; m.gates = new Map();
-    m.gateList = gates.map(([x0, x1]) => { const g = { x0, x1, y0: lo, path, hp: GATE.hp, maxHp: GATE.hp }; for (const y of [lo, lo + 1]) for (let x = x0; x <= x1; x++) { m[y * MW + x] = ROCK; m.gates.set(y * MW + x, g); } return g; });
+    const lo = Math.min(flip(top + 2 - deep), flip(top + 1)), y0 = Math.min(flip(top), flip(top + 1)); m.fort = [lo, lo + deep - 1, team === 'enemy' ? 1 : -1]; m.gates = new Map(); m.stairs = new Map();
+    for (let x = 0; x < MW; x++) {   // 성벽 구간마다 하나. 성문과 함께 무너지는 끝 칸은 피한다
+      const walled = x => x >= 0 && x < MW && m.walls.has(at(x, top)), by = x => gates.some(([a, b]) => x >= a && x <= b); if (!walled(x) || walled(x - 1)) continue;
+      let end = x; while (walled(end + 1)) end++;
+      let a = by(x - 1) ? x + GATE.fall : x, b = by(end + 1) ? end - GATE.fall : end; if (a > b) { a = x; b = end; }
+      const n = Math.min(WALL.stair, b - a + 1); a += (b - a + 1 - n) >> 1;
+      for (let k = a; k < a + n; k++) { for (const [y, h] of [[top - 4, 1], [top - 3, 2]]) { m[at(k, y)] = ROCK; m.stairs.set(at(k, y), h); } for (const y of [top - 7, top - 6, top - 5]) if (m[at(k, y)] === WATER) m[at(k, y)] = path; }
+    }
+    m.gateList = gates.map(([x0, x1]) => { const g = { x0, x1, y0, path, hp: GATE.hp, maxHp: GATE.hp }; for (const y of [y0, y0 + 1]) for (let x = x0; x <= x1; x++) { m[y * MW + x] = ROCK; m.gates.set(y * MW + x, g); } return g; });
   }
   return m;
 }
@@ -499,15 +508,16 @@ const aloft = (S, u, e) => u.team === S.attacker && !(u.range > 0) && !!S.map.gr
 const beyond = (S, u, e, h) => aloft(S, u, e) || u.team !== S.attacker && (!h || fortSide(S, h.ty) < 0 || onWall(S, h.tx, h.ty)) && fortSide(S, e.ty) > 0;   // 줄을 선(또는 자리 h 가 성 안인) 수비 병사에게 성 밖의 적 — 쏘기만 하고 쫓아 나가지 않는다. 서 있는 칸으로 보면 틈에 한 걸음 나온 병사가 줄줄이 새어 나간다
 const fortSide = (S, ty) => { const F = S.map.fort; return !F ? 0 : ty < F[0] ? -F[2] : ty > F[1] ? F[2] : 0; };   // 1 성 밖 / -1 성 안 / 0 벽 줄이거나 성이 없는 전장
 const onWall = (S, tx, ty) => !!S.map.fort && S.map.walls.has(ti(tx, ty));   // 도시 성벽 위 칸. 지도 값은 바위 그대로다
-const mans = (S, u) => !!S.map.fort && u.team !== S.attacker && u.category !== 'cavalry';   // 명세 126: 수비 측의 검병·창병·궁병·군사는 성벽 위에 선다
-const climbs = (S, u) => mans(S, u) || onWall(S, u.tx, u.ty);   // 이미 성벽 위에 있으면(투항한 병사·다시 말에 오른 기병) 걸어 내려올 수 있다
-const okTile = (S, tx, ty, u) => inMap(tx, ty) && (S.map[ti(tx, ty)] !== ROCK && S.map[ti(tx, ty)] !== WATER || !!u && climbs(S, u) && onWall(S, tx, ty));   // u: 이 유닛이 설 수 있는 칸 (없으면 땅만)
-const wallStep = (S, x, y, dx, dy) => { const a = onWall(S, x, y), b = onWall(S, x + dx, y + dy); return a === b || fortSide(S, a ? y + dy : y) < 0; };   // 성벽은 성 안에서만 오르내린다
+const mans = (S, u) => u.team !== S.attacker && climbs(S, u);   // 명세 126: 수비 측의 검병·창병·궁병·군사는 성벽 위에 선다
+const climbs = (S, u) => !!S.map.fort && u.cls !== 'cavalry' && u.category !== 'cavalry';   // 명세 141: 계단은 양쪽 모두 쓴다. 기병은 말에서 내려도 오르지 못한다 (성벽 위에서 다시 탈 수 없게)
+const height = (S, i) => !S.map.fort ? 0 : S.map.walls.has(i) ? WALL.top : S.map.stairs.get(i) || 0;   // 0 땅 · 1 · 2 계단 · 3 성벽 위
+const okTile = (S, tx, ty, u) => inMap(tx, ty) && (S.map[ti(tx, ty)] !== ROCK && S.map[ti(tx, ty)] !== WATER || !!u && climbs(S, u) && height(S, ti(tx, ty)) > 0);   // u: 이 유닛이 설 수 있는 칸 (없으면 땅만)
+const wallStep = (S, x, y, dx, dy) => Math.abs(height(S, ti(x, y)) - height(S, ti(x + dx, y + dy))) <= 1;   // 한 번에 한 단: 성벽은 계단으로만 오르내린다
 const tileOf = (x, y) => clamp(Math.floor(y / TILE), 0, MH - 1) * MW + clamp(Math.floor(x / TILE), 0, MW - 1);
 const tcx = t => (t + 0.5) * TILE, tcy = t => (t + 0.5) * TILE + 8;   // 발 위치는 칸 중앙보다 8px 아래 (몸이 칸 안에 들어오도록)
 const cheb = (a, b) => Math.max(Math.abs(a.tx - b.tx), Math.abs(a.ty - b.ty));
 const tileMul = (S, tx, ty) => { const t = S.map[ti(tx, ty)]; return t === FOREST ? 0.6 : t === ROAD ? 1.15 : 1; };
-const diagOk = (S, x, y, dx, dy, u) => wallStep(S, x, y, dx, dy) && (!dx || !dy || okTile(S, x + dx, y, u) && okTile(S, x, y + dy, u));   // 모서리 가로지르기 금지
+const diagOk = (S, x, y, dx, dy, u) => wallStep(S, x, y, dx, dy) && (!dx || !dy || okTile(S, x + dx, y, u) && okTile(S, x, y + dy, u) && wallStep(S, x, y, dx, 0) && wallStep(S, x, y, 0, dy));   // 모서리 가로지르기 금지
 
 const ASTAR_CAP = 800, prof = { astar: 0 };   // prof: 테스트용 호출 횟수
 const sameTeam = (S, u, id) => { const o = S.units[id - 1]; return !!o && o.team === u.team; };   // 유닛 id = 배열 위치 + 1
@@ -516,7 +526,7 @@ function astar(S, u, gtx, gty, dyn) {   // 타일 A* (8방향). dyn: 다른 유�
   if (!okTile(S, gtx, gty, u)) { let best = -1, bd = 1e9; for (let i = 0; i < MW * MH; i++) if (okTile(S, i % MW, i / MW | 0)) { const d = Math.hypot(i % MW - gtx, (i / MW | 0) - gty); if (d < bd) { bd = d; best = i; } } g = best; }
   if (s === g) return [];
   const gates = (!retreating(u) || u.team === S.attacker && fortSide(S, u.ty) <= 0) && (u.team === S.attacker && u.cls !== 'cleric' || !S.map.breached) && S.map.gates || null;   // 닫힌 성문도 (돌아가는 셈 치고) 길로 본다. 칠 수 없는 쪽은 뚫린 곳이 생기면 그리로만 다닌다. 다시 닫힌 성 안에 갇힌 공격 측은 후퇴할 때도 친다
-  const up = climbs(S, u), ok = i => (S.map[i] !== ROCK && S.map[i] !== WATER || gates && gates.has(i) || up && S.map.walls.has(i)) && (!dyn || i === g || S.occ[i] === 0 || S.occ[i] === u.id || sameTeam(S, u, S.occ[i]));
+  const up = climbs(S, u), ok = i => (S.map[i] !== ROCK && S.map[i] !== WATER || gates && gates.has(i) || up && height(S, i) > 0) && (!dyn || i === g || S.occ[i] === 0 || S.occ[i] === u.id || sameTeam(S, u, S.occ[i]));
   const gc = new Float32Array(MW * MH).fill(1e9), from = new Int32Array(MW * MH).fill(-1), closed = new Uint8Array(MW * MH), heap = [[0, s]];
   gc[s] = 0;
   const h = i => { const dx = Math.abs(i % MW - g % MW), dy = Math.abs((i / MW | 0) - (g / MW | 0)); return Math.max(dx, dy) + 0.41 * Math.min(dx, dy); };
@@ -928,7 +938,7 @@ const foeAt = (S, u, tx, ty) => { const o = S.units[S.occ[ti(tx, ty)] - 1]; retu
 function lineFoes(S, u, dx, dy, n, fx = true) {   // 정면 직선 n칸의 적 [적, 칸 번호 0..]: 지도 밖·바위에서 끊기고 물은 통과. 걷는 중인 적은 두 칸을 차지하므로 한 번만. fx=false 는 AI 검사용(연출 없음)
   const out = [], seen = new Set();
   for (let i = 0; i < n; i++) {
-    const tx = u.tx + (i + 1) * dx, ty = u.ty + (i + 1) * dy; if (!inMap(tx, ty) || S.map[ti(tx, ty)] === ROCK && !onWall(S, tx, ty)) break;
+    const tx = u.tx + (i + 1) * dx, ty = u.ty + (i + 1) * dy; if (!inMap(tx, ty) || S.map[ti(tx, ty)] === ROCK && !height(S, ti(tx, ty))) break;
     if (fx) ring(S, tcx(tx), tcy(ty), 14, '#ffd34d', 0.3); const e = foeAt(S, u, tx, ty); if (e && !seen.has(e)) { seen.add(e); out.push([e, i]); }
   }
   return out;
@@ -1025,7 +1035,7 @@ function hitGate(S, u, g, byHand) {   // 닫힌 성문 앞: 공격 측은 성문
 }
 function openGate(S, g, broken) {   // broken: 부서지면 다시 닫히지 않고 양옆 벽도 함께 무너져 틈이 넓어진다
   const wide = broken ? GATE.fall : 0, first = !S.map.gateList.some(o => o.broken); if (!broken) { g.shutHp = g.hp; g.busyT = S.t; } g.hp = 0; g.broken = broken; S.map.breached = true;
-  for (const y of [g.y0, g.y0 + 1]) for (let x = Math.max(0, g.x0 - wide); x <= Math.min(MW - 1, g.x1 + wide); x++) { const i = ti(x, y); if (gateAt(S, i) === g || S.map.walls.has(i)) { S.map[i] = g.path; S.map.gates.delete(i); S.map.walls.delete(i); } }
+  for (let y = S.map.fort[0] - 2; y <= S.map.fort[1] + 2; y++) for (let x = Math.max(0, g.x0 - wide); x <= Math.min(MW - 1, g.x1 + wide); x++) { const i = ti(x, y); if (gateAt(S, i) === g || height(S, i)) { S.map[i] = g.path; S.map.gates.delete(i); S.map.walls.delete(i); S.map.stairs.delete(i); } }
   for (const v of S.units) v.path = null;   // 모두 길을 다시 찾는다
   const x = (g.x0 + g.x1 + 1) / 2 * TILE, y = (g.y0 + 1) * TILE; text(S, x, y - 50, broken ? '성문 파괴!' : '성문 열림', '#ffd34d'); if (!broken) return;
   ring(S, x, y, 90, '#e0b070', 0.6); for (let i = g.x0 - wide; i <= g.x1 + wide; i += 2) S.fx.push({ kind: 'dust', x: tcx(i), y, r: 14, t: 0.7, max: 0.7 });
@@ -1071,6 +1081,7 @@ function stepToward(S, u, gx, gy) {   // 목표 칸 쪽으로 한 칸 내딛는�
   }
   const gate = nxt && gateAt(S, ti(nxt.tx, nxt.ty)); if (gate) { hitGate(S, u, gate); return 'blocked'; }
   let hop = false; if (!nxt && !held) { const h = hopOver(S, u, gx, gy); if (h) { nxt = h; hop = true; u.path = null; } }
+  if (nxt && S.map.fort && Math.abs(height(S, ti(nxt.tx, nxt.ty)) - height(S, ti(u.tx, u.ty))) > cheb(u, nxt)) nxt = u.path = null;   // 아군을 넘거나 자리를 바꾼 뒤의 옛 길로 계단 옆면을 뛰어오르지 않는다
   if (!nxt) { u.waitT = 0.05 + cur.rnd() * 0.05; u.stuck += u.waitT; return 'blocked'; }
   if (u.path && u.path[0] === nxt) u.path.shift();
   const ally = S.occ[ti(nxt.tx, nxt.ty)] ? canSwap(S, u, nxt) : null;
@@ -1206,15 +1217,16 @@ const LINE = { reach: 3, reachBack: 2, reachCav: 4, shoot: 3, gather: 0.6, think
 const lineHome = (A, u) => ({ tx: clamp(A.org.tx + u.slot.dx, 0, MW - 1), ty: clamp(A.org.ty + u.slot.dy, 0, MH - 1) });
 const inLine = (S, u) => u.order.type === 'charge' && !u.order.melee && !u.named && !handCtl(S, u) && !isHealer(u) && u.cls !== 'cleric' && !u.army.mop && (u.team === 'player' || u.army.state === 'advance');   // mop: 남은 적이 적으면 진형을 풀고 쫓는다 (marchArmies)
 function standTile(S, h, u) {   // 자리가 물·바위면 가장 가까운 걸을 수 있는 칸 (2칸 안), 없으면 null — 못 가는 칸으로 길찾기를 되풀이하지 않게
-  if (!mans(S, u)) u = null;   // 성벽에 잠시 서 있을 뿐인 병사의 자리는 땅이다
-  if (okTile(S, h.tx, h.ty, u)) return h;
-  for (let r = 1; r <= 2; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r && okTile(S, h.tx + dx, h.ty + dy, u)) return { tx: h.tx + dx, ty: h.ty + dy };
+  if (!mans(S, u)) u = null;   // 공격 측의 자리는 땅이다
+  const ok = (x, y) => okTile(S, x, y, u) && !(S.map.stairs && S.map.stairs.has(ti(x, y)));   // 계단은 비워 둔다
+  if (ok(h.tx, h.ty)) return h;
+  for (let r = 1; r <= 2; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r && ok(h.tx + dx, h.ty + dy)) return { tx: h.tx + dx, ty: h.ty + dy };
   return null;
 }
-function wallPost(S, u) {   // 성을 지키는 군단: 궁병·군사는 성벽 위, 근접 병사는 성문이 뚫리기 전까지 절반만 오른다. 군단 자리에서 가까운 칸(바깥 줄부터)을 하나씩 맡는다
-  const A = u.army, near = u.range > 0 ? 10 : 6; if (!mans(S, u) || A.mop || isHealer(u) || !(u.range > 0) && (S.map.breached || u.slot.dx & 1)) return u.post = null;
+function wallPost(S, u) {   // 성을 지키는 군단: 궁병·군사는 성벽 위, 근접 병사는 절반만 오르고, 성문이 WALL.down 아래로 깎이면 계단으로 미리 내려와 막는다. 군단 자리에서 가까운 칸(바깥 줄부터)을 하나씩 맡는다
+  const A = u.army, near = u.range > 0 ? 10 : 6; if (!mans(S, u) || A.mop || isHealer(u) || !(u.range > 0) && (S.map.breached || u.slot.dx & 1 || S.map.gateList.some(g => g.hp < g.maxHp * WALL.down))) return u.post = null;
   if (S.t < (u.postT || 0) && (!u.post || onWall(S, u.post.tx, u.post.ty))) return u.post;
-  u.postT = S.t + 2; const F = S.map.fort, rows = F[2] > 0 ? [F[1], F[0]] : [F[0], F[1]], want = A.org.tx + u.slot.dx, taken = new Set(); for (const v of S.units) if (v !== u && v.post && live(v)) taken.add(ti(v.post.tx, v.post.ty));
+  u.postT = S.t + 2; const F = S.map.fort, rows = [0, 1, 2].map(k => F[2] > 0 ? F[1] - k : F[0] + k), want = A.org.tx + u.slot.dx, taken = new Set(); for (const v of S.units) if (v !== u && v.post && live(v)) taken.add(ti(v.post.tx, v.post.ty));
   let best = null, bd = near; rows.forEach((ty, back) => { for (let tx = 0; tx < MW; tx++) { const d = Math.abs(tx - want) + back * 3 - (u.post && u.post.tx === tx && u.post.ty === ty ? 1.5 : 0); if (d < bd && onWall(S, tx, ty) && !taken.has(ti(tx, ty))) { bd = d; best = { tx, ty }; } } });
   return u.post = best;
 }
@@ -1238,7 +1250,7 @@ function fightAtHome(S, u, h, reach) {   // 자리(h)를 지키며 싸운다: �
     const f = flankTarget(S, u); if (f) { engage(S, u, f, true); return; }
   }
   h = standTile(S, h, u); if (!h) return;
-  const d = cheb(u, h); if (d > 1 || d && onWall(S, u.tx, u.ty) && !onWall(S, h.tx, h.ty)) { stepToward(S, u, h.tx, h.ty); return; }   // 자리가 땅이면 바로 옆이어도 성벽에서 길을 찾아 내려온다 (벽 모서리에 막혀 서 있지 않게)
+  const d = cheb(u, h); if (d > 1 || d && S.map.fort && !diagOk(S, u.tx, u.ty, h.tx - u.tx, h.ty - u.ty, u)) { stepToward(S, u, h.tx, h.ty); return; }   // 바로 옆이어도 높이가 다르거나 모서리에 막혔으면 길을 찾아간다
   if (d === 1 && !S.occ[ti(h.tx, h.ty)] && okTile(S, h.tx, h.ty, u) && diagOk(S, u.tx, u.ty, h.tx - u.tx, h.ty - u.ty, u) && u.root <= 0) beginStep(S, u, h.tx, h.ty);   // 바로 옆 자리는 길찾기 없이 한 걸음. 남이 서 있으면 그대로 둔다 (자리 다툼으로 흔들리지 않게)
 }
 function formation(S, u, t) {   // 앵커(조작 장수·대장)를 따르는 대형: 앵커는 직접 싸우고, 나머지는 자기 자리 근처에서만 싸운다
@@ -1440,7 +1452,7 @@ function updateProj(S, dt) {
     else { p.left -= st; if (p.left <= 0) { p.done = true; continue; } }
     p.x += sx; p.y += sy;
     if (p.kind === 'ball') continue;
-    { const i = tileOf(p.x, p.y + 12); if (S.map[i] === ROCK && !(S.map.walls && S.map.walls.has(i)) && !gateAt(S, i)) { p.done = true; continue; } }   // 바위는 화살·마법을 막는다. 성벽과 성문은 넘어간다 (명세 112)
+    { const i = tileOf(p.x, p.y + 12); if (S.map[i] === ROCK && !(S.map.walls && S.map.walls.has(i)) && !height(S, i) && !gateAt(S, i)) { p.done = true; continue; } }   // 바위는 화살·마법을 막는다. 성벽과 성문은 넘어간다 (명세 112)
     for (const e of S.units) {
       if (!live(e) || e.team === p.team || (p.hit && p.hit.has(e))) continue;
       if (Math.hypot(e.x - p.x, e.y - e.r * 1.4 - p.y) < e.r + 4) {
@@ -1660,6 +1672,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { HIT_AT, SWING, SKILL, hurt, anchorOf, WOUND, woundRoll, midOf, FORM, formEdge, BRACE, braceOf, WOOD, inWood, FLANK, canFlank, facing, flankOrder, HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, surrender, unitRetreat, skillPct, GROW, GROW_LV, HERO_GROW, growTree, growNodes, growDesc, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { HIT_AT, SWING, SKILL, hurt, anchorOf, WOUND, woundRoll, midOf, FORM, formEdge, BRACE, braceOf, WOOD, inWood, FLANK, canFlank, facing, flankOrder, HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, WALL, height, okTile, diagOk, openGate, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, surrender, unitRetreat, skillPct, GROW, GROW_LV, HERO_GROW, growTree, growNodes, growDesc, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
