@@ -216,7 +216,7 @@ function heroPose(u, style, t) {
   const kick = action ? (1 - progress) ** 2 : 0;
   const moving = u.moving || u.dashQ?.length > 0 || u.mv?.dur>0;
   let state = action ? profile[action] || profile.attack : moving ? 'move' : 'idle';
-  if (u.hitT > 0 || u.stun > 0 || u.knockQ?.length) state = u.hitState > 0 ? 'guard' : 'hurt';
+  if (u.stun > 0 || u.knockQ?.length || u.hitT > 0 && !(action && progress < .7)) state = u.hitState > 0 ? 'guard' : 'hurt';
   const walkRate = u.dashQ?.length || ['retreat','flee'].includes(u.order?.type) ? 10 : 8;
   const pose = {
     state, progress, smooth:true, mounted:category==='cavalry', trail:kick, power:1, walkFrame:0,
