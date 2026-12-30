@@ -957,7 +957,7 @@ function nextMove(force) {
   while (q.length) { const path = q.shift(), id = path[path.length - 1]; if (id === to) return path; for (const next of nextOf(id, to)) if (!seen.has(next)) { seen.add(next); q.push(path.concat(next)); } }
   return [];
 }
-// 명세 93·111: 이동은 아군·동맹 도시(아군·동맹 도시만 지나서)와 바로 옆 들판으로. 적 도시나 적 군단이 선 들판으로 가는 것은 공격. 포위망·길막에 걸리는 길로는 이동하지 않는다
+// 명세 93·111·131: 목적지는 어느 도시·들판이든 고를 수 있다. 적 도시나 적 군단이 선 들판으로 가는 것은 공격. 한 턴에 한 구간씩 가고 길에서 만난 적과는 싸운다
 const friendlyCity = s => s.owner === 'player' || (!!s.faction && relationOf(s.faction).status === 'ally');
 const openStep = (from, to) => stepTo(playerFaction(), from, to) === to;   // 내 군단이 싸우지 않고 갈 수 있는 한 칸
 function foeFields(at) {   // at 에서 바로 칠 수 있는 들판의 적: 옆 들판에 선 군단, 이 도시나 이웃 도시를 포위한 군단 (포위당한 도시에서는 포위군만)
@@ -965,7 +965,17 @@ function foeFields(at) {   // at 에서 바로 칠 수 있는 들판의 적: 옆
   const ids = camps.length ? camps : (isField(here) ? [] : fieldsBy(at).map(f => f.id)).concat(here.links.flatMap(id => campsAgainst(stageById(id), fac)));
   return [...new Set(ids)].filter(id => id !== at && hostileAt(id, fac).length).map(stageById);
 }
-const corpsRoute = (from, to) => { const g = stageById(to); return isField(g) ? touches(from, g) && openStep(from, to) || foeFields(from).includes(g) ? [from, to] : [] : friendlyCity(g) ? routeVia(from, to, friendlyCity, openStep) : route(from, to); };
+function corpsRoute(from, to) {   // 가는 길: 싸우지 않는 아군·동맹 길 → 아군·동맹 길 → 새 전쟁이 없는 길 → 아무 길. 포위당한 도시에서는 포위군에게만
+  const fac = playerFaction(), g = stageById(to); if (from === to) return [];
+  if (foeFields(from).includes(g)) return [from, to]; if (sealed(stageById(from), fac)) return [];
+  if (!friendlyCity(g) && touches(from, g)) return [from, to];
+  const town = isField(g) && g.links.find(id => friendlyCity(stageById(id)) && campsAgainst(stageById(id), fac).includes(to));   // 아군 도시를 포위한 진: 그 도시로 가다가 마지막에 진을 친다
+  if (town) return corpsRoute(from, town).slice(0, -1).concat(to);
+  for (const [ok, road] of [[friendlyCity, openStep], [friendlyCity], [s => !breaksPeace(s)], [() => true]]) { const path = routeVia(from, to, ok, road); if (path.length) return path; }
+  return [];
+}
+const nearPick = (c, s) => touches(c.at, s) || foeFields(c.at).includes(s);   // 바로 다음 구간에 닿는 곳
+const fightsOn = path => path.slice(1).flatMap((id, i) => [fieldOf(path[i], id), i + 2 < path.length && stageById(id)]).filter(s => s && !marchable(s)).map(s => s.name);   // 목적지 전에 싸워야 하는 곳
 const attackCands = corps => stageById(corps.at).links.map(stageById).filter(s => !friendlyCity(s) && openStep(corps.at, s.id)).concat(foeFields(corps.at));   // 공격할 수 있는 맞닿은 적 도시와 들판의 적
 const marchable = s => friendlyCity(s) || isField(s) && !hostileAt(s.id, playerFaction()).length;   // 싸우지 않고 갈 수 있는 곳인가 (아군·동맹 도시, 적이 없는 들판)
 const canMoveOn = corps => stageById(corps.at).links.map(stageById).concat(isField(stageById(corps.at)) ? [] : fieldsBy(corps.at)).some(s => marchable(s) && openStep(corps.at, s.id));   // 바로 갈 수 있는 곳이 있는가
@@ -976,13 +986,15 @@ const moveTurns = corps => corps.target ? pathTurns(corpsRoute(corps.at, corps.t
 function moveCampaign(id, confirmed = false) {
   const corps = roster[campaign.corps], next = stageById(id); if (!corps || !next) return;
   const cancel = corps.target === next.id || corps.at === next.id;
-  if (!cancel && corpsRoute(corps.at, next.id).length < 2) { campaign.notice = sealed(stageById(corps.at), playerFaction()) ? `${stageById(corps.at).name}이(가) 포위당해 나갈 수 없습니다. [출정]으로 포위군을 치세요.` : `${next.name}: 아군·동맹 도시만 지나는 길이 없습니다.`; return; }
+  const path = cancel ? [] : corpsRoute(corps.at, next.id), wars = [...new Set(path.slice(1).map(stageById).filter(breaksPeace).map(s => s.faction))];
+  if (!cancel && path.length < 2) { campaign.notice = `${stageById(corps.at).name}이(가) 포위당해 나갈 수 없습니다. [출정]으로 포위군을 치세요.`; return; }
   if (!confirmed && !cancel) {   // 경로에 중립 세력 도시가 있으면 전쟁 경고를 먼저 띄운다 (이동 도시를 고르는 단계)
-    const hit = corpsRoute(corps.at, next.id).slice(1).map(stageById).find(breaksPeace);
-    if (hit) { warnMove = { id, stage: hit }; return; }
+    const hit = path.slice(1).map(stageById).find(breaksPeace);
+    if (hit) { warnMove = { id, stage: hit, more: wars.slice(1) }; return; }
   }
-  corps.target = cancel ? null : next.id; campaign.destination = corps.target; if (corps.target && corps.target !== corps.siege) corps.siege = null;   // 움직이면 포위는 그만둔다 (포위한 도시를 치는 동안에는 포위망이 남는다)
-  campaign.notice = corps.target ? `${corpsName(corps)}: ${stageById(corps.at).name} → ${next.name} · ${moveTurns(corps)}턴.${breaksPeace(next) ? ` ※ ${peaceName(next.faction)} 도시에 진입하면 전쟁이 시작됩니다.` : ''}` : `${corpsName(corps)}의 이동 계획을 취소했다.`;
+  const foes = fightsOn(path);
+  corps.target = cancel ? null : next.id; corps.warOk = wars; campaign.destination = corps.target; if (corps.target && corps.target !== corps.siege) corps.siege = null;   // 움직이면 포위는 그만둔다 (포위한 도시를 치는 동안에는 포위망이 남는다)
+  campaign.notice = corps.target ? `${corpsName(corps)}: ${stageById(corps.at).name} → ${next.name} · ${moveTurns(corps)}턴.${breaksPeace(next) ? ` ※ ${peaceName(next.faction)} 도시에 진입하면 전쟁이 시작됩니다.` : ''}${foes.length ? ` ※ 가는 길에 싸울 곳: ${foes[0]}${foes.length > 1 ? ` 외 ${foes.length - 1}곳` : ''}` : ''}` : `${corpsName(corps)}의 이동 계획을 취소했다.`;
   saveCampaign();
 }
 function advanceEnemyForces() {
@@ -1465,8 +1477,9 @@ function endCampaignTurn() {
   roster.forEach(corps => attachPopups(() => {
     const from = corps.at;
     if (corps.target) {   // 명세 113: 한 턴에 한 구간. 남은 명령은 다음 턴에 잇고, 들판에서 적을 만나면 싸울지 물러날지 고른다. 포위망은 이동 명령으로 넘지 않는다
-      const P = playerFaction(), open = corpsRoute(from, corps.target), path = open.length < 2 && friendlyCity(stageById(corps.target)) ? routeVia(from, corps.target, friendlyCity, (a, b) => ![a, b].some(id => sealed(stageById(id), P))) : open, to = path.length > 1 ? haltAt(P, from, path[1]) : from;
+      const P = playerFaction(), goal = stageById(corps.target), open = corpsRoute(from, corps.target), path = open.length || friendlyCity(goal) || isField(goal) ? open : route(from, corps.target), to = path.length > 1 ? haltAt(P, from, path[1]) : from, stop = stageById(to);
       if (to === from) { campaign.marchNote.push(`${corpsName(corps)}(${stageById(from).name}): ${sealed(stageById(from), playerFaction()) ? '포위당해 나가지 못함' : `${stageById(corps.target).name}(으)로 가는 길이 막힘`}`); corps.target = null; }
+      else if (breaksPeace(stop) && !(corps.warOk || [stageFaction(goal)]).includes(stop.faction)) { campaign.marchNote.push(`${corpsName(corps)}(${stageById(from).name}): ${peaceName(stop.faction)} ${stop.faction}군의 ${stop.name} 앞에서 멈춤`); corps.target = null; }   // 고를 때 알리지 않은 전쟁은 시작하지 않는다
       else { moveArmy(corps, to); if (to === corps.target) corps.target = null; }
     }
     if (from === corps.at) return;
@@ -2680,7 +2693,7 @@ const STRAT_KEYS = ['campaign:scout', 'campaign:diplomacy', 'campaign:sortie', '
 const STRAT_TUT = [
   ['목표', ['모든 도시를 점령하면 승리합니다.', `세력은 ${FACTIONS.join('·')} ${FACTIONS.length}곳입니다.`, '다른 세력과는 외교로 휴전·동맹을 맺을 수 있습니다.', ['아래 상자는 세력별 도시 수·관계, 위 버튼은 세력 장수 목록입니다.', '왼쪽 아래 세력 현황 버튼에서 도시 수·관계와 세력 장수를 봅니다.']], [[10, 604, 980, 102]], [[104, 630, 160, 86]]],
   ['지도 읽기', ['도시 색은 세력, 깃발 숫자는 주둔한 내 군단 수입니다.', ['★은 수도, 곡·병·요·교는 곡창·병영·요새·교역입니다.', '★은 수도입니다. 선택한 도시 위에만 유형 글자가 보입니다.'], ['글자가 없는 도시는 군현입니다.', '곡·병·요·교는 곡창·병영·요새·교역, 없으면 군현입니다.'], ['빈 곳 끌기·방향키·미니맵 클릭으로 지도를 움직입니다.', '빈 곳 끌기·왼쪽 위 미니맵 터치로 지도를 움직입니다.']], [[10, 10, 170, 120]], [[10, 10, 170, 120]]],
-  ['출정', ['출정 → 군단 (도시 두 번 탭도 됨).', '지도에서 빛나는 곳을 고르면 이동하고, 붉은 곳이면 공격합니다.', '한 턴에 한 구간: 도시 → 들판 → 도시 (이웃 도시까지 2턴).', '진행하기를 눌러야 실행되고, 도착할 때까지 이어집니다.'], [[1025, 400, 100, 36], [1025, 564, 210, 48]], [[1012, 308, 121, 86], [1012, 626, 250, 86]]],
+  ['출정', ['출정 → 군단 (도시 두 번 탭도 됨).', '지도에서 어디든 고르면 이동하고, 붉은 곳이면 공격합니다.', '한 턴에 한 구간: 도시 → 들판 → 도시 (이웃 도시까지 2턴).', '진행하기를 눌러야 실행되고, 도착할 때까지 이어집니다.'], [[1025, 400, 100, 36], [1025, 564, 210, 48]], [[1012, 308, 121, 86], [1012, 626, 250, 86]]],
   ['들판과 포위', ['군단은 도시 사이의 들판·나루·고개·산길을 꼭 거쳐 갑니다.', '거기서 적을 만나면 싸우거나 물러납니다. 져도 도시는 남습니다.', `적 도시에 도착하면 공격이나 포위(군단당 군량 −${SIEGE.cost})를 고릅니다.`, '포위당하면 포위군이 선 들판을 공격해야 드나들 수 있습니다.'], [], []],
   ['외교', ['외교 버튼을 누르고 지도에서 세력 수도를 선택합니다.', '휴전·동맹·전쟁 중에서 고르고 성공 확률이 표시됩니다.', '거절당하면 그 세력과 3턴간 쿨다운이 있습니다.', '중립 세력의 도시에 들어가면 전쟁이 시작됩니다.'], [[1135, 338, 100, 36]], [[1141, 214, 121, 86]]],
   ['군량', ['군량 칩: 보유량/창고 용량. 창고가 차면 넘친 만큼 버려집니다.', '유지비·이동·전투에 듭니다. 전투 때 모자라면 피로가 오릅니다.', '이동하지 않고 아군 도시에 머문 군단은 병력이 보충됩니다.', '군량 0 이면 기근: 보충 중단, 2턴째부터 병사가 탈영합니다.'], [[1025, 220, 210, 44]], [[1012, 120, 250, 86]]],
@@ -2822,7 +2835,7 @@ function stratPracticeTick() {   // 프레임마다: 완료 조건이 맞으면 
 function practiceTargets() {   // 지금 눌러야 할 버튼의 btns (금테 맥동)
   const n = stratPractice.step, sub = practiceSub(), by = id => btns.filter(b => b.id === id);
   if (n === 1) return by('stage:' + (roster[0] && roster[0].at));
-  if (n === 2) return sub === 0 ? by('campaign:sortie') : sub === 1 ? btns.filter(b => /^campaign:move:(act:go|\d+)$/.test(b.id) && !b.off).slice(0, 1) : btns.filter(b => b.id.startsWith('stage:') && mapPick(stageById(b.id.slice(6))) && goldVisible(b));
+  if (n === 2) return sub === 0 ? by('campaign:sortie') : sub === 1 ? btns.filter(b => /^campaign:move:(act:go|\d+)$/.test(b.id) && !b.off).slice(0, 1) : btns.filter(b => b.id.startsWith('stage:') && mapPick(stageById(b.id.slice(6))) && nearPick(roster[campaign.corps], stageById(b.id.slice(6))) && goldVisible(b));
   if (n === 3) return sub === 0 ? by('campaign:end') : [];
   if (n === 4) return sub === 1 ? by('campaign:diplomacy:close') : mapTool === 'diplomacy' ? btns.filter(b => b.id.startsWith('stage:') && diplomable(stageById(b.id.slice(6))) && goldVisible(b)) : by('campaign:diplomacy');
   if (n === 5) return by(econView ? 'campaign:econ:close' : 'campaign:econ');
@@ -3046,7 +3059,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.494', 24, 30, 16, COLORS.silver2);
+  label('v0.1.495', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3118,8 +3131,8 @@ function mapPick(s) {   // 명세 95: 지도에서 도시를 고르는 모드(�
   if (mapTool === 'diplomacy') return diplomable(s) ? '외교 가능' : '';
   if (mapTool === 'scout') return s.owner !== 'player' && !isField(s) && corpsNear(s).length ? '정찰 가능' : '';
   if (!c || moveSelectOpen) return null;
-  if (moveMode === 'city') return attackCands(c).includes(s) ? (s.id === c.target ? '공격 취소' : isField(s) ? fieldFight(c, s) : `공격 · 수비 ${guardCount(s)}/${guardCap(s)}${breaksPeace(s) ? ' · 전쟁' : ''}`)
-    : marchable(s) && s.id !== c.at && corpsRoute(c.at, s.id).length > 1 ? (s.id === c.target ? '이동 취소' : '이동') : '';
+  if (moveMode === 'city') return s.id === c.at || shutIn(c) && !foeFields(c.at).includes(s) ? '' : marchable(s) ? (s.id === c.target ? '이동 취소' : '이동')   // 명세 131: 포위당하지 않았으면 어디든
+    : s.id === c.target ? '공격 취소' : isField(s) ? fieldFight(c, s) : `공격 · 수비 ${guardCount(s)}/${guardCap(s)}${breaksPeace(s) ? ' · 전쟁' : ''}`;
   return null;
 }
 const REL_COL = { war: '#ff7d6a', truce: '#79bfff', neutral: '#d0d0d0', ally: '#7dff9a' };
@@ -3428,7 +3441,7 @@ function drawStageMap() {
   for (const s of places) {
     if (!vis(s.x, s.y)) continue;   // 화면 밖 도시는 그리지 않는다
     const on = s === here, faction = stageFaction(s), style = FACTION_STYLE[faction], targeted = s.id === (campaign.destination || corps.target), stationed = stationedAt(s), field = isField(s), pk = pick.get(s), small = field && !standing(s);
-    if (field) drawFieldMark(s, !small || !!pk && !mobile || s === sel);
+    if (field) drawFieldMark(s, !small || !!pk && !mobile && nearPick(corps, s) || s === sel);
     else {
     drawCityGate(s, style, on);
     if (faction === playerFaction()) { ctx.save(); ctx.strokeStyle = on ? COLORS.goldSel : '#7debd1'; ctx.lineWidth = 2.5; ctx.strokeRect(s.x - 22, s.y - 25, 44, 48); ctx.restore(); }
@@ -3442,7 +3455,7 @@ function drawStageMap() {
     if (targeted) { ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(s.x, s.y, 27, 0, TAU); ctx.stroke(); }
     if (s === sel) drawCitySelection(s.x,small?s.y:s.y-6,small?15:24);
     { if (pk !== null) {   // 고르는 모드: 대상만 강조하고 나머지는 어둡게 눌러 선택할 수 없게 한다
-      if (pk) { const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 220), foe = !mapTool && moveMode === 'city' && !marchable(s); ctx.save(); ctx.strokeStyle = foe ? REL_COL.war : COLORS.gold; ctx.lineWidth = 4 + pulse * 3; ctx.beginPath(); ctx.arc(s.x, s.y, (small ? 16 : 32) + pulse * 4, 0, TAU); ctx.stroke(); ctx.restore(); if (!mobile || pk !== '이동') label(pk, s.x, s.y - (small ? 28 : 40), 14, foe ? '#ffb9a8' : COLORS.goldSel, 'center'); }   // 이동은 금색, 공격은 붉은색. 모바일은 글자가 겹쳐서 이동할 곳은 원만
+      if (pk) { const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 220), going = !mapTool && moveMode === 'city', foe = going && !marchable(s), near = !going || targeted || nearPick(corps, s); ctx.save(); ctx.strokeStyle = foe ? REL_COL.war : COLORS.gold; ctx.globalAlpha = near ? 1 : 0.8; ctx.lineWidth = near ? 4 + pulse * 3 : 2.5; ctx.beginPath(); ctx.arc(s.x, s.y, (small ? 16 : 32) + pulse * 4, 0, TAU); ctx.stroke(); ctx.restore(); if (near && (!mobile || pk !== '이동')) label(pk, s.x, s.y - (small ? 28 : 40), 14, foe ? '#ffb9a8' : COLORS.goldSel, 'center'); }   // 이동은 금색, 공격은 붉은색. 먼 곳은 가는 원만, 모바일은 글자가 겹쳐서 이동할 곳도 원만
       else if (!field) { ctx.save(); ctx.fillStyle = 'rgba(8,12,18,.32)'; ctx.beginPath(); ctx.arc(s.x, s.y, 24, 0, TAU); ctx.fill(); ctx.restore(); continue; }
     } }
   }
@@ -3534,7 +3547,7 @@ function drawMapPanelMobile(sel, stationedAt) {   // 모바일: 오른쪽 패널
   button('campaign:end', 1012, rows[5], 250, TOUCH, '진행하기', false, 19, { primary: true, off: sprOff('campaign:end') });
   if (campaign.notice !== noticeSeen) { noticeSeen = campaign.notice; noticeUntil = T + NOTICE_SEC; }   // 알림은 글이 바뀔 때 6초만 띄운다 (같은 글이면 다시 안 띄움). 모드 안내는 아래 칩이 맡는다
   if (!(stratPractice && stratPractice.step >= 1 && stratPractice.step <= 6)) {   // 실습 1~6단계는 배너가 대신한다. 토스트·칩은 버튼이 아니므로 아래 도시·끌기 입력을 막지 않는다
-    const chip = moveSelectOpen ? '' : moveMode !== 'corps' ? `이동·공격할 곳을 터치하세요 (빛나는 곳 · 출정 버튼 = 뒤로)` : mapTool === 'scout' ? '정찰할 적 도시를 터치하세요 (빛나는 곳 · 내 군단과 같거나 이어진 도시)' : mapTool === 'diplomacy' ? '외교할 세력의 수도를 터치하세요(빛나는 곳)' : '';
+    const chip = moveSelectOpen ? '' : moveMode !== 'corps' ? `이동·공격할 곳을 터치하세요 (어디든 가능 · 출정 버튼 = 뒤로)` : mapTool === 'scout' ? '정찰할 적 도시를 터치하세요 (빛나는 곳 · 내 군단과 같거나 이어진 도시)' : mapTool === 'diplomacy' ? '외교할 세력의 수도를 터치하세요(빛나는 곳)' : '';
     if (!chip) chipNotice = null; else if (chipNotice === null) chipNotice = campaign.notice;   // 칩이 처음 보일 때의 알림은 칩이 같은 말을 하므로 토스트를 생략한다 (글이 바뀌면 다시 6초)
     if (chip) { panel(190, 6, 800, 44, UI_STYLE.border, 1, UI_STYLE.glass); label(chip, 200, 28, 15, COLORS.goldSel, 'left', 780); }
     if (campaign.notice && T < noticeUntil && !trainView && !recruitView && !(chip && campaign.notice === chipNotice)) { const lines = wrapText(campaign.notice, 36).slice(0, 2), ty = chip ? 56 : 6; panel(190, ty, 800, 12 + lines.length * 28, UI_STYLE.border, 1, UI_STYLE.glass); lines.forEach((t, i) => label(t, 200, ty + 18 + i * 28, 15, COLORS.silver, 'left', 780)); }
@@ -3652,7 +3665,7 @@ function drawArmyMenu() {   // 군사 창: 군단 편성, 훈련, 성장 (명세
 }
 function drawMoveActs(corps) {   // 명세 93·119·120: 2. 행동 선택 — 출정 (지도에서 고른다) · 대기
   const F = moveFrame(2, '2. 행동 선택', `${corpsName(corps)} · ${stageById(corps.at).name} · 지금: ${planText(corps)}`), na = attackCands(corps).length, why = actWhy(corps);
-  [['go', why ? `출정 — ${why}` : shutIn(corps) ? `출정 — 포위당함: 포위군 ${na}곳 중 골라 출격` : `출정 — 지도에서 갈 곳이나 칠 적 선택 (맞닿은 적 ${na}곳)`, !!why],
+  [['go', why ? `출정 — ${why}` : shutIn(corps) ? `출정 — 포위당함: 포위군 ${na}곳 중 골라 출격` : `출정 — 지도에서 어디든 갈 곳이나 칠 적 선택 (맞닿은 적 ${na}곳)`, !!why],
    ['wait', '대기 — 이동·공격·포위 계획 취소', false]].forEach(([k, text, off], i) => button('campaign:move:act:' + k, F.x + 40, F.top + i * F.pitch, F.w - 80, tb(38), text, false, 16, { off }));
   button('campaign:move:back', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), moveFromCity ? '닫기' : '뒤로', false, 16);
 }
@@ -3929,7 +3942,7 @@ function drawWarMoveWarn() {   // 이동 경로에 중립 도시가 있을 때�
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH); panel(x, y, w, h, COLORS.danger, 4, UI_STYLE.panel);
   label('전쟁 경고', x + w / 2, y + 40, 18, COLORS.silver2, 'center'); label(f + '군 ' + peaceName(f) + ' 도시 진입', x + w / 2, y + 84, 27, COLORS.danger, 'center');
   label('이동 경로에 ' + (peaceName(f) === '휴전' ? '휴전 중인 ' : '중립 세력 ') + f + '군의 ' + s.name + '이(가) 있습니다.', x + w / 2, y + 128, 17, COLORS.silver, 'center', w - 30);
-  label('군단이 그 도시에 들어서면 즉시 전쟁이 시작됩니다.', x + w / 2, y + 162, 17, COLORS.silver, 'center');
+  label('군단이 그 도시에 들어서면 즉시 전쟁이 시작됩니다.' + (warnMove.more?.length ? ` 그 뒤에는 ${warnMove.more.join('·')}군 도시도 지납니다.` : ''), x + w / 2, y + 162, 17, COLORS.silver, 'center', w - 30);
   button('campaign:warn:ok', x + w / 2 - mb(170, 250), y + h - mb(60, TOUCH + 20), mb(160, 240), tb(38), '전쟁을 감수하고 이동', true, 16); button('campaign:warn:cancel', x + w / 2 + 10, y + h - mb(60, TOUCH + 20), mb(160, 240), tb(38), '이동 취소', false, 16);
 }
 function wrapText(text, n) {   // 공백에서 줄바꿈 (공백이 없으면 글자 수로)
@@ -4419,7 +4432,7 @@ function uiClickCore(id) {
   if (id === 'campaign:move:back') { if (moveFromCity || armyAct()) { uiClickCore('campaign:move:close'); return; } moveStep = null; return; }   // 명세 93·95: 행동 선택 → 군단 목록 (도시 선택 → 행동 선택은 campaign:move:pickback)
   if (id.startsWith('campaign:move:act:')) {
     const corps = moveStep && roster[moveStep.ci], k = id.slice(18); if (!corps) return;
-    if (k === 'go') { if (actWhy(corps)) { campaign.notice = `${corpsName(corps)}: ${actWhy(corps)}`; return; } moveStep = null; moveMode = 'city'; moveSelectOpen = false; centerMap(); campaign.notice = `${corpsName(corps)}이 갈 곳을 지도에서 고르세요 (빛나는 곳, 붉은 곳은 공격).`; return; }
+    if (k === 'go') { if (actWhy(corps)) { campaign.notice = `${corpsName(corps)}: ${actWhy(corps)}`; return; } moveStep = null; moveMode = 'city'; moveSelectOpen = false; centerMap(); campaign.notice = `${corpsName(corps)}이 갈 곳을 지도에서 고르세요 (${shutIn(corps) ? '포위당함: 포위군만 칠 수 있음' : '어디든 가능, 붉은 곳은 공격'}).`; return; }
     if (k === 'wait') { corps.target = null; corps.siege = null; campaign.destination = null; moveStep = null; campaign.notice = `${corpsName(corps)}: 대기합니다.`; saveCampaign(); return; }
     return;
   }
@@ -4465,7 +4478,7 @@ function uiClickCore(id) {
     else { const ci = here.includes(campaign.corps) ? campaign.corps : here[0]; campaign.corps = ci; campaign.at = roster[ci].at; moveSelectOpen = true; moveAct = null; movePage = Math.floor(ci / listN()); moveStep = here.length === 1 ? { ci, kind: 'act' } : null; moveFromCity = here.length === 1; campaign.notice = here.length === 1 ? '' : `${stageById(id.slice(6)).name}에 군단 ${here.length}개 — 명령할 군단을 고르세요.`; }
     return;
   }
-  if (id.startsWith('stage:')) { if (moveMode === 'city') { const mc = roster[campaign.corps], ms = stageById(id.slice(6)); if (mc && ms && ms.id !== mc.at && ms.id !== mc.target && !marchable(ms) && !attackCands(mc).includes(ms)) { campaign.notice = `${ms.name}: 맞닿은 적만 공격할 수 있습니다. 먼저 옆 도시나 들판으로 이동하세요.`; return; }   /* 명세 93 */ moveCampaign(id.slice(6), !!stratPractice); /* 도시를 고르면 군단 선택으로 돌아가 다음 군단을 이어서 지정 */ if (!warnMove) { moveMode = 'corps'; moveSelectOpen = true; movePage = Math.floor(campaign.corps / listN()); } } return; }   // 명세 95 F6: 도시 정보만 볼 때는 안내 문구를 띄우지 않는다
+  if (id.startsWith('stage:')) { if (moveMode === 'city') { moveCampaign(id.slice(6), !!stratPractice); /* 도시를 고르면 군단 선택으로 돌아가 다음 군단을 이어서 지정 */ if (!warnMove) { moveMode = 'corps'; moveSelectOpen = true; movePage = Math.floor(campaign.corps / listN()); } } return; }   // 명세 95 F6: 도시 정보만 볼 때는 안내 문구를 띄우지 않는다
   if (id === 'tut:prev') { tutorialStep = Math.max(0, tutorialStep - 1); return; }
   if (id === 'tut:next') { if (tutorialStep >= TUT_LAST) finishTutorial(); else tutorialStep++;   return; }
   if (id === 'tut:skip') { if (!tutorialBattle) finishTutorial(); return; }
