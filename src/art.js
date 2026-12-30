@@ -14,7 +14,7 @@ const UI_STYLE = {
   button: '#31443e', selected: '#53513a', hover: '#40544a', pressed: '#262f2c',
   border: '#768375', bevelLight: 'rgba(250,226,172,.26)', bevelDark: 'rgba(12,20,20,.56)',
   disabled: 'rgba(21,29,28,.55)', track: '#222c29', row: 'rgba(223,225,194,.055)',
-  font: '"Samguk KR", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif'
+  font: '"Samguk KR", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Segoe UI Symbol", sans-serif'
 };
 
 // 영웅 6명(TKC HEROES.style 그대로) + 적 병종(TKC ENEMY 스타일) + 이 프로젝트용 병종
@@ -544,7 +544,7 @@ function loadBattleArt(defer=false) {
       BATTLE_ART.models.set(entry.key,{});
     }
     BATTLE_ART.roster=roster;
-    add('units-v444',468,list,h=>[h.key],(spec,image)=>{
+    add('units-v444',469,list,h=>[h.key],(spec,image)=>{
       // 발을 원점으로 제작한 도트다. 투구·무기 크기가 체격에 영향을 주지 않는다.
       const bodyHeight=battleBaseHeight(BATTLE_UNIT_RADIUS,{horse:spec.mounted})*.8;
       const frames=spec.rects.map(([x,y,w,h,footX,footY,flip])=>{
@@ -556,7 +556,7 @@ function loadBattleArt(defer=false) {
       installAtlasRework(spec,frames,frames,[spec.key]);
     });
   }
-  const roster=fetch('src/assets/units-v444/layout.json?v=468&try='+attempt).then(async response=>{
+  const roster=fetch('src/assets/units-v444/layout.json?v=469&try='+attempt).then(async response=>{
     if(response.status===404)return legacyJobs();
     if(!response.ok)throw Error('통합 도트 목록 로드 실패');
     rosterJobs(await response.json());
@@ -1010,6 +1010,36 @@ function wallSprite(tall,open,haze,TILE){
   g.globalCompositeOperation='source-atop';g.fillStyle=`rgba(${haze},.14)`;g.fillRect(0,0,TILE,TILE+rise);
   wallSprites.set(key,c);return c;
 }
+// Continuous steps on the yard side, including one-cell stretches between gates.
+// Compose once per stone variant. A breach then removes the stairs with the wall.
+function steppedWall(fort,column,insideAbove,T,cache){
+  const key='steps:'+column;
+  if(cache.has(key))return cache.get(key);
+  const c=document.createElement('canvas'),h=insideAbove?126:90,D=SCENE_DENSITY;
+  c.width=T*D;c.height=h*D;
+  const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.scale(D,D);
+  const box=(x,y,w,height,color)=>{g.fillStyle=color;g.fillRect(x,y,w,height);};
+  if(!insideAbove)g.drawImage(fort.wall[column],0,0,T,90);
+  const y=insideAbove?0:h-36;
+  for(let i=0;i<6;i++){
+    const v=y+i*6,light=insideAbove?i:5-i;
+    const joint=(column*11+i*17)%T;
+    g.drawImage(fort.paving,2+column*32,4+i*24,64,12,0,v,T,6);
+    box(0,v,T,6,'rgba(60,40,36,'+(.40-.045*light)+')');
+    box(0,v+(insideAbove?4:0),T,1,'#d9b684');
+    box(0,v+(insideAbove?0:4),T,2,'#59403c');
+    box(joint,v,1,5,'#503634bb');
+    box((joint+9)%T,v+2,2,1,'#fff3cd4d');
+    if(insideAbove)box(0,v+5,T,1,'#b99872');
+    if(column%2===0){
+      box(0,v,5,6,'#624535');box(1,v,3,5,'#947359');box(1,v,3,1,'#debf88');
+    }
+  }
+  if(insideAbove)g.drawImage(fort.wall[column],0,h-90,T,90);
+  cache.set(key,c);
+  return c;
+}
+
 // The real gate spans anchor the paving, so reversed battles share the same plan.
 function paintSiegeGround(g,map,W,H,T,theme,soil) {
   const [top,bottom,sign]=map.fort,mid=(top+1)*T,pass=!map.yard;
@@ -1173,7 +1203,8 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
     if(wall&&fort){
       if(ty===map.fort[1]&&map.walls.has(index-MW))continue;
       const base=(map.fort[1]+1)*TILE,sort=base-TILE*.6;
-      c.objects.push({image:fort.wall[tx%5],wallIndex:index,x:tx*TILE,y:base-90,w:TILE,h:90,base,sort,alpha:1});
+      const image=steppedWall(fort,tx%5,map.fort[2]>0,TILE,sprites),h=image.height/D;
+      c.objects.push({image,wallIndex:index,x:tx*TILE,y:base-h,w:TILE,h,base,sort,alpha:1});
       if(wall===2)c.objects.push({image:fort.tower,wallIndex:index,x:tx*TILE-20,y:base-120,w:72,h:120,base,sort:sort+.01,alpha:1});
       continue;
     }

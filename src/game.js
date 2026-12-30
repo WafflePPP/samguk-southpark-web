@@ -3061,7 +3061,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.496', 24, 30, 16, COLORS.silver2);
+  label('v0.1.497', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3284,6 +3284,48 @@ function drawFieldMark(f, big) {
   ctx.restore();
   if (big) label(f.name, f.x, f.y + 27, 13, '#f3eed8', 'center');
 }
+// A broken lower edge leaves the place name clear. Never change the pick rect.
+function drawDestinationRing(s,small,attack,near,targeted,pulse){
+  const color=attack?'#f46e54':'#e9bc63',light=attack?'#ffb49b':'#ffeb9e';
+  const r=small?14:30, y=s.y-(small?0:4), gap=small?0:.77;
+  ctx.save();ctx.translate(s.x,y);
+  ctx.globalAlpha=near||targeted?1:.81;
+  const path=()=>{
+    ctx.beginPath();
+    if(attack){
+      const a=small?5:10;
+      ctx.moveTo(-a,r);ctx.lineTo(-r,a);ctx.lineTo(-r,-a);
+      ctx.lineTo(-a,-r);ctx.lineTo(a,-r);ctx.lineTo(r,-a);
+      ctx.lineTo(r,a);ctx.lineTo(a,r);if(small)ctx.closePath();
+    }else ctx.arc(0,0,r,Math.PI/2+gap,Math.PI*2.5-gap);
+  };
+  path();
+  ctx.strokeStyle='#211916';ctx.lineWidth=near?7:4;ctx.stroke();
+  ctx.strokeStyle=color;ctx.lineWidth=near?4:2;ctx.stroke();
+  if(near||targeted){
+    ctx.fillStyle=light;
+    for(const d of [-1,1]){
+      const x=d*(r+4+Math.round(pulse*2));
+      ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+d*6,-6);ctx.lineTo(x+d*6,6);ctx.closePath();
+      ctx.strokeStyle='#1c1a18';ctx.lineWidth=3;ctx.stroke();ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+function drawDestinationTag({s,text,small,attack},cam,obstacles){
+  const size=mobile?22:14;
+  ctx.font=`bold ${size}px ${UI_STYLE.font}`;
+  const width=Math.ceil(ctx.measureText(text)?.width||text.length*size)+16;
+  const box=siegeBadgeBox(s,false,false,cam,obstacles,{w:width,h:size+8,gap:small?24:36});
+  obstacles.push(box);
+  const {x,y,w,h}=box,edge=attack?'#e68569':COLORS.goldTrim;
+  const above=y<s.y, anchor=Math.max(x+7,Math.min(s.x,x+w-7));
+  ctx.beginPath();ctx.moveTo(anchor,above?y+h:y);ctx.lineTo(s.x,s.y+(above?-1:1)*(small?15:above?32:41));
+  ctx.strokeStyle='#1c1816';ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle=edge;ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle=attack?'#351d1bf2':'#292318f2';ctx.fillRect(x,y,w,h);
+  ctx.fillStyle=edge;ctx.fillRect(x,above?y+h-2:y,w,2);
+  label(text,x+w/2,y+h/2,14,attack?'#ffc6b4':COLORS.goldSel,'center',w-6);
+}
 function drawCitySelection(x,y,r) {
   const arm=Math.max(3,Math.round(r*.36));
   ctx.save(); ctx.beginPath();
@@ -3321,11 +3363,11 @@ function drawMapMini(sel) {
 }
 // 포위 표식은 마지막에 그리되, 다른 도시·군기와 이미 배치한 표식도 가리지 않게 한다.
 // 도시와 터치 판정은 그대로 두고 가까운 빈 자리부터 찾는다.
-function siegeBadgeBox(s, starving, picking, cam, obstacles) {
-  const w = mb(starving ? 156 : 120, starving ? 230 : 174), h = mb(22,30);
+function siegeBadgeBox(s, starving, picking, cam, obstacles, tag) {
+  const w = tag?.w ?? mb(starving ? 156 : 120, starving ? 230 : 174), h = tag?.h ?? mb(22,30);
   const left = cam.x+3, right = cam.x+MAP_VW/cam.k-w-3;
   const top = cam.y+3, bottom = cam.y+VH/cam.k-h-3;
-  const above = s.y-51-h-(picking?mb(14,24):0);
+  const above = s.y-(tag?.gap??51)-h-(picking?mb(14,24):0);
   let best, cost = Infinity;
   for (const y0 of [above, above-h-5, s.y+51, above-2*(h+5), s.y+56+h]) {
     const y = Math.max(top,Math.min(bottom,y0));
@@ -3342,8 +3384,8 @@ function siegeBadgeBox(s, starving, picking, cam, obstacles) {
   }
   return best;
 }
-function drawSiegeBadges(badges,cam,places,pick,standing,sel) {
-  if(!badges.length)return;
+function drawSiegeBadges(badges,cam,places,pick,standing,sel,tags=[]) {
+  if(!badges.length&&!tags.length)return;
   const k=cam.k;
   const obstacles=[
     {x:cam.x,y:cam.y,w:MAP_VW/k,h:78/k,weight:10},
@@ -3352,11 +3394,12 @@ function drawSiegeBadges(badges,cam,places,pick,standing,sel) {
   ];
   for(const s of places){
     const field=isField(s),occupied=standing(s),picking=!!pick.get(s);
-    const small=field&&!occupied&&!picking&&s!==sel;
+    const small=field&&!occupied&&(!picking||tags.length)&&s!==sel;
     const rx=small?12:occupied?58:field?49:44;
-    const up=small?12:occupied||picking?52:field?18:35;
+    const up=small?15:occupied||picking&&!tags.length?52:field?18:35;
     obstacles.push({x:s.x-rx,y:s.y-up,w:rx*2,h:up+(small?12:47),weight:small?1:5});
   }
+  for(const tag of tags)drawDestinationTag(tag,cam,obstacles);
   for(const {s,text} of badges){
     const starving=!foodOf(s);
     const box=siegeBadgeBox(s,starving,!!pick.get(s),cam,obstacles);
@@ -3440,9 +3483,15 @@ function drawStageMap() {
     const x0 = Math.max(0, s.x - (field ? 18 : 36) - mx), x1 = Math.min(MAP_VW, s.x + (field ? 18 : 36) - mx), y0 = Math.max(0, s.y - (field ? 18 : 28) - my), y1 = Math.min(VH, s.y + (field ? 18 : 42) - my);
     if (x1 > x0 && y1 > y0) cityBtns.push({ id: 'stage:' + s.id, x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
   }
+  const destinations=!mapTool && moveMode==='city',pulse=.5+.5*Math.sin(Date.now()/220),tags=[];
   for (const s of places) {
     if (!vis(s.x, s.y)) continue;   // 화면 밖 도시는 그리지 않는다
     const on = s === here, faction = stageFaction(s), style = FACTION_STYLE[faction], targeted = s.id === (campaign.destination || corps.target), stationed = stationedAt(s), field = isField(s), pk = pick.get(s), small = field && !standing(s);
+    if(destinations&&pk){
+      const attack=!marchable(s),near=nearPick(corps,s);
+      drawDestinationRing(s,small,attack,near,targeted,pulse);
+      if((near||targeted)&&(!mobile||pk!=='이동'))tags.push({s,text:pk,small,attack});
+    }
     if (field) drawFieldMark(s, !small || !!pk && !mobile && nearPick(corps, s) || s === sel);
     else {
     drawCityGate(s, style, on);
@@ -3454,14 +3503,20 @@ function drawStageMap() {
     }
     if (stationed.length) drawMapFlag(s.x + 12, s.y - 6, playerFaction(), String(stationed.length), stationed.some(({ i }) => i === campaign.corps));   // 주둔 아군: 깃발 + 군단 수
     { const own=stationed.find(({i})=>i===campaign.corps)||stationed[0],foes=enemyForces.filter(f=>f.active&&f.at===s.id&&f.army.units.length),foe=foes[0],both=field&&own&&foe;if(field&&foe)drawMapFlag(both?s.x-58:s.x+12,s.y-6,forceFaction(foe),String(foes.length));const key=both?null:own?.c.units[0]||foe?.army.leader;if(key)drawUnitIcon(key,s.x-42,s.y-48,36,48,own?'player':'enemy'); }   // 들판에 양쪽이 마주 서면 왼쪽 적, 오른쪽 내 깃발만
-    if (targeted) { ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(s.x, s.y, 27, 0, TAU); ctx.stroke(); }
+    if (targeted && !(destinations&&pk)) { ctx.strokeStyle = COLORS.gold; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(s.x, s.y, 27, 0, TAU); ctx.stroke(); }
     if (s === sel) drawCitySelection(s.x,small?s.y:s.y-6,small?15:24);
     { if (pk !== null) {   // 고르는 모드: 대상만 강조하고 나머지는 어둡게 눌러 선택할 수 없게 한다
-      if (pk) { const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 220), going = !mapTool && moveMode === 'city', foe = going && !marchable(s), near = !going || targeted || nearPick(corps, s); ctx.save(); ctx.strokeStyle = foe ? REL_COL.war : COLORS.gold; ctx.globalAlpha = near ? 1 : 0.8; ctx.lineWidth = near ? 4 + pulse * 3 : 2.5; ctx.beginPath(); ctx.arc(s.x, s.y, (small ? 16 : 32) + pulse * 4, 0, TAU); ctx.stroke(); ctx.restore(); if (near && (!mobile || pk !== '이동')) label(pk, s.x, s.y - (small ? 28 : 40), 14, foe ? '#ffb9a8' : COLORS.goldSel, 'center'); }   // 이동은 금색, 공격은 붉은색. 먼 곳은 가는 원만, 모바일은 글자가 겹쳐서 이동할 곳도 원만
+      if (pk) {
+        if(!destinations){
+          ctx.save();ctx.strokeStyle=COLORS.gold;ctx.lineWidth=4+pulse*3;
+          ctx.beginPath();ctx.arc(s.x,s.y,(small?16:32)+pulse*4,0,TAU);ctx.stroke();ctx.restore();
+          label(pk,s.x,s.y-(small?28:40),14,COLORS.goldSel,'center');
+        }
+      }
       else if (!field) { ctx.save(); ctx.fillStyle = 'rgba(8,12,18,.32)'; ctx.beginPath(); ctx.arc(s.x, s.y, 24, 0, TAU); ctx.fill(); ctx.restore(); continue; }
     } }
   }
-  drawSiegeBadges(badges,cam,places,pick,standing,sel);
+  drawSiegeBadges(badges,cam,places,pick,standing,sel,tags);
   ctx.restore();
   btns.push(...cityBtns);
   drawMapMini(sel);
@@ -3643,11 +3698,70 @@ const armyAct = () => moveAct === 'sortie';
 const actWhy = c => !combatReadyCorps(c) ? '군단장 없음' : canMoveOn(c) || attackCands(c).length ? '' : '갈 수 있는 곳 없음';   // '' = 움직일 수 있다
 const planText = c => c.target ? `${marching(c) ? '이동 →' : '공격 ⚔'} ${stageById(c.target).name}(${moveTurns(c)}턴)` : siegeInfo(c).slice(3) || '대기';   // 군단의 지금 계획
 const cityOwner = s => s.faction === INDEP ? '독립 ' + (INDEP_LORD[s.id] || '') : s.faction + '군';
-function moveFrame(rows, title, sub) {   // 이동 창 틀 (세 단계 공통): 제목·설명 줄, 목록 시작 y(top)·아래 버튼 y(fy)
-  const x = mb(300, 100), w = mb(680, 1080), pitch = mb(46, 90), h = mobile ? 708 : Math.min(580, 174 + rows * pitch), y = mobile ? 6 : (VH - h) / 2;
-  panel(x, y, w, h, COLORS.gold, 3, UI_STYLE.panel);
-  label(title, x + w / 2, y + mb(40, 34), 25, COLORS.gold, 'center'); label(sub, x + w / 2, y + mb(75, 70), 16, COLORS.silver, 'center', w - 40);
-  return { x, y, w, h, pitch, top: y + mb(105, 100), fy: y + h - mb(50, TOUCH + 10), bw: mb(100, 170) };
+// Small lacquer plaques use the same palette as the banners on the map.
+function commandSeal(cx,cy,type,scale) {
+  const ink='#241e23', rim='#a87543', gold='#efcc86', glint='#ffe8ae';
+  ctx.save();ctx.translate(Math.round(cx),Math.round(cy));ctx.scale(scale,scale);
+  const box=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h);};
+  box(-10,-8,20,16,ink);box(-8,-10,16,20,ink);
+  box(-9,-8,18,16,rim);box(-8,-9,16,18,rim);
+  box(-8,-7,16,14,'#802f27');box(-7,-8,14,16,'#802f27');
+  box(-7,-7,14,1,'#ae4d34');box(-7,6,14,1,'#57201d');
+  if(type==='roster'){
+    for(const i of [-4,0,4]){const y=i?-2:-5;box(i-1,y,3,3,glint);box(i-1,y+4,3,4,gold);}
+  }else if(type==='train'){
+    for(const d of [-1,1])for(let j=-4;j<=5;j++)box(j*d-1,j,2,2,j<2?glint:rim);
+    box(-5,1,3,2,gold);box(3,1,3,2,gold);
+  }else if(type==='grow'){
+    for(const y of [-5,0])for(let i=-5;i<=5;i++)box(i,y+Math.floor(Math.abs(i)*.8),1,2,i<1?glint:gold);
+  }else if(type==='wait'){
+    box(-4,-4,3,9,gold);box(1,-4,3,9,gold);
+  }else{
+    box(-4,-5,1,11,glint);box(-3,-4,8,4,gold);box(2,0,3,2,gold);box(-2,-3,2,2,ink);
+  }
+  ctx.restore();
+}
+function menuTrim(x,y,w) {
+  ctx.fillStyle='#a8865166';ctx.fillRect(x,y,w,1);
+  for(const a of [x,x+w-5]){ctx.fillStyle=COLORS.goldTrim;ctx.fillRect(a,y-2,5,5);}
+}
+function moveFrame(rows,title,sub) {
+  const x=mb(300,100),w=VW-2*x,pitch=mb(46,rows>4?98:112);
+  const h=mb(174,208)+rows*pitch,y=Math.floor((VH-h)/2);
+  panel(x,y,w,h,COLORS.gold,3,UI_STYLE.panel);
+  ctx.fillStyle='#141f20aa';ctx.fillRect(x+12,y+11,w-24,mb(73,79));
+  label(title,VW/2,y+mb(34,35),24,COLORS.goldSel,'center');
+  label(sub,VW/2,y+mb(65,71),16,COLORS.silver,'center',w-52);
+  menuTrim(x+24,y+mb(84,90),w-48);
+  return {x,y,w,h,pitch,top:y+mb(105,102),fy:y+h-mb(50,TOUCH+10),bw:mb(100,170)};
+}
+function commandRow(F,i,id,title,sub,off,key,corps,active=false){
+  const x=F.x+mb(40,24),y=F.top+i*F.pitch,w=F.w-mb(80,48),h=F.pitch-mb(8,10),mid=y+h/2;
+  const hover=!off&&!mobile&&hoverId===id, press=!off&&pressId===id&&T-pressT<.12;
+  const on=active&&!off;
+  drawButtonFace(x,y,w,h,on,false,hover,press);
+  const side=mb(54,108), tx=x+side, split=tx+mb(124,210);
+  const caption=(text,x,y,size,width,color)=>{
+    const [str,fs]=mobile?[text,size]:fitText(text,size,width,12);
+    label(str,x,y,fs,color,'left',width);
+  };
+  ctx.fillStyle=on?'#32242188':'#12222388';ctx.fillRect(x+8,y+5,side-16,h-10);
+  if(corps?.units[0]) drawUnitIcon(corps.units[0],x+9,y+4,side-18,h-8);
+  else commandSeal(x+side/2,mid,id.split(':').pop(),mb(1.5,3));
+  ctx.fillStyle='#c7ad744f';ctx.fillRect(split, y+10,1,h-20);
+  const col=off?COLORS.dim:on?COLORS.goldSel:COLORS.gold;
+  caption(title,tx+6,mid,mb(17,21),split-tx-12,col);
+  const sx=split+mb(18,26),right=x+w-mb(38,54);
+  const info=off?COLORS.dim:COLORS.silver;
+  if(corps){
+    caption(sub,sx,mid,mb(15,18),right-sx-mb(172,252),info);
+    label(`${corps.units.filter(Boolean).length}/18명`,right-mb(101,153),mid,15,info,'right');
+    label(`전투력 ${corpsPow(corps)}`,right,mid,15,col,'right');
+  }else caption(sub,sx,mid,mb(15,18),right-sx,info);
+  if(key&&!mobile)label(String(key),x+w-16,mid,14,COLORS.silver2,'center');
+  else if(!off)for(let j=-3;j<=3;j++){ctx.fillStyle=col;ctx.fillRect(x+w-mb(18,25)-Math.abs(j)*2,mid+j*3,3,3);}
+  if(off)dimOver({x,y,w,h});
+  btns.push({id,x,y,w,h,on,primary:false,off:!!off,hover,press});
 }
 function drawMoveSelect() {
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH);
@@ -3655,20 +3769,26 @@ function drawMoveSelect() {
   if (moveAct === 'menu') return drawArmyMenu();
   const k = armyAct(), N = listN(), pages = Math.max(1, Math.ceil(roster.length / N)); movePage = Math.max(0, Math.min(movePage, pages - 1));
   const page = roster.slice(movePage * N, movePage * N + N), F = k ? moveFrame(Math.min(N, roster.length), '출정 · 군단 선택', '군단을 고르면 지도에서 갈 곳이나 칠 적을 고릅니다.') : moveFrame(Math.min(N, roster.length), '1. 군단 선택', '군단을 고르면 출정이나 대기를 정합니다.');
-  page.forEach((corps, row) => { const i = movePage * N + row, why = k ? actWhy(corps) : ''; button(`campaign:move:${i}`, F.x + 40, F.top + row * F.pitch, F.w - 80, tb(38), `${corpsName(corps)}  ${stageById(corps.at).name} · ${why || planText(corps)}  · ${corps.units.filter(Boolean).length}/18명 · ⚔${corpsPow(corps)}`, campaign.corps === i && !why, 16, { off: !!why }); });
+  page.forEach((corps,row)=>{
+    const i=movePage*N+row,why=k?actWhy(corps):'';
+    commandRow(F,row,'campaign:move:'+i,corpsName(corps),stageById(corps.at).name+' · '+(why||planText(corps)),why,0,corps,campaign.corps===i);
+  });
   button('campaign:move:close', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), '닫기', false, 16); if (pages > 1) { button('campaign:move:prev', F.x + 40, F.fy, F.bw, tb(36), '◀', false, 18); button('campaign:move:next', F.x + F.w - 50 - F.bw * 2, F.fy, F.bw, tb(36), '▶', false, 18); label(`${movePage + 1}/${pages}`, F.x + F.w / 2 - 40, F.fy + mb(18, TOUCH / 2), 14, COLORS.silver2, 'center'); }
 }
 function drawArmyMenu() {   // 군사 창: 군단 편성, 훈련, 성장 (명세 119·129)
   const F = moveFrame(3, '군사', '군단과 장수를 갖춥니다. 이동과 공격은 출정 버튼입니다.');
-  [['roster', `군단 편성 — 장수와 병사를 배치하고 군단끼리 바꿉니다 (보유 ${roster.length}군단)`, false, 4],
-   ['train', `${trainLabel()} — 군량을 들여 장수의 경험치를 올립니다 (한 턴 최대 ${TRAIN.max}명)`, false, 5],
-   ['grow', '성장 — 장수마다 병종 성장·능력치를 보고 장비를 바꿉니다', false, 0]].forEach(([k, text, off, key], i) => button('campaign:army:' + k, F.x + 40, F.top + i * F.pitch, F.w - 80, tb(38), text, false, 16, { off: off || sprOff('campaign:army:' + k), key }));
+  [['roster','군단 편성',`장수와 병사를 배치하고 군단끼리 교환합니다 (보유 ${roster.length}군단)`,4],
+   ['train',trainLabel(),`군량을 들여 장수의 경험치를 올립니다 (한 턴 최대 ${TRAIN.max}명)`,5],
+   ['grow','성장','병종 성장과 능력치를 확인하고 장비를 바꿉니다',0]].forEach(([k,title,sub,key],i)=>{
+    const id='campaign:army:'+k;
+    commandRow(F,i,id,title,sub,sprOff(id),key);
+  });
   button('campaign:move:close', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), '닫기', false, 16);
 }
 function drawMoveActs(corps) {   // 명세 93·119·120: 2. 행동 선택 — 출정 (지도에서 고른다) · 대기
   const F = moveFrame(2, '2. 행동 선택', `${corpsName(corps)} · ${stageById(corps.at).name} · 지금: ${planText(corps)}`), na = attackCands(corps).length, why = actWhy(corps);
-  [['go', why ? `출정 — ${why}` : shutIn(corps) ? `출정 — 포위당함: 포위군 ${na}곳 중 골라 출격` : `출정 — 지도에서 어디든 갈 곳이나 칠 적 선택 (맞닿은 적 ${na}곳)`, !!why],
-   ['wait', '대기 — 이동·공격·포위 계획 취소', false]].forEach(([k, text, off], i) => button('campaign:move:act:' + k, F.x + 40, F.top + i * F.pitch, F.w - 80, tb(38), text, false, 16, { off }));
+  commandRow(F,0,'campaign:move:act:go','출정',why || (shutIn(corps) ? `포위당함 · 포위군 ${na}곳 중 골라 출격` : `지도에서 어디든 갈 곳이나 칠 적 선택 (맞닿은 적 ${na}곳)`),!!why);
+  commandRow(F,1,'campaign:move:act:wait','대기','이동·공격·포위 계획 취소',false);
   button('campaign:move:back', F.x + F.w - 40 - F.bw, F.fy, F.bw, tb(36), moveFromCity ? '닫기' : '뒤로', false, 16);
 }
 const econNow = f => { const C = courtOf(f), income = Math.round(factionIncome(f, C).total), upkeep = upkeepOf(f, C), decay = Math.max(0, grainOf(f) + income - upkeep - storeCap(f)); return { income, upkeep, decay, net: income - upkeep - decay }; };   // decay: 창고가 차서 버려질 군량, net 은 그것을 뺀 값
@@ -3765,20 +3885,37 @@ function drawRecruitView() {
   const { x, y, w, h } = trainRect(), pick = V.pick, cols = HR_COLS[pick ? pick.gov ? 'city' : 'hero' : plot ? 'plot' : V.tab];
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH); panel(x, y, w, h, COLORS.gold, 4, UI_STYLE.panel);
   const head = pick ? (pick.gov ? '태수를 보낼 도시' : pick.city ? `${stageById(pick.city).name} 태수 임명` : `${COURT.find(o => o.id === pick.post).name} 임명`) : V.tab === 'office' && rank ? `관직 · 작위 '${RANKS[rank - 1][0]}'` : plot ? '계략' : V.tab === 'grow' ? '성장' : '임면';
+  ctx.fillStyle='#121e1e99';
+  ctx.fillRect(x+10,y+7,w-20,mb(49,36));
+  menuTrim(x+22,mb(132,48),w-44);
+  menuTrim(x+22,mb(548,522),w-44);
+  if(!mobile){ctx.fillStyle='#7d674c55';ctx.fillRect(194,135,892,20);}
   label(head, plot && !mobile ? 960 : mb(760, 640), mobile ? 28 : 81, mb(24, 26), COLORS.gold, 'center', mb(280, 900)); label(`${V.page + 1}/${pages}`, mobile ? 1236 : 1086, mobile ? 28 : 81, 15, COLORS.silver2, 'right');
   const note = plot ? `${plot.note} · 군량 −${plot.cost} · 들키면 호감도 −${PLOT.caught}` : { hire: `재야는 머무는 도시를 차지하면 등용합니다 (군량 −${RECRUIT.cost}, 실패하면 ${RECRUIT.cool}턴 대기, 역사상 같은 세력 +${Math.round(RECRUIT.kin * 100)}%) · 포로는 턴마다 한 번 투항을 권합니다 (턴마다 5% 탈출)`, grow: '장수를 골라 병종 성장·능력치를 보고, 그 안에서 장비를 바꿉니다', exile: '내보낸 장수는 그 도시의 재야가 됩니다 · 레벨은 남고 장비는 돌려받습니다 · 군주와 군단의 마지막 장수는 내보낼 수 없습니다', office: `도시 ${cityCount(P)}곳${RANKS[rank] ? ` · ${RANKS[rank][1]}곳이면 '${RANKS[rank][0]}'이(가) 되어 자리가 늘어납니다` : ''} · 문관은 (문), 무관은 (무) 자리에서 온전한 효과를 냅니다` }[V.tab];
   if (!mobile) { label(note, 640, 113, 15, COLORS.silver2, 'center', 900); cols.forEach(([t, tx]) => label(t, tx, 145, 13, COLORS.silver2, 'left')); }
   if (!rows.length) label(V.tab === 'hire' ? '재야 장수도 포로도 없습니다' : plot ? '지금 쓸 수 있는 대상이 없습니다' : '고를 수 있는 대상이 없습니다', 640, 330, 20, COLORS.silver2, 'center');
   rows.slice(V.page * per, V.page * per + per).forEach((r, i) => {
     const rx = mobile ? [34, 646][i % 2] : 194, ry = mobile ? 52 + 150 * Math.floor(i / 2) : 173 + 38 * i - 17, rw = mobile ? 600 : 892, rh = mobile ? 140 : 34, cy = ry + rh / 2;
-    ctx.fillStyle = mobile || i % 2 === 0 ? UI_STYLE.row : 'rgba(255,255,255,.02)'; ctx.fillRect(rx, ry, rw, rh); ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; ctx.strokeRect(rx, ry, rw, rh);
+    const strip=r.locked?UI_STYLE.border:V.tab==='exile'?'#bc6250':plot?'#82b9a9':COLORS.goldTrim;
+    ctx.fillStyle = r.locked?'#182422':mobile || i%2===0?'#2b3e39':'#253630';
+    ctx.fillRect(rx,ry,rw,rh);ctx.fillStyle=strip;ctx.fillRect(rx,ry,mb(3,5),rh);
+    ctx.fillStyle=UI_STYLE.bevelDark;ctx.fillRect(rx,ry+rh-2,rw,2);
     const bw = mobile ? 180 : r.acts.length > 1 ? 104 : 150, gap = mb(6, 10), bh = mobile ? TOUCH : 28, by = mobile ? ry + rh - bh - 10 : cy - 14, bx = k => rx + rw - mb(6, 12) - bw - (r.acts.length - 1 - k) * (bw + gap), left = bx(0) - rx;
     if (mobile) {
-      label(r.title, rx + 16, ry + 22, 22, r.locked ? COLORS.dim : COLORS.goldSel, 'left', rw - 32);
-      if (r.acts.length) wrapPx(r.sub, left - 28, 20).slice(0, 3).forEach((t, k) => label(t.replace(/^· | ·$/g, ''), rx + 16, ry + 52 + k * 27, 20, COLORS.silver, 'left', left - 24)); else label(r.sub, rx + 16, ry + 60, 20, COLORS.silver, 'left', rw - 32);
-      if (r.why && !r.acts.length) label(r.why, rx + 16, ry + 108, 20, r.locked ? COLORS.silver2 : COLORS.danger, 'left', rw - 32);
+      const portrait=r.icon&&r.acts.length<2, inset=portrait&&r.acts.length?104:16;
+      const rightPad=portrait&&!r.acts.length?104:14;
+      if(portrait){
+        const px=r.acts.length?rx+12:rx+rw-94;
+        ctx.fillStyle='#172b29';ctx.fillRect(px,ry+9,82,122);
+        drawUnitIcon(r.icon,px+2,ry+14,78,110);
+      }
+      label(r.title,rx+inset,ry+23,20,r.locked?COLORS.dim:COLORS.goldSel,'left',rw-inset-rightPad);
+      const avail=(r.acts.length?left-12:rw-rightPad)-inset;
+      if(r.acts.length)wrapPx(r.sub,avail,18).slice(0,3).forEach((t,k)=>label(t.replace(/^· | ·$/g,''),rx+inset,ry+57+k*29,18,COLORS.silver,'left',avail));
+      else label(r.sub,rx+inset,ry+55,18,COLORS.silver,'left',avail);
+      if (r.why && !r.acts.length) label(r.why,rx+inset,ry+108,18,r.locked?COLORS.silver2:COLORS.danger,'left',avail);
     } else {
-      if (r.icon) drawUnitIcon(r.icon, 234, cy - 14, 26, 28, 'player');
+      if(r.icon)drawUnitIcon(r.icon,218,cy-16,40,32,'player');
       r.cells.forEach((t, k) => label(t, cols[k][1], cy, k ? 14 : 15, r.locked ? COLORS.dim : k ? COLORS.silver : COLORS.goldSel, 'left', cols[k][2]));
       if (r.why && !r.acts.length) label(r.why, 850, cy, 13, r.locked ? COLORS.silver2 : COLORS.danger, 'left', 226);
     }
@@ -4065,15 +4202,19 @@ function drawHeroInfo() {   // 장수 상세의 오른쪽 칸: 왼쪽에서 고�
   if (!key) { label('이 군단은 비어 있습니다.', px + pw / 2, (y + bottom) / 2, 17, COLORS.dim, 'center'); return; }
   const unit = Sim.U[key], hero = !unit.generic, g = corps.growth[rosterDetailSlot] || {}, stats = shownStats(key, g), item = Sim.ITEMS[g.item], lv = g.lv || 1, xp = g.xp || 0, grade = hero ? Sim.GRADE[key] || '일반' : gradeTag(Sim.validGrade(g.sg));
   const x = px + mb(22, 14), w = pw - mb(44, 28), hx = x + mb(126, 116), hw = x + w - hx, top = y + mb(150, 148);
-  drawUnitIcon(key, x, y + 12, mb(114, 106), mb(126, 122));
+  panel(x,y+12,mb(114,106),mb(126,122),COLORS.goldTrim,1,'#13211f');
+  ctx.fillStyle='#553728';ctx.fillRect(x+5,y+17,mb(104,96),mb(116,112));
+  drawUnitIcon(key,x+4,y+16,mb(106,98),mb(118,114));
+  menuTrim(x,top-4,w);
   label(unit.name, hx, y + 26, 26, COLORS.goldSel); label(`레벨 ${lv}${lv >= Sim.MAX_LEVEL ? ' 최고' : `${hero ? ` / ${Sim.MAX_LEVEL}` : ''} · 경험 ${xp}/${Sim.XP_NEED(lv)}`} · 등급 ${grade}${hero ? ` (성장 ×${Sim.GRADE_GROWTH[grade] ?? 1})` : ''}`, hx, y + 55, 16, COLORS.silver, 'left', hw);
   label(hero ? `병종 ${className(key, lv)}` : `병종 ${CATEGORY_NAME[Sim.unitCategory(key)]}`, hx, y + 81, 17, COLORS.gold, 'left', hw);
   label(`전투력 ⚔${Sim.statPower(stats)} · 장비 ${item ? item.name : '없음'}`, hx, y + 107, 15, COLORS.silver2, 'left', hw); label('상성 ' + matchupLine(Sim.unitCategory(key)).replace('상성 ', ''), hx, y + 131, 14, COLORS.silver2, 'left', hw);
   const line = (t, col = COLORS.silver) => { for (const s of wrapPx(t, w, mb(15, MIN_FONT))) { label(s, x, yy, 15, col, 'left', w); yy += mb(21, 25); } }; let yy = top;
   const values = [['체력', stats.maxHp], ['기력', g.maxMp ?? unit.mp ?? 0], ['피로', Math.round(g.ft || 0)], ['공격', stats.atk], ['방어', stats.df], ['궁방', stats.ad], ['술방', stats.md], ['회피', stats.aa], ['회복', stats.hr], ['기동', stats.sp], ['공효', stats.ar], ['방효', stats.dr]], cw = (w - 24) / 4;
-  values.forEach(([name, value], i) => { const cx = x + (i % 4) * (cw + 8), cy = yy + Math.floor(i / 4) * 42, ly = cy + mb(12, 19); panel(cx, cy, cw, 38, COLORS.silver2, 1, UI_STYLE.button); label(name, cx + 10, ly, 15, COLORS.gold); label(String(Math.round(value * 10) / 10), cx + cw - 8, ly, 16, COLORS.silver, 'right'); if (!mobile) label(STAT_DESC[name], cx + 10, cy + 28, 11, COLORS.silver2); });
+  values.forEach(([name, value], i) => { const cx = x + (i % 4) * (cw + 8), cy = yy + Math.floor(i / 4) * 42, ly = cy + mb(12, 19); ctx.fillStyle=i<4?'#354c43':'#273934';ctx.fillRect(cx,cy,cw,38);ctx.fillStyle=i<4?COLORS.goldTrim:UI_STYLE.border;ctx.fillRect(cx,cy,3,38); label(name, cx + 10, ly, 15, COLORS.gold); label(String(Math.round(value * 10) / 10), cx + cw - 8, ly, 16, COLORS.silver, 'right'); if (!mobile) label(STAT_DESC[name], cx + 10, cy + 28, 11, COLORS.silver2); });
   yy += 3 * 42;
   if (hero && !mobile) for (const t of wrapPx(growthGain(key, g), w, 14)) { label(t, x, yy + 10, 14, COLORS.silver2, 'left', w); yy += 20; }   // 휴대폰은 자리가 없어 뺀다
+  menuTrim(x+mb(114,140),yy+15,w-mb(114,140));
   label(hero ? '병종 성장' : '특수기·주문', x, yy + 15, 18, COLORS.gold); yy += 40;
   if (hero) Sim.growTree(key).forEach((f, i) => { const m = Sim.MILESTONES[i], on = lv >= Sim.GROW_LV[i]; line(`${on ? '✔' : '·'} ${i + 1}차 ${f.name} (Lv${Sim.GROW_LV[i]}): ${Sim.growDesc(key, i).join(' · ')} · ${m.text(key)}`, on ? COLORS.silver : COLORS.silver2); });   // 레벨 보너스(명세 82)와 병종 성장은 같은 레벨에 오르므로 한 줄에 적는다
   if (unit.movingShot) line('기마궁술: 이동 중에도 원거리 공격 가능.');
@@ -4147,10 +4288,12 @@ function drawItemList() {   // 장수 상세 → 장비 바꾸기의 오른쪽: 
   panel(x, mb(94, 108), mb(630, 648), mb(536, 552), COLORS.gold, 2, UI_STYLE.panel);
   if (!namedRosterUnit(key)) { label('이 군단에는 장비할 수 있는 장수가 없습니다.', x + mb(315, 324), 360, 18, COLORS.dim, 'center', 620); return; }
   const cur = (corps.growth[slot] || {}).item || null;
-  label(`${Sim.U[key].name}의 장비`, x + mb(24, 14), mb(126, 130), 20, COLORS.gold, 'left', 530); label(cur ? `${Sim.ITEMS[cur].name} — ${Sim.itemText(cur)}` : '장비 없음', x + mb(24, 14), mb(156, 166), 15, cur ? COLORS.silver : COLORS.dim, 'left', 620);
+  commandSeal(x+mb(44,40),mb(136,149),'train',mb(2,3));
+  label(`${Sim.U[key].name}의 장비`, x + 82, mb(126, 130), 20, COLORS.gold, 'left', 530); label(cur ? `${Sim.ITEMS[cur].name} — ${Sim.itemText(cur)}` : '장비 없음', x + 82, mb(156, 166), 15, cur ? COLORS.silver : COLORS.dim, 'left', 530);
   rosterRows().slice(rosterPage * N, rosterPage * N + N).forEach((k, i) => {
     const it = Sim.ITEMS[k], bx = x + mb(24, 12) + (i % 2) * (bw + 8), y = mb(178, 190) + Math.floor(i / 2) * mb(50, 90), h = mb(46, TOUCH), other = it && it.owner && it.owner !== key;
     button2(`roster:itemset:${slot}:${k || 'none'}`, bx, y, bw, h, it ? `${it.unique ? '★ ' : ''}${it.name} · ${other ? Sim.U[it.owner].name + ' 전용' : k === cur ? '장착 중' : `보유 ${campaign.items[k]}`}` : '장비 해제', it ? Sim.itemText(k) : '보유로 돌려놓기', k === cur);
+    if(it){ctx.fillStyle=k===cur?COLORS.goldSel:it.unique?'#ac6c49':'#7f9e8b';ctx.fillRect(bx+bw-8,y+6,4,h-12);}
     if (other) dimOver({ x: bx, y, w: bw, h });
   });
   rosterPager(x);
