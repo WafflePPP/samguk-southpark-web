@@ -13,7 +13,7 @@ const SND = (() => {
   function unlock() {   // 브라우저 자동 재생 정책: 첫 터치·클릭·키 입력 때 만든다
     if (!AC) return;
     if (!ctx) {
-      ctx = new AC(); master = ctx.createGain(); master.connect(ctx.destination);
+      ctx = new AC(); master = ctx.createGain(); const cap = ctx.createDynamicsCompressor(); cap.threshold.value = -3; cap.knee.value = 0; cap.ratio.value = 20; cap.attack.value = 0.002; cap.release.value = 0.1; master.connect(cap); cap.connect(ctx.destination);   // 큰 효과음이 겹쳐도 소리가 깨지지 않게 누른다
       sfxBus = ctx.createGain(); sfxBus.connect(master); bgmBus = ctx.createGain(); bgmBus.connect(master);
       const verb = ctx.createConvolver(), wet = ctx.createGain(), len = Math.floor(ctx.sampleRate * 2.8), ir = ctx.createBuffer(2, len, ctx.sampleRate);   // 배경음 잔향(합성 임펄스 2.8초, 연주회장)
       for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
