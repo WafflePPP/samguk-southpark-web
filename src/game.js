@@ -1,13 +1,13 @@
 ﻿'use strict';
 // 렌더 · 입력 · HUD — 퍼스트퀸4 전투 화면/조작: 군단마다 "조작 캐릭터" 한 명을 방향키(숫자패드)로 직접 움직이고 Space 로 특수기·마법,
-// 나머지는 AI + 하단 부대별 군단 명령(돌격·정지·후퇴). ←→ 조작 캐릭터 변경, ↑↓ 군단 변경, Shift 가속, 적을 클릭하면 집중 공격.
+// 나머지는 AI + 하단 부대별 군단 명령(돌격·방어·후퇴·우회). ←→ 조작 캐릭터 변경, ↑↓ 군단 변경, Shift 가속, 적을 클릭하면 집중 공격.
 // 모바일(터치): 같은 조작을 큰 버튼으로 — 왼쪽 이동패드(누르고 있기·멀티터치), 오른쪽 행동 버튼과 그 왼쪽 스킬 버튼 줄(마법·축복), 상단 두 군단 초상 줄·군단 명령, 왼쪽 중간 미니맵, 왼쪽 아래 시스템.
 // 전투 규칙은 sim.js, 도형은 art.js.
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const { TILE, WW, WH, SPELL, SPECIAL, CATEGORY_NAME, FORMATION_NAME, CLS_NAME } = Sim;
 const VW = 1280, VH = 720;
 let TB_H = 58, LEFT_W = 150, VPW = VW - LEFT_W, FS = 1, mobile = false;   // 레이아웃은 PC/모바일 모드에 따라 바뀐다 (setMobile)
-const ORDER_NAME = { idle: '자유', attack: '공격', charge: '돌격', stop: '정지', retreat: '후퇴', flee: '도주' };
+const ORDER_NAME = { idle: '자유', attack: '공격', charge: '돌격', stop: '방어', retreat: '후퇴', flee: '도주', flank: '우회' };
 const SPEEDS = [1, 1.5, 2, 3, 4];   // 명세 97 §9: 원작 v1.10 처럼 단계를 늘리고, Shift 가속은 현재 단계 +3
 const BATTLE_SPEED = 0.8;   // 현재 전투 전체 진행 속도의 80%를 새 기준 속도(×1)로 사용
 const MAX_SIM_STEPS = 12;   // 느린 프레임에서 배속 연산이 한꺼번에 몰려 브라우저가 멈추는 것을 방지
@@ -355,7 +355,7 @@ function economyStep() {   // 턴 종료: 점령 감지(혼란·일시금) → �
 const REFILL_TROOPS = ['sword', 'shield', 'archer', 'cav', 'sword', 'shield', 'mage'];
 const refillSlots = corps => { const away = (campaign.hostages || []).filter(h => h.corpsId === corps.id).map(h => h.slot); return corps.units.map((k, i) => i).filter(i => i && !corps.units[i] && !away.includes(i)); };   // 명세 107: 채울 빈 칸 — 군단장 칸과 사절·인질로 나간 장수 자리는 비워 둔다
 const refillRate = corps => cityKind(stageById(corps.at)).corps + half(courtOf(playerFaction()).post.cav);
-const refillBlock = corps => { const st = stageById(corps.at); return !combatReadyCorps(corps) ? '군단장 없음' : st.owner !== 'player' ? '아군 도시 밖' : besieged(st) ? '포위당함' : ''; };
+const refillBlock = corps => { const st = stageById(corps.at); return !namedRosterUnit(corps.units[0]) ? '군단장 없음' : st.owner !== 'player' ? '아군 도시 밖' : besieged(st) ? '포위당함' : ''; };
 function refillNote(corps) {   // 편성 화면: 다음 진행에 채울 병사 수 또는 못 채우는 이유
   const n = refillSlots(corps).length, room = grainRoom(playerFaction(), refillCost(cityKind(stageById(corps.at)))), why = refillBlock(corps) || (corps.target ? '이동 예약' : room ? '' : '군량 부족');
   return !n ? '' : why ? `보충 안 됨(${why})` : `보충 +${Math.min(n, room, refillRate(corps))}명/턴`;
@@ -433,7 +433,7 @@ function distributePlayerInfantry() {
 }
 function resetCampaignData(faction = '여포') {
   STAGES.forEach((s, i) => { s.faction = INITIAL_FACTIONS[i]; s.owner = s.faction === faction ? 'player' : 'enemy'; }); enemyForces.length = 0;
-  campaign.prisoners = []; campaign.fallen = []; campaign.custodyNews = []; campaign.debuted = []; campaign.ronin = roninInit(); campaign.loyal = {}; campaign.plot = 0; campaign.training = []; campaign.trainNews = [];
+  campaign.prisoners = []; campaign.fallen = []; campaign.custodyNews = []; campaign.debuted = []; campaign.ronin = roninInit(); campaign.loyal = {}; campaign.wounds = {}; campaign.plot = 0; campaign.training = []; campaign.trainNews = [];
   const at = CAPITALS[faction];
   Object.assign(campaign, { playerFaction: faction, at, corps: 0, from: null, battle: null, invasion: false, destination: null, movement: [], movementPage: 0, pendingEncounter: null, responsePage: 0, intel: [], turn: 1, completed: false, relations: initialPlayerRelations(faction), aiRelations: initialAiRelations(faction), aiBattles: [], capitals: { ...CAPITALS }, rulers: { ...INITIAL_RULERS }, heirsV1: true, heroRosterV1: true, heroRosterV2: true, heroGradeV1: true, heroGradeV2: true, heroGradeV3: true, dead: {}, digest: [], newsLog: [], newsMode: 'important', aiLast: {}, frontlineHp50: true, hp30v1: true, hp50v2: true, hpReduced30: true, hpX: Sim.HP_X, heroX: Sim.HERO_X, guardX: GUARD_X, corpsMax: Sim.ARMY_MAX, lvCap15: true, milestoneV1: true, enemyRolesLv1: true, enemyWavesLv2: true, enemyRatioLv3: true, enemyRatioLv4: true, enemyCurveV1: true, uniqueItemsV1: true, expeditionWaves: {}, rewarded: {}, items: { ironsword: 2, armor: 2, bowguard: 1, charm: 1, seal_ar: 1, seal_dr: 1, green_dragon: 1, twin_halberd: 1, sky_halberd: 0, warsword: 0, wardrum: 0, banner: 0, goldmail: 0, tally: 0 }, notice: `${faction}군의 수도 ${stageById(at).name}에서 원정을 시작한다.` });
   buildPlayerRoster(faction); for (const f of FACTIONS) if (f !== faction) addEnemyFaction(f);
@@ -498,6 +498,7 @@ function restoreCampaign(data) {
     for (const key of ['atk','df','ad','md','aa','hr','sp','ar','dr','xp']) if (!Number.isFinite(p.growth[key]) || p.growth[key] < 0) return false;
     held.add(p.key);
   }
+  cp.wounds = Object.fromEntries(Object.entries(cp.wounds || {}).filter(([k, t]) => namedRosterUnit(k) && Number.isInteger(t) && t >= cp.turn && t <= cp.turn + 3));   // 명세 138: 옛 저장에는 없다
   const unavailable = new Set([...held, ...cp.fallen]);
   if (data.enemyForces.some(f => !Array.isArray(f.army.units))) return false;
   for (const c of data.roster) { c.growth ||= []; c.units.forEach((k, i) => { if (unavailable.has(k)) c.units[i] = c.growth[i] = null; }); fixCorpsLeader(c); }   // v0.1.468 까지는 포로가 등장 시기에 한 번 더 나올 수 있었다: 군단 쪽을 지우고 연다
@@ -592,9 +593,10 @@ const MU_RULE = `상성 우위 공격은 피해 ×${Sim.classMultiplier('cavalry
 const STAT_NOTE = '피로가 높을수록 전투 효율 감소 · 회복은 정지 중 체력 회복 · 공효·방효는 효율 배율(%)';
 const namedRosterUnit = key => { const u = Sim.U[key]; return u && !u.generic && !u.name.startsWith('적 '); };
 const fixForceLeader = f => { if (f.active && !f.army.units.includes(f.army.leader)) { const next = f.army.units.find(namedRosterUnit); if (next) { f.army.leader = next; f.army.name = `${forceFaction(f)}군 · ${Sim.U[next].name} 부대`; } else f.active = false; } };   // 명세 98 A1: 군단장이 빠진 적 군단은 다음 이름 있는 장수가 맡고, 없으면 해산한다 (빠진 채로 전투를 만들면 createBattle 이 멈춘다)
-const combatReadyCorps = corps => !!corps && namedRosterUnit(corps.units[0]);
+const combatReadyCorps = corps => !!corps && namedRosterUnit(corps.units[0]) && corps.units.some(k => namedRosterUnit(k) && !isHurt(k));
+const noLeadText = corps => namedRosterUnit(corps.units[0]) ? '장수 전원 부상' : '군단장 없음';
 function fixCorpsLeader(c) {   // 명세 107: 내 군단도 군단장 칸이 비거나 병사면 남은 장수가 이어받는다 → 이어받은 장수 이름 (바뀌지 않으면 '')
-  const i = combatReadyCorps(c) ? -1 : c.units.findIndex(namedRosterUnit); if (i < 0) return '';
+  const i = namedRosterUnit(c.units[0]) ? -1 : c.units.findIndex(namedRosterUnit); if (i < 0) return '';
   [c.units[0], c.units[i]] = [c.units[i], c.units[0]]; [c.growth[0], c.growth[i]] = [c.growth[i], c.growth[0]]; return Sim.U[c.units[0]].name;
 }
 const corpsName = corps => corps.units[0] ? Sim.U[corps.units[0]].name + ' 군단' : corps.name;
@@ -614,15 +616,13 @@ resetCampaignData('여포');   // 모듈 시작 때 한 번 편성해 두고(시
 function rosterArmies() {
   const active = roster[campaign.corps] || roster[0];
   const corpsData = corps => {
-    const units = [], growth = [], rosterSlots = [];
-    for (let slot = 0; slot < Sim.ARMY_MAX; slot++) if (corps.units[slot]) { units.push(corps.units[slot]); growth.push(corps.growth[slot]); rosterSlots.push(slot); }
-    return { units, growth, rosterSlots };
+    const f = fitUnits(corps.units, corps.growth); return { ...f, leader: f.units.find(namedRosterUnit) };
   };
-  const armies = Sim.ARMIES.filter(a => a.team === 'player').map(a => ({ ...a, ...corpsData(active), name: corpsName(active), leader: active.units[0], corps: active.id }));
+  const armies = Sim.ARMIES.filter(a => a.team === 'player').map(a => ({ ...a, ...corpsData(active), name: corpsName(active), corps: active.id }));
   roster.forEach((corps, corpsIndex) => {
     const battle = campaign.battle;
     if (corps === active || !combatReadyCorps(corps) || battle && !reaches(playerFaction(), corps.at, battle)) return;
-    armies.push({ team: 'player', name: corpsName(corps), leader: corps.units[0], ...corpsData(corps), at: [18 + corpsIndex * 2, 58], corps: corps.id, support: true });
+    armies.push({ team: 'player', name: corpsName(corps), ...corpsData(corps), at: [18 + corpsIndex * 2, 58], corps: corps.id, support: true });
   });
   return armies;
 }
@@ -669,15 +669,15 @@ function resolveAiGuests(stage) {   // C: AI 동맹 군단이 전투력 비교�
 }
 function stageArmies(stage, helpIds = [], joinIds = []) {
   enemyForces.forEach(fixForceLeader);
-  const enemies = enemyForces.filter(f => f.active && f.at === stage.id && (relationOf(forceFaction(f)).status === 'war' || joinIds.includes(f.id))).map((f, k) => ({ ...f.army, at: [18 + 7 * (k % 3), 18], reserve: k > 0, reserveAt: 12, units: [...f.army.units], forceId: f.id }));   // 적 능력치는 동일 기준, 강도는 수량·레벨·AI로 조정
-  const helpers = enemyForces.filter(f => f.active && f.at === stage.id && helpIds.includes(f.id)).map((f, k) => ({ ...f.army, units: [...f.army.units], team: 'player', ally: true, corps: 'ally:' + f.id, forceId: undefined, name: `${forceFaction(f)}군 동맹군`, at: [10 + k * 6, 54], reserve: false, trig: null, support: false, commander: false }));
+  const enemies = enemyForces.filter(f => f.active && f.at === stage.id && (relationOf(forceFaction(f)).status === 'war' || joinIds.includes(f.id))).map((f, k) => ({ ...fitForce(f), at: [18 + 7 * (k % 3), 18], reserve: k > 0, reserveAt: 12, forceId: f.id }));   // 적 능력치는 동일 기준, 강도는 수량·레벨·AI로 조정
+  const helpers = enemyForces.filter(f => f.active && f.at === stage.id && helpIds.includes(f.id)).map((f, k) => ({ ...fitForce(f), team: 'player', ally: true, corps: 'ally:' + f.id, forceId: undefined, name: `${forceFaction(f)}군 동맹군`, at: [10 + k * 6, 54], reserve: false, trig: null, support: false, commander: false }));
   const owner = stageFaction(stage), team = owner === playerFaction() || relationOf(owner).status === 'ally' ? 'player' : 'enemy';
   const guards = (team === 'player' || relationOf(owner).status === 'war' ? guardsAt(stage) : []).map((f, i) => ({ ...f.army, team, units: [...f.army.units], rosterSlots: f.army.units.map((_, j) => j), forceId: f.id, corps: f.id, cityGuard: true, ownedGuard: owner === playerFaction(), ally: team === 'player', at: team === 'player' ? [9, 10 + i * 6] : [45, 18 + i * 6], reserve: team === 'enemy' && i > 0, reserveAt: 12, trig: { near: 12, t: 0 } }));
   return rosterArmies().concat(guards, enemies, helpers);
 }
 let selTarget = null;   // 선택 단계에서 정보를 보고 있는 적 (확정하면 군단이 그 적을 집중 공격)
 let selectMode = false;   // 캐릭터 선택 단계: 전투가 멈추고 능력치 창이 뜬다 (확정하면 재개)
-const TUT_LAST = 5;   // drawTutorial pages 의 마지막 쪽 번호
+const TUT_LAST = 6;   // drawTutorial pages 의 마지막 쪽 번호
 let tutorialStep = -1, tutorialSeen = false;
 try { tutorialSeen = localStorage.getItem('sgsp-tutorial') === '1'; } catch (e) { /* 저장소를 못 쓰면 매번 안내 */ }
 let stratTutStep = -1, stratTutSeen = false;   // 전략 화면 튜토리얼 (drawStratTutorial)
@@ -712,7 +712,7 @@ function feedBattle() {   // 명세 121: 전투를 시작할 때 부대마다 �
 function startBattle(stage) {
   if (stratPractice) return false;   // 전략 실습에서는 어떤 경로로도 전투가 열리지 않는다 (명세 76)
   repSide = 'player'; repPage = 0;
-  if (!combatReadyCorps(roster[campaign.corps])) { state = 'map'; campaign.battle = null; campaign.notice = '군단 편성에서 1번 칸에 이름 있는 군단장을 배치해야 출전할 수 있습니다.'; saveCampaign(); return false; }
+  if (!combatReadyCorps(roster[campaign.corps])) { state = 'map'; campaign.battle = null; campaign.notice = namedRosterUnit(roster[campaign.corps].units[0]) ? '장수가 모두 부상을 입어 출전할 수 없습니다.' : '군단 편성에서 1번 칸에 이름 있는 군단장을 배치해야 출전할 수 있습니다.'; saveCampaign(); return false; }
   const st0 = stage || campaign.battle, gi = st0 && guestInfo(st0), hostIds = campaign.invasion && st0 && st0.owner === 'enemy' && relationOf(st0.faction).status === 'ally' ? gi.allies.filter(f => forceFaction(f) === st0.faction).map(f => f.id) : [];
   if (!allyHelpIds) { const guests = gi ? gi.allies.filter(f => !hostIds.includes(f.id)) : []; if (guests.length) { allyChoice = { stage: st0, ids: guests.map(f => f.id) }; return false; } }   // 동맹 도시의 주둔군은 자동 방어하고, 다른 동맹 원군만 돕기·퇴각을 고른다
   campaign.battle = st0;
@@ -750,7 +750,7 @@ const TUTORIAL_BATTLE = { on: true, ratio: 1.0, min: 6, max: 36, gap: 19, xs: [1
 const TUT_STEPS = [   // [이름, PC 문구, 모바일 문구] — 완료 감지는 tutorialTick·act·useCommand·confirmSelect 가 tutorialBattle.flags 에 기록
   ['이동', '숫자패드/WASD 로 조작 장수를 움직여 보세요', '왼쪽을 끌어 가상패드로 움직여 보세요'],
   ['특수기', 'Space 로 특수기·술법을 쓰세요', '오른쪽 행동 버튼을 눌러 보세요'],
-  ['부대 명령', '하단 부대 명령의 돌격(F)·정지(V)를 눌러 보세요', '아래 부대 명령 버튼(돌격 등)을 눌러 보세요'],
+  ['부대 명령', '하단 부대 명령의 돌격(F)·방어(V)를 눌러 보세요', '아래 부대 명령 버튼(돌격 등)을 눌러 보세요'],
   ['집중 공격', '적을 클릭해 정보를 보고 Enter 로 확정하세요', "적을 탭한 뒤 '확정 · 집중 공격'을 누르세요"],
   ['마무리', '적을 모두 물리치세요', '적을 모두 물리치세요']];
 function tutorialEnemies(players) {   // 일반 병사만 2개 부대, 전투력 ≈ 아군 × ratio (min~max 명). 적 장수·군단장 없음, 대기(trig.t 무한) — 부대 명령 뒤 tutorialTick 이 진군시킨다
@@ -800,8 +800,24 @@ function loadGame(slot = activeSaveSlot) {
   return true;
 }
 // 전투력: 장수·병사 능력치를 환산해(Sim.unitPower) 군단별로 합산한다.
-const corpsPow = corps => Sim.corpsPower(corps.units, 'player', corps.growth);
-const forcePow = force => Sim.corpsPower(force.army.units, 'enemy', force.army.growth);
+// 부상 (명세 138): campaign.wounds[장수] = 마지막으로 싸우지 못하는 턴. 군단에 남아 있지만 전투와 전투력 계산에서 빠진다
+const isHurt = key => { const until = campaign.wounds?.[key]; return !!until && until > campaign.turn - (inTurnFlow || campaign.pendingEncounter ? 1 : 0); };
+const hurtText = key => isHurt(key) ? `부상 ${Math.max(1, campaign.wounds[key] - campaign.turn)}턴` : '';
+function fitUnits(units, growth = []) {   // 싸울 수 있는 사람만 → { units, growth, rosterSlots(군단에서의 칸) }
+  const rosterSlots = units.map((k, i) => i).filter(i => units[i] && !isHurt(units[i])); return { units: rosterSlots.map(i => units[i]), growth: rosterSlots.map(i => growth[i]), rosterSlots };
+}
+const fitForce = f => { const { units, growth } = fitUnits(f.army.units, f.army.growth); return { ...f.army, units, growth, leader: units.includes(f.army.leader) ? f.army.leader : units.find(namedRosterUnit) || null }; };
+function hurtHero(key, stage) {
+  (campaign.wounds ||= {})[key] = campaign.turn + stage; campaign.custodyNews.push(`${custodyFaction(heroCorpsRef(key)) || ''}군 ${Sim.U[key].name}이(가) 부상을 입었습니다. (${Sim.WOUND.name[stage]} · ${stage}턴)`);
+  const f = enemyForces.find(f => f.army.units.includes(key)), all = f ? f.army.units.filter(namedRosterUnit) : []; if (f && all.filter(isHurt).length * 2 >= all.length) f.rest = Math.max(f.rest || 0, stage + 1);   // 장수의 절반 이상이 다친 AI 군단은 나을 때까지 쉰다
+}
+function seizeWounded(x, owner, at) {   // 격파된 군단의 부상 장수는 확률적으로 포박된다. 난수가 턴·장수로 정해져 여러 번 불러도 결과가 같다
+  if (!FACTIONS.includes(owner) || armyFaction(x) === owner) return; const { units, growth } = x.army || x, origin = armyFaction(x);
+  for (const { key, g } of units.map((key, i) => ({ key, g: growth[i] })).filter(({ key }) => namedRosterUnit(key) && isHurt(key) && custodyRoll('seize|' + key) < Sim.WOUND.capture))
+    recordHeroFate({ key, origin, originRef: heroCorpsRef(key), home: x.home || x.at, at, owner, heldBy: custodyHolder(owner, at), captured: true, growth: { ...(g || enemyGrowth(key)) } });
+}
+const corpsPow = corps => { const f = fitUnits(corps.units, corps.growth); return Sim.corpsPower(f.units, 'player', f.growth); };
+const forcePow = force => { const f = fitUnits(force.army.units, force.army.growth); return Sim.corpsPower(f.units, 'enemy', f.growth); };
 const enemyPowerAt = stage => allForces().filter(f => f.active && f.at === stage.id && forceFaction(f) !== playerFaction()).reduce((n, f) => n + forcePow(f), 0);
 const enemyRolesAt = stage => { const n = guardsAt(stage).reduce((sum, f) => sum + f.army.units.length, 0), spec = { ...CITY_SIZES[citySize(stage)], units: guardCap(stage) }, mobile = enemyForces.filter(f => f.active && f.at === stage.id).length + roster.filter(c => c.at === stage.id && c.units.some(Boolean)).length; return `${spec.name} · 수비 ${n}/${spec.units}명 Lv${spec.level} · 기동 ${mobile}`; };
 // 어떤 곳에 개입할 수 있는 아군 군단(같은 곳, 또는 막히지 않은 이웃)의 전투력 합 — 침공 대응 규칙과 같은 범위
@@ -817,7 +833,7 @@ function enemyTakesCity(stage) {   // 아군 도시가 적에게 넘어가면 �
   const f = enemyForces.find(x => x.active && x.at === stage.id && relationOf(forceFaction(x)).status === 'war');
   if (f) { for (const x of enemyForces) if (!x.fac) x.fac = forceFaction(x); stage.faction = forceFaction(f); captureAffinity(stage.faction, playerFaction(), stage, stage.id === playerCapital()); }
   stage.owner = 'enemy'; resetCityGuards(stage, captureRatio(stage)); relocateCapitals();
-  for (const c of roster) if (c.at === stage.id && c.units.some(Boolean)) sendBack(c);   // 싸울 장수가 없어 끼지 못한 군단도 빼앗긴 성에 남지 않는다
+  for (const c of roster) if (c.at === stage.id && c.units.some(Boolean)) { if (f && !(S && S.armies.some(A => A.corps === c.id))) seizeWounded(c, stage.faction, stage.id); sendBack(c); }   // 싸울 장수가 없어 끼지 못한 군단도 빼앗긴 성에 남지 않는다
 }
 const isAllyCity = s => !!s && s.owner === 'enemy' && !!s.faction && relationOf(s.faction).status === 'ally';
 const hostsPlayer = s => !!s && s.owner === 'enemy' && s.faction && relationOf(s.faction).status === 'ally' && roster.some(c => c.units.some(Boolean) && c.at === s.id);   // 아군 군단이 주둔한 동맹 도시
@@ -1030,7 +1046,7 @@ function advanceEnemyForces() {
   const entries = aiEntries; aiEntries = null; aiResolveEntries(entries);
 }
 // 명세 63a 전선 증원: 플레이어와 전쟁 중인 세력의 기동 군단이 플레이어 도시와 맞닿은 자기 도시에 있으면 증원 주기를 줄이고 1회 수를 늘린다. 끄는 값 cut:0·add:3·lateDrop:0 (= v0.1.274 동작)
-const AI_FRONT = { cut: 0, add: 4, lateFrom: 40, lateDrop: 0 };   // 측정 결과 효과 없음·도시 변화 없는 판 증가 → 꺼 둠 (켜는 값 cut:2 add:4 lateDrop:1, 명세 63 구현 결과)
+const AI_FRONT = { cut: 0, add: 3, lateFrom: 40, lateDrop: 0 };   // 측정 결과 효과 없음·도시 변화 없는 판 증가 → 꺼 둠 (켜는 값 cut:2 add:4 lateDrop:1, 명세 63 구현 결과)
 // ── 포위 (명세 104·111): 아군·적 같은 규칙. 도시 앞 들판에 진을 친 군단이 도시의 보급과 길을 끊는다 — 산출·보충이 멈추고 식량이 군단 수만큼 줄며, 0 이면 굶주려 수비가 줄고 끝내 항복한다. 설계값 ──
 // cost: 군단당 군량/턴 · capital: 수도 포위에 필요한 군단 수 · starve: 굶주림 턴당 수비 감소(정원 비율) · floor: 수비가 줄어드는 한계(정원 비율, 여기 닿으면 항복) · hunger: 안에 있는 군단의 턴당 병사 손실 · ft: 굶주린 병사의 전투 시작 피로 · wait: AI 군단이 집결하며 기다린 턴이 이만큼이면 포위 시작
 const SIEGE = { on: true, cost: 3, wait: 1, maxCorps: 3, capital: 3, starve: 0.2, floor: 0.4, hunger: 1, ft: 60, food: { small: 3, medium: 4, large: 5 }, foodKind: { granary: 2, fort: 3 }, foodCapital: 2 };
@@ -1205,7 +1221,7 @@ function buildTurnSummary(turn, moves) {   // 새 턴 시작 요약: 모든 세�
   lines.push(`■ 군단 이동 — 모든 세력 ${moves.length}건`);
   if (!moves.length) lines.push('  이번 턴에는 이동한 군단이 없습니다.');
   for (const f of order) for (const m of by[f]) lines.push(`  [${f}] ${String(m.name).replace(/^적 /, '')}: ${stageById(m.from) ? stageById(m.from).name : m.from} → ${stageById(m.to) ? stageById(m.to).name : m.to}`);
-  const news = campaign.custodyNews || [], dead = news.filter(t => /전사|처형/.test(t)), surrendered = news.filter(t => /투항에 성공/.test(t)), other = news.filter(t => !dead.includes(t) && !surrendered.includes(t));
+  const news = campaign.custodyNews || [], dead = news.filter(t => /전사|처형/.test(t)), surrendered = news.filter(t => /투항에 성공/.test(t)), hurt = news.filter(t => /부상을 입/.test(t)), other = news.filter(t => !dead.includes(t) && !surrendered.includes(t) && !hurt.includes(t));
   campaign.custodyNews = [];
   { const l = campaign.econLog[playerFaction()]; if (l && l.n) lines.push(`■ 군량 ${grainOf(playerFaction())} — 수입 +${l.income}${l.lump ? ' 점령 +' + l.lump : ''} 유지 −${l.upkeep}${l.decay ? ' 창고 넘침 −' + l.decay : ''}${l.capture ? ' 점령 −' + l.capture : ''}${l.battle ? ' 전투 −' + l.battle : ''} 보충 −${l.spent}(${l.refill}명) 탈영 ${l.desert}`); }
   if ((campaign.trainNews || []).length) { lines.push(...campaign.trainNews); campaign.trainNews = []; }   // 명세 83 R4: 군량 줄 바로 아래
@@ -1217,6 +1233,7 @@ function buildTurnSummary(turn, moves) {   // 새 턴 시작 요약: 모든 세�
   lines.push(`■ 사망 장수 — ${dead.length}명`);
   if (!dead.length) lines.push('  이번 턴에 사망한 장수가 없습니다.');
   dead.forEach(t => lines.push('  ' + t));
+  if (hurt.length) lines.push(`■ 부상 장수 — ${hurt.length}명`, ...hurt.map(t => '  ' + t));
   const held = campaign.prisoners || [];
   lines.push(`■ 포로 장수 — ${held.length}명`);
   other.forEach(t => lines.push('  이번 턴: ' + t));
@@ -1501,12 +1518,12 @@ function endCampaignTurn() {
   enemyForces.forEach(fixForceLeader); roster.forEach(fixCorpsLeader);
   processTraining();   // 명세 83 D3: 예약한 훈련은 진행하기 맨 앞(turn++ 전)에 경험치로 바뀐다
   inTurnFlow = true;
-  campaign.turn++; restFatigue(); hostageStep(); processCustodyTurn(); heroDebuts(); aiRecruitStep(); campaign.movement = []; campaign.movementPage = 0; campaign.pendingEncounter = null; aiSupportUsed = new Set(); aiMoved = new Set();
+  campaign.turn++; for (const k in campaign.wounds) if (campaign.wounds[k] < campaign.turn) delete campaign.wounds[k]; restFatigue(); hostageStep(); processCustodyTurn(); heroDebuts(); aiRecruitStep(); campaign.movement = []; campaign.movementPage = 0; campaign.pendingEncounter = null; aiSupportUsed = new Set(); aiMoved = new Set();
   for (const [faction, relation] of Object.entries(campaign.relations)) if (relation.status === 'truce' && campaign.turn >= relation.truceUntil) { const A = affinityOf(playerFaction(), faction), calm = A >= TRUCE_RULE.calmA; relation.status = calm ? 'neutral' : 'war'; relation.truceUntil = 0; delete relation.truceSince; relation.since = campaign.turn; campaign.notice = `${faction}군과의 휴전이 끝나 ${calm ? '중립' : '전쟁'} 상태로 돌아갔다.`; showDiplomacyResult(`${faction}군과 ${calm ? '중립 복귀' : '전쟁 재개'}`, ['휴전 기간이 끝났습니다.', `호감도 ${A} (${affinityStage(A).name}) ${calm ? `≥ ${TRUCE_RULE.calmA}이라 중립으로 복귀` : `< ${TRUCE_RULE.calmA}이라 전쟁`}`, `관계: 휴전 → ${calm ? '중립' : '전쟁'}`], calm); }
   campaign.marchNote = [];
   roster.forEach(corps => attachPopups(() => {
     const from = corps.at;
-    if (corps.target && !combatReadyCorps(corps)) { if (corps.units.some(Boolean)) campaign.marchNote.push(`${stageById(from).name}의 군단: 군단장이 없어 떠나지 못함`); corps.target = null; }
+    if (corps.target && !combatReadyCorps(corps)) { if (corps.units.some(Boolean)) campaign.marchNote.push(`${stageById(from).name}의 군단: ${namedRosterUnit(corps.units[0]) ? '장수가 모두 부상이라' : '군단장이 없어'} 떠나지 못함`); corps.target = null; }
     if (corps.target) {   // 명세 113: 한 턴에 한 구간. 남은 명령은 다음 턴에 잇고, 들판에서 적을 만나면 싸울지 물러날지 고른다. 포위망은 이동 명령으로 넘지 않는다
       const P = playerFaction(), goal = stageById(corps.target), open = marchPath(corps), path = open.length || friendlyCity(goal) || isField(goal) ? open : route(from, corps.target), to = path.length > 1 ? haltAt(P, from, path[1]) : from, stop = stageById(to);
       if (open.length > 1) corps.route = { path: open, foes: [...new Set((corps.route?.foes || []).concat(risky(open)))] };
@@ -1776,16 +1793,17 @@ function aiHeroFates(b) {
   const cases = [];
   for (const [ids, faction] of [[b.aIds, b.att], [b.dIds, b.def]]) for (const f of aiForcesOf(ids)) for (let i = 0; i < f.army.units.length; i++) {
     const key = f.army.units[i], rate = faction === b.winner ? b.lossW : b.lossL;
-    if (!namedRosterUnit(key) || custodyRoll('casualty|' + b.stage + '|' + key) >= rate) continue;
+    if (!namedRosterUnit(key) || isHurt(key) || custodyRoll('casualty|' + b.stage + '|' + key) >= rate) continue;
     const owner = faction === b.att ? b.def : b.att;
     cases.push({ key, origin: forceFaction(f), originRef: 'e:' + f.id, home: f.home || f.at, at: b.stage, owner, heldBy: custodyHolder(owner, b.stage), captured: custodyRoll('capture|' + b.stage + '|' + key) < 0.5, growth: { ...(f.army.growth[i] || enemyGrowth(key)) } });
   }
-  cases.forEach(recordHeroFate);
+  for (const c of cases) { const w = c.captured ? 0 : Sim.woundRoll(c.key, custodyRoll('wound|' + c.key), custodyRoll('stage|' + c.key)); if (w) hurtHero(c.key, w); else recordHeroFate(c); }
+  for (const f of aiForcesOf(b.winner === b.att ? b.dIds : b.aIds)) seizeWounded(f, b.winner, b.stage);
 }
 function drawCustody() {
   const list = pendingPrisoners(), manage = list.length > 0, CN = mb(5, 4), rp = mb(92, 104), lines = manage ? [] : turnSummary ? turnSummary.lines : campaign.custodyNews, shown = manage ? Math.min(CN, list.length) : Math.min(9, lines.length), ph = Math.min(680, Math.max(300, (manage ? 210 : 180) + shown * (manage ? rp : 48))), fy = 20 + ph - mb(74, 92);
   ctx.fillStyle = COLORS.ink; ctx.fillRect(0, 0, VW, VH); panel(20, 20, 1240, ph, COLORS.gold, 3);
-  label(turnSummary && !manage ? `${turnSummary.turn}턴 요약 · ${campaignDate(turnSummary.turn)}` : manage ? '전투 후 포로 처우 결정' : '장수 전사·포로 일괄 보고', 50, 58, 27, COLORS.gold);
+  label(turnSummary && !manage ? `${turnSummary.turn}턴 요약 · ${campaignDate(turnSummary.turn)}` : manage ? '전투 후 포로 처우 결정' : '장수 전사·부상·포로 일괄 보고', 50, 58, 27, COLORS.gold);
   drawUnitIcon(manage && list[0] ? list[0].key : rulerKey(playerFaction()), 1100, 36, 92, 96);
   if (!manage) {
     const pages = Math.max(1, Math.ceil(lines.length / 9)); custodyPage = Math.max(0, Math.min(custodyPage, pages - 1));
@@ -1816,22 +1834,23 @@ function applyBattleResults() {
 
   const growthOf = u => ({ lv: u.lv, xp: Math.floor(u.xp), maxHp: u.maxHp, maxMp: u.maxMp, atk: Sim.itemBase(u, 'atk'), df: Sim.itemBase(u, 'df'), ad: Sim.itemBase(u, 'ad'), md: Sim.itemBase(u, 'md'), aa: u.aa, hr: u.hr, sp: u.sp, ar: Sim.itemBase(u, 'ar'), dr: Sim.itemBase(u, 'dr'), item: u.item, sg: u.sg || undefined, ft: Math.round(u.ft) || undefined });   // 아이템 보정은 빼고 저장 (떼면 사라지도록) · 피로는 다음 전투로 이어진다(명세 97 §2)
   const foeFaction = campaign.battle.faction || S.armies.filter(A => A.team === 'enemy' && A.forceId != null).map(A => forceFaction(forceById(A.forceId)))[0];   // 들판은 주인이 없다
-  const fates = S.units.filter(u => u.dead && namedRosterUnit(u.key)).map(u => {
+  const lost = u => u.dead && !u.wound;   // 부상 장수는 군단에 남는다 (명세 138)
+  const fates = S.units.filter(u => lost(u) && namedRosterUnit(u.key)).map(u => {
     const originRef = heroCorpsRef(u.key) || battleCorpsRef(u), origin = custodyFaction(originRef) || (u.originTeam === 'player' ? playerFaction() : foeFaction);
     const captor = u.captor && { army: { corps: u.captor.corps }, forceId: u.captor.forceId };
     const captorRef = captor ? battleCorpsRef(captor) : null, owner = custodyFaction(captorRef) || (u.captor?.team === 'player' ? playerFaction() : foeFaction);
     const heldBy = custodyCorps(captorRef) ? captorRef : custodyHolder(owner, campaign.battle.id);
     return { key: u.key, origin, originRef, home: custodyCorps(originRef)?.home || custodyCorps(originRef)?.at || campaign.battle.id, owner, heldBy, at: campaign.battle.id, captured: !!u.captured, growth: growthOf(u) };
   });
-  for (const u of S.units.filter(x => !x.dead && x.originTeam === 'player')) {
+  for (const u of S.units.filter(x => !lost(x) && x.originTeam === 'player')) {
     const corps = roster.find(c => c.id === u.army.corps); if (corps && Number.isInteger(u.rosterSlot)) corps.growth[u.rosterSlot] = growthOf(u);
   }
-  for (const u of S.units.filter(x => x.dead && x.originTeam === 'player')) {
+  for (const u of S.units.filter(x => lost(x) && x.originTeam === 'player')) {
     const corps = roster.find(c => c.id === u.army.corps); if (!corps || !Number.isInteger(u.rosterSlot)) continue; corps.units[u.rosterSlot] = null; corps.growth[u.rosterSlot] = null; if (u.item && !u.captured) campaign.items[u.item] = (campaign.items[u.item] || 0) + 1;
   }
-  for (const u of S.units.filter(x => x.army && x.army.ally && x.dead)) { const force = enemyForces.find(f => 'ally:' + f.id === String(u.army.corps)), slot = force ? force.army.units.indexOf(u.key) : -1; if (slot >= 0) { force.army.units.splice(slot, 1); force.army.growth.splice(slot, 1); } }   // 동맹군(아군 편 AI 군단)의 손실도 전략맵 병력에 반영 (군단장 칸은 남긴다)
-  { const used = new Set(); for (const u of S.units.filter(x => x.originTeam === 'enemy' && x.team === 'enemy' && !x.dead)) { const force = enemyForces.find(f => f.id === u.forceId); if (!force) continue; const i = force.army.units.findIndex((k, j) => k === u.key && !used.has(force.id + ':' + j)); if (i < 0) continue; used.add(force.id + ':' + i); const g = force.army.growth[i]; if (g && Number.isFinite(g.maxHp)) Object.assign(g, namedRosterUnit(u.key) ? growthOf(u) : { ft: Math.round(u.ft) || undefined }); } }   // 명세 97 §2·133: 적 군단도 피로가, 장수는 경험치까지 이어진다 (성장치가 저장된 칸만 — 빈 칸에 만들면 병사 등급 보정이 빠진다)
-  for (const u of S.units.filter(x => x.originTeam === 'enemy' && (x.dead || x.team === 'player'))) { const force = enemyForces.find(f => f.id === u.forceId); if (!force) continue; const slot = force.army.units.indexOf(u.key); if (slot >= 0) { force.army.units.splice(slot, 1); force.army.growth.splice(slot, 1); } }
+  for (const u of S.units.filter(x => x.army && x.army.ally && lost(x))) { const force = enemyForces.find(f => 'ally:' + f.id === String(u.army.corps)), slot = force ? force.army.units.indexOf(u.key) : -1; if (slot >= 0) { force.army.units.splice(slot, 1); force.army.growth.splice(slot, 1); } }   // 동맹군(아군 편 AI 군단)의 손실도 전략맵 병력에 반영 (군단장 칸은 남긴다)
+  { const used = new Set(); for (const u of S.units.filter(x => x.originTeam === 'enemy' && x.team === 'enemy' && !lost(x))) { const force = enemyForces.find(f => f.id === u.forceId); if (!force) continue; const i = force.army.units.findIndex((k, j) => k === u.key && !used.has(force.id + ':' + j)); if (i < 0) continue; used.add(force.id + ':' + i); const g = force.army.growth[i]; if (g && Number.isFinite(g.maxHp)) Object.assign(g, namedRosterUnit(u.key) ? growthOf(u) : { ft: Math.round(u.ft) || undefined }); } }   // 명세 97 §2·133: 적 군단도 피로가, 장수는 경험치까지 이어진다 (성장치가 저장된 칸만 — 빈 칸에 만들면 병사 등급 보정이 빠진다)
+  for (const u of S.units.filter(x => x.originTeam === 'enemy' && (lost(x) || x.team === 'player'))) { const force = enemyForces.find(f => f.id === u.forceId); if (!force) continue; const slot = force.army.units.indexOf(u.key); if (slot >= 0) { force.army.units.splice(slot, 1); force.army.growth.splice(slot, 1); } }
   for (const force of enemyForces) if (force.active && !force.army.units.includes(force.army.leader)) { const next = force.army.units.find(key => namedRosterUnit(key)); if (next) { force.army.leader = next; setEnemyRole(force, stageById(force.home) || stageById(force.at), force.role || 'garrison', force.level); } else force.active = false; }   // 군단장이 쓰러져도 군단에 이름 있는 장수가 남아 있으면 이어받고, 없으면 군단이 사라진다
   for (const u of S.units.filter(x => !x.dead && x.originTeam === 'enemy' && x.team === 'player' && !String(x.forceId).startsWith('guard:'))) {
     let corps = roster.find(c => c.units.some((x, i) => !x && i > 0)), slot = corps ? corps.units.findIndex((x, i) => !x && i > 0) : -1;
@@ -1852,7 +1871,9 @@ function applyBattleResults() {
     const survivors = units.filter(u => !u.dead && !u.fled && u.team === u.originTeam);
     f.army.units = survivors.map(u => u.key); f.army.growth = survivors.map(growthOf); f.active = f.army.units.length > 0;
   }
-  fates.forEach(recordHeroFate); roster.forEach(fixCorpsLeader);
+  fates.forEach(recordHeroFate); for (const u of S.units) if (u.dead && u.wound && namedRosterUnit(u.key)) hurtHero(u.key, u.wound);
+  if (S.over && !S.overWhy) for (const A of S.armies) if (A.team === (S.over === 'win' ? 'enemy' : 'player') && A.state !== 'support') { const x = A.forceId != null ? forceById(A.forceId) : roster.find(c => c.id === A.corps) || enemyForces.find(f => 'ally:' + f.id === String(A.corps)); if (x) seizeWounded(x, S.over === 'win' ? playerFaction() : foeFaction, campaign.battle.id); }   // 격파: 후퇴 명령이나 시간 초과로 끝난 전투는 빼고 센다
+  roster.forEach(fixCorpsLeader);
 }
 // 아이템 획득 (명세 12 보강): 전투 승리 시 쓰러뜨린 적에게서 드롭 + 지역 첫 점령 보상. 확률·보상표는 설계 추정.
 const DROP_POOL = Object.keys(Sim.ITEMS).filter(k => !Sim.ITEMS[k].unique), DROP_RATE = { soldier: 0.02, captain: 0.15, hero: 0.35 };
@@ -2177,7 +2198,7 @@ const supportArmies = () => S.armies.filter(A => A.team === 'player' && A.suppor
 const redeployArmies = () => S.armies.filter(A => A.team === 'player' && (!A.ally || A.ownedGuard) && A.units.some(u => !u.dead && u.out && u.retreated));   // 명세 97 §1: 철수한 유닛이 있는 군단 (재출진 대상)
 const redeployWaitOf = A => Math.min(...A.units.filter(u => !u.dead && u.out && u.retreated).map(u => Sim.redeployWait(S, u)));
 const supportCount = () => supportArmies().length + redeployArmies().length;
-const START_ORDER_NAME = { idle: '자유', charge: '돌격', stop: '정지' };
+const START_ORDER_NAME = { idle: '자유', charge: '돌격', stop: '방어' };
 let startOrder = (() => { try { const v = localStorage.getItem('sgsp-start-order'); return START_ORDER_NAME[v] ? v : 'idle'; } catch (e) { return 'idle'; } })();   // 명세 97 §9
 const nextCorps = () => { const all = activePlayerArmies(), l = all.filter((A, i) => all.findIndex(B => corpsKey(B) === corpsKey(A)) === i), n = l.findIndex(A => corpsKey(A) === corpsKey(army())); return (l[(n + 1) % l.length] || army()).id; };   // 내 군단이 모두 사라지고 도시 수비군만 싸우는 중이면 바꿀 군단이 없다
 const alive = u => Sim.live(u);
@@ -2300,7 +2321,7 @@ const battleArtOk = () => {
   }
   return battleArtReady([...keys]);
 };
-const stText = u => u.captured ? '포박' : u.dead ? '전사' : u.fled ? '도주' : u.out ? '철수' : u === u.army.ctrl && u.team === 'player' && (!S.auto || u.manual) ? '조작' : (ORDER_NAME[u.order.type] || '자유');
+const stText = u => u.captured ? '포박' : u.wound ? '부상' : u.dead ? '전사' : u.fled ? '도주' : u.out ? '철수' : u === u.army.ctrl && u.team === 'player' && (!S.auto || u.manual) ? '조작' : (ORDER_NAME[u.order.type] || '자유');
 const mpText = (u, full) => !u.maxMp ? '—' : u.maxMp >= 999 ? '무한' : full ? `${Math.floor(u.mp)}/${u.maxMp}` : Math.floor(u.mp);   // 법사·책사 장수의 기력 999 는 사실상 무한이라 숫자 대신 '무한'
 const hpCol = (p, current = COLORS.ally) => p > 0.3 ? current : p > 0.1 ? '#999999' : COLORS.danger;
 function actionInfo(u) {   // 현재 Space/행동 버튼이 쓰는 것: 선택한 스킬(마법·축복) > 특수기 > 화살
@@ -2570,12 +2591,13 @@ function drawTable() {
   panel(LEFT_W + 1, y0 + 2, VPW - 2, tblH - 4, UI_STYLE.border, 2, UI_STYLE.glass);
   // 머리줄: 진형 · 행동지침 · 군단 전환 · 지원 · 전투력 (명세 75)
   button('form:' + A.id, 154, hy, 84, 30, '진형 ' + FORMATION_NAME[A.formation], false, 14);
-  [['idle', '자유', 244], ['stop', '정지', 322], ['charge', '돌격', 400], ['retreat', '후퇴', 478]].forEach(([id, title, x]) => button('order:' + A.id + ':' + id, x, hy, 74, 30, title, A.order === id, 14));
+  [['idle', '자유', 244], ['stop', '방어', 322], ['charge', '돌격', 400], ['retreat', '후퇴', 478]].forEach(([id, title, x]) => button('order:' + A.id + ':' + id, x, hy, 74, 30, title, A.order === id, 14));
   button('armyT', 576, hy, 118, 30, '군단 전환', false, 14, {off:activePlayerArmies().length < 2});
   button('cmd:support', 698, hy, 118, 30, `지원 ${supportCount()}`, supportOpen, 14, {off:!supportCount()});
   button('cmd:switch', 822, hy, 96, 30, A.switched ? '전환 해제' : '병종 전환', !!A.switched, 14, {key:'X'});
   if(A.switched){ctx.fillStyle=COLORS.gold;ctx.fillRect(828,hy+25,84,2);}
-  label(`⚔ ${Sim.battlePower(A)} · ${A.name}`, 930, hy + 15, 15, COLORS.goldSel);
+  [['left', '◀ 우회', 926], ['right', '우회 ▶', 1006]].forEach(([id, title, x]) => button('order:' + A.id + ':' + id, x, hy, 74, 30, title, A.order === id, 14, { off: !Sim.canFlank(S) }));   // 명세 137
+  label(`⚔ ${Sim.battlePower(A)} · ${A.name}`, 1090, hy + 15, 15, COLORS.goldSel, 'left', 182);
   if (compact) return;
   A.units.forEach((u, c) => {
     const x = LEFT_W + c * cw, isSel = u === ctrlOf(), gone = u.dead || u.out;
@@ -2600,12 +2622,13 @@ function mobBtn2(id, x, y, l1, l2, on, dim) {   // 86px 두 줄 버튼
   btns.push({ id, x, y, w: TOUCH, h: TOUCH });
 }
 function drawToolbarMobile() {   // 하단 한 줄 (버튼 13개 × 86px): 군단 전환 · 지원 · 진형 · 행동지침 4 · ◀ 조작 초상 ▶ · 군단장 초상 · 부대원 팝업
-  const ORDERS = [['idle', '자유'], ['stop', '정지'], ['charge', '돌격'], ['retreat', '후퇴']], y0 = VH - TOUCH - 4, X = [8, 97, 186, 289, 399, 509, 619, 722, 811, 900, 1003, 1092, 1181], A = army(), cur = ctrlOf(), lead = A.leader, n = supportCount();
+  const ORDERS = [['idle', '자유'], ['stop', '방어'], ['charge', '돌격'], ['retreat', '후퇴']], y0 = VH - TOUCH - 4, X = [8, 97, 186, 289, 399, 509, 619, 722, 811, 900, 1003, 1092, 1181], A = army(), cur = ctrlOf(), lead = A.leader, n = supportCount();
   panel(0, y0 - 4, VW, TOUCH + 8, UI_STYLE.border, 1, UI_STYLE.glass);
   mobBtn2('armyT', X[0], y0, '군단', '전환', false, activePlayerArmies().length < 2);
   mobBtn2('cmd:support', X[1], y0, '지원', String(n), supportOpen, !n);
   button('form:' + A.id, X[2], y0, TOUCH, TOUCH, FORMATION_NAME[A.formation], false, 15); label('진형', X[2] + TOUCH / 2, y0 + 16, 11, COLORS.silver2, 'center');
   ORDERS.forEach(([id, title], k) => button('order:' + A.id + ':' + id, X[3 + k], y0, TOUCH, TOUCH, title, A.order === id, 16));
+  if (Sim.canFlank(S) && !tutorialBattle) [['left', '◀', 916], ['right', '▶', 1016]].forEach(([id, mark, x]) => mobBtn2('order:' + A.id + ':' + id, x, y0 - TOUCH - 10, mark, '우회', A.order === id, false));   // 명세 137: 들판 전투에서만, 술법 버튼 아래에
   // 같은 크기의 터치 영역을 두고 행동 지침 사이에 24px 여백을 확보한다.
   [COLORS.silver2, COLORS.gold, '#f19279'].forEach((color, i) => {
     ctx.fillStyle = color; ctx.fillRect(X[i+4]+24, y0+TOUCH-12, TOUCH-48, 3);
@@ -2918,6 +2941,7 @@ function finishTutorial() {
   try { localStorage.setItem('sgsp-tutorial', '1'); } catch (e) { /* 무시 */ }
 }
 const HAMMER_TIP = ['망치와 모루', '보병이 앞에서 적을 붙잡고(모루), 기병이 옆이나 뒤를 칩니다(망치).', `측면 공격은 피해 ×${Sim.SIDE_MUL[1]}, 후면 공격은 ×${Sim.SIDE_MUL[2]}입니다. 술법은 방향을 가리지 않습니다.`];
+const TACTIC_TIP = ['진형 · 방어 · 우회 · 숲', '쐐기는 횡대에, 횡대는 호위에, 호위는 쐐기에 강합니다. 방어는 버틸수록 단단합니다.', '우회는 적의 옆을 칩니다. 숲은 화살·돌진을 막고, 숨었다 치면 강합니다.'];
 function drawTutorial() {
   const pages = mobile ? [
     ['이동과 카메라', '전장 왼쪽을 누른 채 끌면 가상패드가 생기고, 손을 떼면 멈춥니다.', '끌지 않고 짧게 터치만 하면 그 자리의 장수 정보가 나옵니다.'],
@@ -2925,14 +2949,14 @@ function drawTutorial() {
     ['부대 지휘', '오른쪽 아래에 부대들이 있습니다. 초상으로 조작 장수를, 아래 버튼으로 부대 명령을 내립니다.', '병사는 진형 자리를 지키며 싸웁니다. 돌격 명령만 진형을 풀고 난전합니다.'],
     ['전투 정보', '왼쪽 위 전투 설정 아래에 조작 중인 장수의 능력치가 항상 표시됩니다.', '왼쪽 위의 화면·전투·군단·메뉴 그룹에서 필요한 기능을 선택합니다.'],
     ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약'],
-    HAMMER_TIP
+    HAMMER_TIP, TACTIC_TIP
   ] : [
     ['이동과 카메라', '숫자패드 또는 WASD·QEZC로 8방향 이동합니다.', '[ · ] 키나 상단의 카메라 거리로 화면을 조정합니다.'],
     ['공격과 기술', 'Space로 특수기·술법을 사용합니다.', '1~5 키로 술법을 고릅니다. 보조키의 가운데 버튼으로도 사용할 수 있습니다.'],
     ['부대 지휘', '자유·자동은 진형을 지키며 싸우고, 돌격(F)은 진형을 풀고 난전합니다.', '후퇴한 병력은 해당 전투에 다시 돌아올 수 없습니다.'],
     ['전투 정보', '하단 상태창과 왼쪽 능력치 창에서 병력을 확인합니다.', '상단에서 자동·거리·속도를 조정하고 Esc로 시스템을 엽니다.'],
     ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약'],
-    HAMMER_TIP
+    HAMMER_TIP, TACTIC_TIP
   ];
   const p = pages[tutorialStep], w = mobile ? 1040 : 780, h = mobile ? 400 : 340, x = (VW - w) / 2, y = mobile ? 150 : 190;
   ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0,0,VW,VH); panel(x, y, w, h, COLORS.gold, 4, UI_STYLE.panel);
@@ -2953,8 +2977,8 @@ const leaderYieldLine = () => S?.stats?.leaderSurrender ? `지휘관이 투항�
 function heroFateLines() {   // 전투 직후 인게임 결과 화면에 표시하는 아군 장수의 전사·포박
   if (!S) return [];
   const mine = S.units.filter(u => u.dead && u.originTeam === 'player' && namedRosterUnit(u.key)), list = (a) => a.length > 6 ? a.slice(0, 6).join(', ') + ` 외 ${a.length - 6}명` : a.join(', ');
-  const fell = mine.filter(u => !u.captured).map(u => Sim.U[u.key].name), held = mine.filter(u => u.captured).map(u => Sim.U[u.key].name), out = [];
-  if (fell.length) out.push('아군 전사: ' + list(fell)); if (held.length) out.push('아군 포박: ' + list(held));
+  const fell = mine.filter(u => !u.captured && !u.wound).map(u => Sim.U[u.key].name), hurt = mine.filter(u => u.wound).map(u => `${Sim.U[u.key].name}(${u.wound}턴)`), held = mine.filter(u => u.captured).map(u => Sim.U[u.key].name), out = [];
+  if (fell.length) out.push('아군 전사: ' + list(fell)); if (hurt.length) out.push('아군 부상: ' + list(hurt)); if (held.length) out.push('아군 포박: ' + list(held));
   return out;
 }
 // 전투 기여 표(결과 화면): 이름 있는 장수는 한 명씩, 일반 병사는 병종별로 합산. 집계 정의는 sim.js `rp`.
@@ -2965,7 +2989,7 @@ function battleReport(side) {
   for (const u of S.units) {
     if (u.team !== side) continue;
     const r = u.rep || repZero(), live = !u.dead && !u.fled && !u.out;
-    if (u.named) rows.push({ name: u.name, role: CATEGORY_NAME[u.category] || '', alive: live, mark: u.dead ? (u.captured ? ' 포박' : ' ✝') : u.fled ? ' 도주' : ' 후퇴', n: 1, ...r });
+    if (u.named) rows.push({ name: u.name, role: CATEGORY_NAME[u.category] || '', alive: live, mark: u.dead ? (u.captured ? ' 포박' : u.wound ? ' 부상' : ' ✝') : u.fled ? ' 도주' : ' 후퇴', n: 1, ...r });
     else { const g = gen[u.key] || (gen[u.key] = { name: Sim.U[u.key].name, role: '병사', alive: 0, n: 0, ...repZero() }); g.n++; if (live) g.alive++; for (const k in r) g[k] += r[k]; }
   }
   if (side === 'enemy' && S.stats.foeRep) foe = S.stats.foeRep;   // 투항 전 분량
@@ -3084,7 +3108,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.504', 24, 30, 16, COLORS.silver2);
+  label('v0.1.505', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3718,7 +3742,7 @@ let moveAct = null;   // 'menu'(군사 창) | 'sortie'(출정: 군단 목록 →
 const marchOn = () => moveMode !== 'corps' || moveSelectOpen && moveAct !== 'menu';   // 출정 버튼이 켜지는 때
 // 명세 119: 이동과 공격은 한 행동 — 고른 곳이 적이면 공격. 포위는 도착한 뒤 고른다 (명세 120)
 const armyAct = () => moveAct === 'sortie';
-const actWhy = c => !combatReadyCorps(c) ? '군단장 없음' : canMoveOn(c) || attackCands(c).length ? '' : '갈 수 있는 곳 없음';   // '' = 움직일 수 있다
+const actWhy = c => !combatReadyCorps(c) ? noLeadText(c) : canMoveOn(c) || attackCands(c).length ? '' : '갈 수 있는 곳 없음';   // '' = 움직일 수 있다
 const planText = c => c.target ? `${marching(c) ? '이동 →' : '공격 ⚔'} ${stageById(c.target).name}(${moveTurns(c)}턴)` : siegeInfo(c).slice(3) || '대기';   // 군단의 지금 계획
 const cityOwner = s => s.faction === INDEP ? '독립 ' + (INDEP_LORD[s.id] || '') : s.faction + '군';
 // Small lacquer plaques use the same palette as the banners on the map.
@@ -4064,11 +4088,11 @@ function heroInfo(faction, key) {
   if (captive) return { lv: captive.growth.lv, status: captive.owner + '군 포로 · 출전 불가' };
   if (campaign.fallen.includes(key)) return { lv: 1, status: '전사·처형' };
   const own = roster.find(c => c.units.includes(key));
-  if (own) { const slot = own.units.indexOf(key), lv = own.growth[slot]?.lv || 1, ft = own.growth[slot]?.ft >= 1 ? ` · 피로 ${own.growth[slot].ft}` : ''; return { lv, status: (faction === playerFaction() ? `${stageById(own.at).name} · ${roster.indexOf(own) + 1}군단 ${corpsName(own)}` : `${playerFaction()}군 투항 · ${corpsName(own)}`) + ft }; }   // 명세 97 §2 피로 표시
+  if (own) { const slot = own.units.indexOf(key), lv = own.growth[slot]?.lv || 1, ft = (isHurt(key) ? ' · ' + hurtText(key) : '') + (own.growth[slot]?.ft >= 1 ? ` · 피로 ${own.growth[slot].ft}` : ''); return { lv, status: (faction === playerFaction() ? `${stageById(own.at).name} · ${roster.indexOf(own) + 1}군단 ${corpsName(own)}` : `${playerFaction()}군 투항 · ${corpsName(own)}`) + ft }; }   // 명세 97 §2 피로 표시
   const force = enemyForces.find(f => f.army.units.includes(key));
   if (!force) return { lv: 1, status: '전사·이탈' };
   const g = force.army.growth[force.army.units.indexOf(key)], lv = g?.lv || 1;
-  return { lv, status: force.active ? `${stageById(force.at).name} · ${force.corpsNo ? force.corpsNo + '군단 ' : ''}${force.role === 'garrison' ? '도시수비' : '기동'}` : '후퇴·비활성' };
+  return { lv, status: force.active ? `${stageById(force.at).name} · ${force.corpsNo ? force.corpsNo + '군단 ' : ''}${force.role === 'garrison' ? '도시수비' : '기동'}${isHurt(key) ? ' · ' + hurtText(key) : ''}` : '후퇴·비활성' };
 }
 const heroN = () => mobile ? 8 : 12;
 function drawFactionHeroes() {
@@ -4248,7 +4272,7 @@ function drawHeroInfo() {   // 장수 상세의 오른쪽 칸: 왼쪽에서 고�
 // ── 군단 편성 (명세 107·109): 첫 화면·교환·장수 상세·장비가 모두 왼쪽에 같은 군단 칸(corpsPanel)을 쓴다 ──
 const corpsMix = corps => { const n = {}; for (const k of corps.units) if (k) { const c = namedRosterUnit(k) ? '장수' : CATEGORY_NAME[Sim.unitCategory(k)]; n[c] = (n[c] || 0) + 1; } return ['장수', '검병', '창병', '궁병', '군사', '기병'].filter(c => n[c]).map(c => `${c} ${n[c]}`).join(' · '); };
 const corpsFt = corps => { const live = corps.growth.filter((g, i) => corps.units[i]); return live.length ? Math.round(live.reduce((n, g) => n + (g?.ft || 0), 0) / live.length) : 0; };   // 군단 평균 피로
-const corpsPlan = corps => (combatReadyCorps(corps) ? [planText(corps), refillNote(corps)] : ['군단장 없음(이동·보충 불가)']).filter(Boolean).join(' · ');
+const corpsPlan = corps => (combatReadyCorps(corps) ? [planText(corps), refillNote(corps)] : [noLeadText(corps) + '(이동 불가)', refillNote(corps)]).filter(Boolean).join(' · ');
 const oneUnit = () => rosterMode === 'equip' || rosterMode === 'detail';   // 옮길 칸이 아니라 볼 사람 한 명(rosterDetailSlot)을 고르는 화면
 const sameCity = (a, b) => a.at === b.at;   // 명세 109: 장수·병사는 같은 도시에 있는 군단끼리만 오간다
 const apartNote = (a, b) => `${corpsName(a)}(${stageById(a.at).name}) ↔ ${corpsName(b)}(${stageById(b.at).name}): 같은 도시에 있는 군단끼리만 바꿀 수 있습니다. 먼저 [출정]으로 모으세요.`;
@@ -4263,6 +4287,7 @@ function corpsGrid(corps, side, x, y, cw, ch, gap, sel) {   // 군단원 12칸(4
     drawButtonFace(cx, cy, cw, ch, on, false, !mobile && hoverId === id, pressId === id && T - pressT < .12); btns.push({ id, x: cx, y: cy, w: cw, h: ch });
     if (key) { drawUnitIcon(key, cx + 8, cy + mb(16, 6), cw - 16, ch - mb(38, 32)); label(Sim.U[key].name, cx + cw / 2, cy + ch - 13, 13, on ? COLORS.goldSel : hero ? COLORS.gold : COLORS.silver, 'center', cw - 8); }
     else label('—', cx + cw / 2, cy + ch / 2, 14, COLORS.dim, 'center');
+    if (isHurt(key)) label(hurtText(key), cx + mb(7, cw - 7), cy + mb(28, 40), mb(12, 13), COLORS.danger, mb('left', 'right'));
     if (slot === 0) label('군단장', cx + 7, cy + mb(12, 16), 11, COLORS.goldSel);
     if (mobile) { if (item) label('◆', cx + cw - 7, cy + 44, 13, COLORS.goldSel, 'right'); }
     else if (key) {
@@ -4430,11 +4455,12 @@ function cycleUnit(dir) {
 }
 function act() { const u = ctrlOf(); if (u && Sim.action(S, u)) { if (tutorialBattle) tutorialBattle.flags.act = true; } else if (u) floatText(u, u.spells.length ? (S.lock.player > 0 ? '술법 잠금' : '사용 불가') : '준비중', '#cfd3e6'); }
 function useCommand(id, A = army()) {
+  if (id === 'left' || id === 'right') { const u = A === army() ? ctrlOf() : null; if (Sim.flankOrder(S, A, id === 'left' ? -1 : 1, u)) { if (tutorialBattle) tutorialBattle.flags.order = true; } else if (u) floatText(u, '우회할 수 없음', '#cfd3e6'); return; }
   if (['charge', 'stop', 'retreat', 'idle'].includes(id)) { const before = A.order; Sim.armyOrder(S, A, id, A === army() ? ctrlOf() : null); if (tutorialBattle && A.order !== before) tutorialBattle.flags.order = true; return; }
   if (id === 'switch') { if (!Sim.switchClass(S, A)) { const u = ctrlOf(); if (u) floatText(u, '전환할 병종 없음', '#cfd3e6'); } return; }   // 명세 97 §8 병종 전환
   if (id === 'act') act(); else if (id === 'auto') { if (!tutorialBattle) Sim.setAuto(S, !S.auto); }   else if (id === 'support') supportOpen = !supportOpen; else if (id === 'menu') menuOpen = true;   // 연습 전투는 직접 조작을 배우는 곳이라 자동 전투를 막는다
 }
-function cycleFormation(A) { const forms = Object.keys(FORMATION_NAME), i = forms.indexOf(A.formation); Sim.setFormation(A, forms[(i + 1) % forms.length]); }
+function cycleFormation(A) { const forms = Object.keys(FORMATION_NAME), i = forms.indexOf(A.formation); A.formSet = true; Sim.setFormation(A, forms[(i + 1) % forms.length]); }
 const ROSTER_HINT = '장수나 병사를 고른 뒤 옮길 칸이나 같은 도시의 군단을 누르세요. 군단만 누르면 두 군단을 나란히 봅니다.';
 const VIEW_HINT = { equip: '왼쪽에서 장수를, 오른쪽에서 장비를 누르면 바로 바뀝니다. ◀ ▶ 로 다른 군단의 장비도 바꿉니다.', detail: '왼쪽에서 장수를 선택하면 상세 정보와 병종 성장이 나옵니다. 장비는 위의 장비 바꾸기, 다른 군단은 ◀ ▶ 입니다.' };
 const pickedCorps = () => roster[rosterPick.side === 'left' ? rosterSource : rosterTarget], pickedKey = () => rosterPick && pickedCorps().units[rosterPick.slot];
@@ -4598,7 +4624,7 @@ function uiClickCore(id) {
   if (id.startsWith('campaign:army:')) { const k = id.slice(14); if (!moveSelectOpen) return; if (k === 'train' || k === 'roster') { uiClickCore('campaign:move:close'); uiClickCore('campaign:' + k); return; } if (k === 'grow') { uiClickCore('campaign:move:close'); openGrow(); } return; }
   if (id === 'campaign:move:close') { moveStep = null; moveSelectOpen = false; moveMode = 'corps'; moveAct = null; moveFromCity = false; dropHint(); return; }
   if (id === 'campaign:move:prev' || id === 'campaign:move:next') { const pages = Math.max(1, Math.ceil(roster.length / listN())), d = id.endsWith('next') ? 1 : -1; movePage = (movePage + d + pages) % pages; return; }
-  if (/^campaign:move:\d+$/.test(id)) { const index = +id.slice(14), corps = roster[index]; if (!corps) return; moveFromCity = false; if (!combatReadyCorps(corps)) { campaign.notice = '군단장이 없는 군단은 편성 전까지 움직일 수 없습니다.'; return; } campaign.corps = index; campaign.at = corps.at; campaign.destination = corps.target; moveStep = { ci: index, kind: 'act' }; campaign.notice = `${corpsName(corps)}: 출정이나 대기를 고르세요.`; if (armyAct()) { uiClickCore('campaign:move:act:go'); if (moveStep && moveStep.kind === 'act') moveStep = null; } return; }   // 출정: 고른 군단을 바로 (못 하면 목록에 남는다)
+  if (/^campaign:move:\d+$/.test(id)) { const index = +id.slice(14), corps = roster[index]; if (!corps) return; moveFromCity = false; if (!combatReadyCorps(corps)) { campaign.notice = namedRosterUnit(corps.units[0]) ? '장수가 모두 부상을 입은 군단은 나을 때까지 움직일 수 없습니다.' : '군단장이 없는 군단은 편성 전까지 움직일 수 없습니다.'; return; } campaign.corps = index; campaign.at = corps.at; campaign.destination = corps.target; moveStep = { ci: index, kind: 'act' }; campaign.notice = `${corpsName(corps)}: 출정이나 대기를 고르세요.`; if (armyAct()) { uiClickCore('campaign:move:act:go'); if (moveStep && moveStep.kind === 'act') moveStep = null; } return; }   // 출정: 고른 군단을 바로 (못 하면 목록에 남는다)
   if (id === 'campaign:move:back') { if (moveFromCity || armyAct()) { uiClickCore('campaign:move:close'); return; } moveStep = null; return; }   // 명세 93·95: 행동 선택 → 군단 목록 (도시 선택 → 행동 선택은 campaign:move:pickback)
   if (id.startsWith('campaign:move:act:')) {
     const corps = moveStep && roster[moveStep.ci], k = id.slice(18); if (!corps) return;
