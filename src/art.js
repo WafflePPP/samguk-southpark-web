@@ -467,7 +467,7 @@ function loadBattleArt(defer=false) {
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
   const base=fetchImage('src/assets/landscape-v450/terrain.png',450);
   const rampart=fetchImage('src/assets/landscape-v450/rampart.png',1).catch(()=>null);
-  const gate=fetchImage('src/assets/landscape-v450/breach.png',1)
+  const gate=fetchImage('src/assets/landscape-v450/breach.png',2)
     .catch(()=>fetchImage('src/assets/landscape-v450/han-gate.png',1)).catch(()=>null);
   // 예전 파일 구성만 있는 설치본에서는 해당 버전의 시트 세트를 통째로 사용한다.
   async function legacyJobs(){
@@ -582,7 +582,8 @@ function loadBattleArt(defer=false) {
         tower:cut(320,0,144,240),paving:cut(2,242,252,252),crag:cut(256,240,256,120),bare:cut(256,368,176,120)};
     }
     BATTLE_ART.gateAtlas=gateAtlas;
-    BATTLE_ART.breachAtlas=gateAtlas?.width===400 && gateAtlas.height===1168 ? gateAtlas : null;
+    BATTLE_ART.breachAtlas=gateAtlas?.width===400 && [1168,1468].includes(gateAtlas.height) ? gateAtlas : null;
+    if(BATTLE_ART.rampart && galleryRise(160)) BATTLE_ART.rampart.tower=raisedWatchtower(BATTLE_ART.rampart.tower);
     const size=256;
     const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*size,y,w:size,h:size,clean:true}));
     BATTLE_ART.groundTiles=row(0);BATTLE_ART.terrainObjects=row(size);
@@ -999,6 +1000,64 @@ function battleGlaze(theme,w,h){   // 전장 위에 덮는 옅은 공기색 + �
   return battleGlazes.get(key);
 }
 
+// Matching the four-row walk: a timber gallery over the door and an extra
+// lookout level on each flank. Keep the old silhouette for the fallback atlas.
+function galleryRise(w) {
+  return BATTLE_ART.breachAtlas?.height === 1468 ? Math.min(58, 22 + Math.round(w / 8)) : 0;
+}
+function paintGallery(g, atlas, frame, w, rise) {
+  const y = 1168 + (frame < 2 ? 0 : frame === 2 ? 100 : 200);
+  const inset = Math.round(w * .045), center = Math.round(rise * .31);
+  const flank = w / 2 - inset - center;
+  g.imageSmoothingEnabled = false;
+  const slice = (sx, sw, x, width) => g.drawImage(atlas,sx,y,sw,100,x,0,width,rise+8);
+  slice(0,174,inset,flank);
+  slice(174,52,w/2-center,center*2);
+  slice(226,174,w/2+center,flank);
+}
+
+function raisedWatchtower(tower) {
+  const c = document.createElement('canvas');
+  c.width = 144; c.height = 324;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  // Lower storey sits on the existing battered stone footing.
+  g.drawImage(tower,0,84);
+  g.drawImage(tower,20,58,104,66,24,48,96,66);
+  g.drawImage(tower,0,0,144,120,6,0,132,110);
+  return c;
+}
+
+// Scatter dislodged coping and tile fragments along the full depth of
+// the newly opened shoulders. The old threshold remains on the gate row.
+function paintBreachReturns(g, atlas, w, depth, above) {
+  const span = Math.min(94, Math.round(w * .26));
+  let seed = w + 43;
+  const rnd = n => (seed = seed * 16807 % 2147483647) % n;
+  for (let side=0; side<2; side++) {
+    g.save();
+    if (side) { g.translate(w,0); g.scale(-1,1); }
+    for (let y=0; y<depth; y+=2) {
+      const u = above ? depth-y : y;
+      const edge = Math.round(span * (1-.58*u/depth));
+      g.fillStyle='#3b241e49';g.fillRect(0,y,edge+rnd(13),2);
+      g.fillStyle='#26182155';g.fillRect(0,y,Math.round(edge*.6)+rnd(8),2);
+      for (let j=0;j<2;j++) {
+        const x=rnd(edge+18), size=3+rnd(10);
+        g.fillStyle='#312129aa';g.fillRect(x,y,size,4);
+        g.fillStyle=rnd(3)?'#796452':'#514949';g.fillRect(x,y,size-1,3);
+        g.fillStyle='#b39773';g.fillRect(x,y,size-2,1);
+      }
+    }
+    g.translate(21,above ? depth-24 : 19);
+    g.rotate((side ? .25 : -.32) * (above ? 1 : -1));
+    g.drawImage(atlas,8,1100,77,61,-24,-15,46,34);
+    g.drawImage(atlas,108,1369,86,53,9,-10,44,27);
+    g.drawImage(atlas,15,1119,55,44,0,2,30,23);
+    g.restore();
+  }
+}
+
 // One continuous facade per span. Keep the knockers and the split between
 // the doors centred even on the ten-tile passes.
 function paintBreach(g, atlas, stage, w, h) {
@@ -1151,20 +1210,60 @@ function wallSprite(tall,open,haze,TILE){
 // 명세 141: 한 칸 너비의 성벽 띠. 원화의 뒤·앞 성가퀴 사이를 넓은 윗길로 채우고, 계단이 닿는 쪽(open)은 성가퀴를 비운다.
 // Compose once per stone variant. A breach then removes the strips with the wall.
 const WALL_ART_H=154, STAIR_ART={up:46,down:106};   // up: 성벽 뒤(위쪽)로 난 계단 · down: 앞(아래쪽)으로 난 계단
-function deepWall(fort,column,open,insideAbove,T,cache){
-  const key='wall:'+[column,open,insideAbove];
+function deepWall(fort,column,open,insideAbove,T,cache,pier){
+  const key='wall:'+[column,open,insideAbove,pier];
   if(cache.has(key))return cache.get(key);
   const c=document.createElement('canvas'),D=SCENE_DENSITY,H=WALL_ART_H,image=fort.wall[column];
   c.width=T*D;c.height=H*D;
   const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.scale(D,D);
   const box=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(x,y,w,h);};
-  g.drawImage(fort.paving,2+column*32,4,64,192,0,4,T,H-46);   // 윗길
-  box(0,4,T,H-46,'#f3d9a03a');
-  for(const x of [0,T-1])if((column+(x?1:0))%2===0)box(x,20,1,H-66,'#59403c55');
-  if(open&&insideAbove)box(0,4,T,2,'#fbe3ad');
-  else{g.drawImage(image,0,0,64,42,0,0,T,21);box(0,21,T,5,'#3b2a2a55');}
+  // Coping, inset drains and larger flagstones distinguish the raised walk
+  // from the smaller, warmer courtyard pavers.
+  g.drawImage(fort.paving,2+column*32,4,64,192,0,4,T,H-46);
+  box(0,4,T,H-46,'#87634938');
+  for(const y of [24,H-70]){
+    box(0,y,T,5,'#3e313353'); box(0,y+1,T,1,'#f9d99c90');
+    box(0,y+3,T,1,'#4d3a32aa');
+    for(const x of [2,16,28])box(x,y+1,1,3,'#554038a0');
+  }
+  for(let i=0;i<7;i++)box(0,20+i*3,T,3,'rgba(53,35,34,'+(.22-.03*i)+')');
+  for(const x of [0,T-1])if((column+(x?1:0))%2===0)box(x,28,1,H-98,'#59403c55');
+  if(open&&insideAbove){
+    box(0,4,T,4,'#6b5041');box(0,4,T,2,'#e5c592');
+  }else{
+    g.drawImage(image,0,0,64,42,0,0,T,21);
+    box(0,21,T,3,'#3b2a2a55');
+  }
   g.drawImage(image,0,60,64,120,0,H-60,T,60);
-  if(open&&!insideAbove){g.drawImage(fort.paving,2+column*32,100,64,40,0,H-62,T,20);box(0,H-62,T,20,'#f3d9a03a');}
+  if(open&&!insideAbove){
+    g.drawImage(fort.paving,2+column*32,100,64,40,0,H-62,T,20);
+    box(0,H-62,T,20,'#85523833');
+  }
+  if(pier){
+    // A quoin at each corner continues below the rear-facing gatehouse.
+    const y=H-66;
+    g.drawImage(image,0,100,64,80,0,y,T,66);
+    for(const x of [0,T-6])for(let j=0;j<7;j++){
+      const row=y+2+9*j;
+      box(x,row,6,9,'#443333');box(x+1,row+1,5,7,'#ab8b69');
+      box(x+1,row+1,5,1,'#d3b585');box(x+1,row+6,5,2,'#765344');
+    }
+    for(const row of [y+4,H-8]){
+      box(0,row,T,7,'#39272a');box(0,row+1,T,4,'#95735b');box(0,row+1,T,1,'#d3af7e');
+    }
+  }
+  if(!open && (pier || column===2)){
+    // A narrow swallowtail standard, with a bronze boss at the centre.
+    const y=pier?H-53:H-40;
+    box(7,y,T-14,3,'#3d2422');box(8,y,T-16,1,'#c99a56');
+    for(let x=-6;x<=6;x++){
+      const h=22+Math.abs(x);
+      box(16+x,y+2,1,h+1,'#361d21');box(16+x,y+2,1,h-1,Math.abs(x)===6?'#dda859':x<0?'#7a2924':'#9a3627');
+      box(16+x,y+h,1,1,'#e4ae5c');
+      if(Math.abs(x)<5)box(16+x,y+8+Math.abs(x),1,9-2*Math.abs(x),'#d2a157');
+    }
+    box(15,y+11,3,3,'#622728');
+  }
   cache.set(key,c);
   return c;
 }
@@ -1172,20 +1271,30 @@ function deepWall(fort,column,open,insideAbove,T,cache){
 function stairStrip(fort,column,side,insideAbove,T,cache){
   const key='stair:'+[column,side,insideAbove];
   if(cache.has(key))return cache.get(key);
-  const h=insideAbove?STAIR_ART.up:STAIR_ART.down,n=insideAbove?7:12,step=h/n,D=SCENE_DENSITY,c=document.createElement('canvas');
+  const h=insideAbove?STAIR_ART.up:STAIR_ART.down,n=insideAbove?6:10,step=h/n,D=SCENE_DENSITY,c=document.createElement('canvas');
   c.width=T*D;c.height=Math.round(h*D);
   const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.scale(D,D);
   const box=(x,y,w,height,color)=>{g.fillStyle=color;g.fillRect(x,y,w,height);};
   for(let i=0;i<n;i++){
     const y=Math.round(i*step),t=Math.round((i+1)*step)-y,high=insideAbove?i:n-1-i;   // high: 성벽에 가까울수록 밝다
+    const lip=insideAbove?1:3;
     g.drawImage(fort.paving,2+column*32,4+i*20%190,64,t*2,0,y,T,t);
-    box(0,y,T,t,'rgba(48,32,32,'+(.42-.36*high/(n-1)).toFixed(3)+')');
-    box(0,y,T,insideAbove?1:2,'#f0d29a');
-    box(0,y+t-(insideAbove?1:3),T,insideAbove?1:3,'#4a3330');
+    box(0,y,T,t,'rgba(68,45,39,'+(.3-.24*high/(n-1)).toFixed(3)+')');
+    box(0,y,T,1,'#edd2a4');
+    for(let x=(i%2?8:24);x<T;x+=32){
+      box(x,y,1,t,'#5e403a99');box(x+1,y+1,1,t-2,'#fff0b76b');
+    }
+    box(0,y+t-lip,T,lip,'#61463b99');
+    box(0,y+t-1,T,1,'#50372f');
   }
-  for(const x of [side===-1||side===2?0:null,side===1||side===2?T-6:null])if(x!==null){   // 난간
-    box(x,0,6,h,'#4a3733');box(x+1,0,4,h,'#a58d6d');box(x+1,0,1,h,'#dcc292');
-    for(const y of insideAbove?[0]:[0,h-9]){box(x-0,y,6,9,'#4a3733');box(x+1,y+1,4,6,'#c9b189');}
+  for(const x of [side===-1||side===2?0:null,side===1||side===2?T-7:null])if(x!==null){   // 난간
+    box(x,0,7,h,'#51372d');box(x+1,0,5,h,'#a68162');box(x+1,0,2,h,'#d5b184');
+    for(let y=6;y<h;y+=12)box(x+1,y,5,1,'#614334');
+    for(const y of [0,Math.round(h/2)-5,h-12]){
+      box(x,y,7,12,'#48302d');box(x+1,y+1,5,9,'#936949');
+      box(x+1,y+2,2,7,'#cfa878');box(x+1,y+1,5,2,'#ebcb90');
+      box(x+1,y+8,5,2,'#69352a');box(x+1,y+8,5,1,'#bd7a42');
+    }
   }
   cache.set(key,c);
   return c;
@@ -1279,6 +1388,17 @@ function paintSiegeGround(g,map,W,H,T,theme,soil) {
     fill(center-half-2*T,top*T,half*2+4*T,(bottom-top+1)*T,soil);
     fill(center-half,top*T,half*2,(bottom-top+1)*T,paving);
     fill(center-half,top*T,half*2,(bottom-top+1)*T,tint+'55');
+    // Keep the paired wheel grooves and curbs on the road when the doors open.
+    const depth=(bottom-top+1)*T;
+    for(const s of [-1,1]){
+      const edge=center+s*(half-8);
+      fill(edge-6,top*T,12,depth,'#402b2a65');
+      fill(edge-3,top*T,6,depth,'#997454');fill(edge-3,top*T,1,depth,'#d7b479');
+      for(let y=0;y<depth;y+=12)fill(edge-3,top*T+y,6,1,'#51332e');
+      const rut=center+s*(pass?26:19);
+      fill(rut,top*T,4,depth,'#3b262438');fill(rut+4,top*T,1,depth,'#f3d59850');
+    }
+    for(let i=0;i<7;i++)fill(center-half,(gate.y0+2)*T-3+i*2,half*2,2,'rgba(35,21,22,'+(.32-.044*i)+')');
   }
   g.restore();
 }
@@ -1356,14 +1476,17 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
       if(map.walls.has(index-MW))continue;
       const base=(map.fort[1]+1)*TILE,sort=base-TILE*.6,insideAbove=map.fort[2]>0,h=WALL_ART_H;
       const step=x=>x>=0&&x<MW&&map.stairs.has((insideAbove?map.fort[0]-1:map.fort[1]+1)*MW+x),open=step(tx);
-      c.objects.push({image:deepWall(fort,tx%5,open,insideAbove,TILE,sprites),wallIndex:index,x:tx*TILE,y:base-h,w:TILE,h,base,sort,alpha:1});
+      c.objects.push({image:deepWall(fort,tx%5,open,insideAbove,TILE,sprites,!insideAbove&&wall===2),wallIndex:index,x:tx*TILE,y:base-h,w:TILE,h,base,sort,alpha:1});
       if(open){   // 위쪽 계단은 병사 발밑에, 아래쪽 계단은 성벽 바로 앞에 그린다
         const left=!step(tx-1),right=!step(tx+1),image=stairStrip(fort,tx%5,left&&right?2:left?-1:right?1:0,insideAbove,TILE,sprites),sh=insideAbove?STAIR_ART.up:STAIR_ART.down;
         const y=insideAbove?map.fort[0]*TILE-2*TILE-2:base-42;
         if(!insideAbove)groundShadow(g,tx*TILE+TILE/2,y+sh,TILE*.7,6,.45);
         c.objects.push({image,stair:true,wallIndex:index,x:tx*TILE,y,w:TILE,h:sh,base:y+sh,sort:insideAbove?-1:sort+.005,alpha:1});
       }
-      if(wall===2){const foot=(map.gateList[0].y0+2)*TILE;c.objects.push({image:fort.tower,wallIndex:index,x:tx*TILE-20,y:foot-120,w:72,h:120,base:foot,sort:sort+.01,alpha:1});}   // 문루는 성문 줄에 선다
+      if(wall===2){
+        const foot=(map.gateList[0].y0+2)*TILE,th=fort.tower.height/D;
+        c.objects.push({image:fort.tower,wallIndex:index,x:tx*TILE-20,y:foot-th,w:72,h:th,base:foot,sort:sort+.01,alpha:1});
+      }   // 문루는 성문 줄에 선다
       continue;
     }
     if(wall){
@@ -1395,7 +1518,10 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
     }
     const group=t===1&&tx+1<MW&&ty+1<MH&&[index+1,index+MW,index+MW+1].every(i=>map[i]===1&&!covered.has(i));
     if(group)for(const i of [index+1,index+MW,index+MW+1])covered.add(i);
-    const w=t===2?48:group?96:64,image=sprite((t===1?0:2)+Math.floor(rnd()*2),w),h=image.height/D;
+    // Keep tree crowns clear of the foot of a flight of stairs.
+    const landing = fort && t===1 && ty>map.fort[1] && ty<=map.fort[1]+5 &&
+      [-1,0,1,2].some(dx=>tx+dx>=0 && tx+dx<MW && map.stairs.has((map.fort[1]+2)*MW+tx+dx));
+    const w=t===2?48:landing?(group?64:32):group?96:64,image=sprite((t===1?0:2)+Math.floor(rnd()*2),w),h=image.height/D;
     const x=Math.round((tx+(group?1:.5))*TILE-w/2),base=(ty+(group?2:1))*TILE;
     groundShadow(g,x+w*.56,base-w*.05,w*.47,w*.15,.6);
     // 절벽 안쪽 바위: 뒤에 병사가 설 수 없으니 땅에 구워 둔다 (관문 전장은 바위가 수백 개)

@@ -2392,26 +2392,44 @@ function drawUnitStatus({u,x,y,head,top,ally,mine,other},occupied,minNamePx) {
 }
 // 명세 112 성문 — 완성된 문루와 파손 단계별 잔해. 땅은 성문이 열린 모습으로 굽고, 닫힌 문은 성벽처럼 칸마다 소품으로 세운다. 무너지면 양옆 벽 소품을 걷고 잔해를 땅에 깐다
 const GATE_RISE = 40, gateSprites = new Map();
-function gatePanel(w, frame) {
-  const key = 'panel:' + w + ':' + frame;
+function gateArtHeight(w, frame) {
+  return frame === 5 ? (galleryRise(w) ? Sim.WALL.deep : 2) * TILE : TILE * 2 + GATE_RISE + galleryRise(w);
+}
+function gatePanel(w, frame, above = false) {
+  const key = ['panel', w, frame, above, BATTLE_ART.breachAtlas.height].join();
   if (gateSprites.has(key)) return gateSprites.get(key);
-  const c = document.createElement('canvas'), h = 2 * TILE + (frame === 5 ? 0 : GATE_RISE);
+  const c = document.createElement('canvas'), h = gateArtHeight(w, frame);
   c.width = w * SCENE_DENSITY; c.height = h * SCENE_DENSITY;
   const g = c.getContext('2d');
   g.scale(SCENE_DENSITY, SCENE_DENSITY);
-  paintBreach(g, BATTLE_ART.breachAtlas, frame, w, h);
+  const atlas = BATTLE_ART.breachAtlas, rise = galleryRise(w);
+  if (frame === 5) {
+    const extra = h - 2 * TILE;
+    if (extra) {
+      g.save();
+      g.translate(0, above ? 0 : 2 * TILE);
+      paintBreachReturns(g, atlas, w, extra, above);
+      g.restore();
+    }
+    if (above) g.translate(0, extra);
+    paintBreach(g, atlas, frame, w, 2 * TILE);
+  } else {
+    if (rise) paintGallery(g, atlas, frame, w, rise);
+    g.translate(0, rise);
+    paintBreach(g, atlas, frame, w, TILE * 2 + GATE_RISE);
+  }
   gateSprites.set(key, c);
   return c;
 }
-function gateSprite(n, col, frame) {   // n: 문 너비(칸) / col: 왼쪽부터 몇째 칸
+function gateSprite(n, col, frame, above) {   // n: 문 너비(칸) / col: 왼쪽부터 몇째 칸
   // 기존 시트의 worn: 0 멀쩡 · 1 금 감 · 2 부서지기 직전 · 3 잔해
   const worn = frame === 5 ? 3 : Math.max(0, frame - 1);
-  const key = [n, col, frame, BATTLE_ART.gateAtlas?.width].join();
+  const key = [n, col, frame, above, BATTLE_ART.gateAtlas?.height].join();
   if (gateSprites.has(key)) return gateSprites.get(key);
   const D = SCENE_DENSITY, deep = TILE * 2, c = document.createElement('canvas'), g = c.getContext('2d'), box = (x, y, w, h, fill) => { g.fillStyle = fill; g.fillRect(x, y, w, h); };
-  c.width = TILE * D; c.height = (worn > 2 ? deep : deep + GATE_RISE) * D; g.scale(D, D);
+  c.width = TILE * D; c.height = gateArtHeight(n * TILE, frame) * D; g.scale(D, D);
   if (BATTLE_ART.breachAtlas) {
-    const panel = gatePanel(n * TILE, frame);
+    const panel = gatePanel(n * TILE, frame, above);
     g.drawImage(panel, col * c.width, 0, c.width, c.height, 0, 0, TILE, c.height / D);
     gateSprites.set(key, c); return c;
   }
@@ -2476,11 +2494,12 @@ function syncGates() {   // 성문 상태가 바뀐 때만 소품을 다시 만�
     const frame = gateFrame(g);
     if (frame === -1) continue;
     const ruin = frame === 5, wide = ruin ? Sim.GATE.fall : 0, n = g.x1 - g.x0 + 1 + wide * 2;
-    const base = (g.y0 + 2) * TILE, h = TILE * 2 + (ruin ? 0 : GATE_RISE);
+    const h = gateArtHeight(n * TILE, frame), above = ruin && M.fort[2] > 0;
+    const base = ruin && h > TILE * 2 ? (M.fort[1] + 1) * TILE : (g.y0 + 2) * TILE;
     for (let k = 0; k < n; k++) {
       const x = g.x0 - wide + k;
       if (x < 0 || x >= Sim.MW) continue;
-      terrain.objects.push({ gate: true, motion: terrain.gateMotion[i], image: gateSprite(n, k, frame),
+      terrain.objects.push({ gate: true, motion: terrain.gateMotion[i], image: gateSprite(n, k, frame, above),
         x: x * TILE, y: base - h, w: TILE, h, base, sort: ruin ? -1 : base - TILE * .6, alpha: 1 });
     }
   }
@@ -2492,7 +2511,7 @@ function syncGates() {   // 성문 상태가 바뀐 때만 소품을 다시 만�
 function drawGateFall({ x, w, base, wings, start }) {
   const t = S.t - start;
   if (t >= .65 || !BATTLE_ART.breachAtlas) return;
-  const h = TILE * 2 + GATE_RISE, D = SCENE_DENSITY;
+  const rise = galleryRise(w), h = gateArtHeight(w, 4), D = SCENE_DENSITY;
   ctx.save();
   ctx.beginPath(); ctx.rect(x - TILE * 3, base - 168, w + TILE * 6, Math.max(base, ...wings.map(o => o.base)) - base + 168); ctx.clip();
   ctx.imageSmoothingEnabled = false;
@@ -2501,7 +2520,7 @@ function drawGateFall({ x, w, base, wings, start }) {
     const tower = o.w !== TILE;
     // Break the flanks along the mortar joints. The heavy base gives way
     // before the watch room, with a separate trajectory for the roof.
-    const rows = tower ? [0, 31, 62, 90, o.h] : [0, 18, 36, 54, 72, 96, 122, o.h].filter((y, i, a) => !i || y > a[i - 1] && y <= o.h);
+    const rows = tower ? (o.h > 120 ? [0, 28, 55, 74, 104, 132, o.h] : [0, 31, 62, 90, o.h]) : [0, 18, 36, 54, 72, 96, 122, o.h].filter((y, i, a) => !i || y > a[i - 1] && y <= o.h);
     for (let i = rows.length - 2; i >= 0; i--) {
       const y = rows[i], h = rows[i + 1] - y;
       const delay = (tower ? .19 : .25) - y * .001 + (sign > 0 ? .03 : 0);
@@ -2529,9 +2548,15 @@ function drawGateFall({ x, w, base, wings, start }) {
       ctx.restore();
     };
     const post = Math.round(w * .21);
-    piece(0, 38, post, h - 38, .18, .32, .4, 21);
-    piece(post, 38, half - post, h - 38, .065, .28, -.62, 19);
-    piece(0, 0, half, 38, .1, .41, -.36, 7);
+    const lintel = rise + 38;
+    piece(0, lintel, post, h - lintel, .18, .32, .4, 21);
+    piece(post, lintel, half - post, h - lintel, .065, .28, -.62, 19);
+    piece(0, rise, half, 38, .1, .41, -.36, 7);
+    if (rise) {
+      const ridge = Math.round(rise * .48);
+      piece(0, ridge, half, rise - ridge, .115, .37, -.56, 14);
+      piece(0, 0, half, ridge, .155, .43, -.48, 6);
+    }
   }
   ctx.restore();
 }
@@ -2563,7 +2588,7 @@ function drawGateDebris({ x, w, base, start, fallen, hit }) {
     const dt = t - (tile ? .12 + rand(23) / 100 : 0);
     const ox = fallen ? x + w / 2 + side * rand(w / 2 + (tile ? 45 : 0)) : hit;
     const px = ox + side * dt * (30 + rand(94));
-    const py = base - (tile ? 52 + rand(49) : 44) - dt * (48 + rand(96)) + dt * dt * (fallen ? 470 : 870);
+    const py = base - (tile ? 52 + rand(49 + galleryRise(w)) : 44) - dt * (48 + rand(96)) + dt * dt * (fallen ? 470 : 870);
     const size = (fallen ? 3 : 2) + rand(fallen ? 7 : 4), spin = rand(10) - 5;
     if (dt < 0 || py > base - 3) continue;
     ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.rotate(spin * (dt + .6));
@@ -2579,7 +2604,7 @@ function drawGateBars(occupied) {   // 닫힌 성문의 이름과 남은 내구
   const gates = S.map.gateList || [];
   for (const [i,g] of gates.entries()) if (g.hp > 0) {
     const x = (g.x0 + g.x1 + 1) / 2 * TILE;
-    const roof = g.y0 * TILE - GATE_RISE - 19;   // 지붕 위 → 문 위쪽 → 더 위: 병사와 이름을 가리지 않는 첫 자리
+    const roof = g.y0 * TILE - GATE_RISE - galleryRise((g.x1 - g.x0 + 1) * TILE) - 19;   // 지붕 위 → 문 위쪽 → 더 위: 병사와 이름을 가리지 않는 첫 자리
     const y = [roof, g.y0 * TILE - 4, roof - 34, roof - 68].find(y => !occupied.some(p => Math.abs(p.x-x)<p.rx+49 && Math.abs(p.y-y-4)<p.ry+17)) ?? roof;
     ctx.fillStyle = '#20181bea'; ctx.fillRect(x-49,y-12,98,33);
     ctx.fillStyle = COLORS.goldTrim; ctx.fillRect(x-49,y-12,98,1);
@@ -2616,6 +2641,8 @@ function drawWorld() {
   for(const {u,style} of overlays)if(!lift.has(u))drawUnitFeet(u,style);
   // 가림 검사는 해당 소품과 세로 범위가 겹치는 인물만 확인한다.
   const byY=overlays.slice().sort((a,b)=>a.sort-b.sort);
+  // A connected gallery fades as one facade instead of vertical strips.
+  for (const m of terrain.gateMotion || []) m.blocked = false;
   for(const o of props){
     let lo=0, hi=byY.length, blocked=false;
     while(lo<hi){
@@ -2628,7 +2655,12 @@ function drawWorld() {
       blocked=true;
       if(info.mine||focus.has(info.u))hidden.add(info);
     }
-    o.alpha+=((blocked ? .4 : 1)-o.alpha)*.15;
+    if (o.gate) o.motion.blocked ||= blocked;
+    else o.alpha+=((blocked ? .4 : 1)-o.alpha)*.15;
+  }
+  for (const m of terrain.gateMotion || []) {
+    m.alpha ??= 1;
+    m.alpha += ((m.blocked ? .46 : 1) - m.alpha) * .15;
   }
   const gateFx = terrain.gateMotion?.map(m => m.fx).filter(f => f && f.x < cam.x + vw + 100 && f.x + f.w > cam.x - 100) || [];
   const layers=byY.concat(props.map(o=>({o,sort:o.sort})));
@@ -2639,7 +2671,8 @@ function drawWorld() {
     if(d.u){if(lift.has(d.u))drawUnitFeet(d.u,d.style);drawUnitBody(d.u,undefined,d.style);continue;}
     const o=d.o, hit=o.motion?.fx;
     const shake=hit && !hit.fallen ? Math.round(2*Math.sin((S.t-hit.start)*60)*Math.max(0,1-(S.t-hit.start)*6)) : 0;
-    ctx.globalAlpha=o.alpha;ctx.drawImage(o.image,o.x,o.y+shake,o.w,o.h);ctx.globalAlpha=1;
+    ctx.globalAlpha=hit?.fallen ? Math.min(1,(S.t-hit.start)*4) : o.motion?.alpha ?? o.alpha;
+    ctx.drawImage(o.image,o.x,o.y+shake,o.w,o.h);ctx.globalAlpha=1;
   }
   for(const info of hidden)drawUnitBody(info.u,.45,info.style);
   for (const f of gateFx) drawGateDebris(f);
@@ -3267,7 +3300,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.509', 24, 30, 16, COLORS.silver2);
+  label('v0.1.510', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
