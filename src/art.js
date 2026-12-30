@@ -165,18 +165,29 @@ function drawHorse(g, x, y, r, f, coat, t, moving) {
 const HERO_TRANSITIONS=new WeakMap();
 function connectHeroPose(u,pose,t,face,walkRate) {
   const key=pose.state,old=HERO_TRANSITIONS.get(u),reset=!old||t<old.t||t-old.t>.5,sample={...pose};
+  // Sample tile travel, not screen coordinates (camera shake and wall lift move those).
+  const mv=u.mv,step=mv?.dur>0 ? Math.min(1,mv.t/mv.dur) : 0;
+  const gx=step ? u.tx+(mv.nx-u.tx)*step : u.tx, gy=step ? u.ty+(mv.ny-u.ty)*step : u.ty;
+  const moving=key==='move',riding=pose.mounted;
   let walkPhase=0;
-  if(key==='move') {
-    if(!reset && old.state==='move') walkPhase=old.walkPhase+(t-old.t)*old.walkRate;
+  if(moving) {
+    if(!reset && old.state==='move'){
+      const dt=t-old.t;
+      const travel=Number.isFinite(gx+gy+old.gx+old.gy) && (mv?.dur>0||old.inStep)
+        ? Math.hypot(gx-old.gx,gy-old.gy)*(riding ? 1.5 : 2.25) : dt*old.walkRate;
+      walkPhase=(old.walkPhase+Math.min(dt*20,travel))%4;
+    }
     sample.walkFrame=Math.floor(walkPhase+1e-9)%4;
     sample.stride=Math.sin(walkPhase*Math.PI/2);
-    sample.bob=Math.abs(sample.stride)*2;
+    sample.bob=(1-Math.cos(walkPhase*Math.PI))*(riding?1.25:.82);
+    pose.walkFrame=sample.walkFrame;pose.stride=sample.stride;pose.bob=sample.bob;
   }
   let layers;
   if(reset || (old.layers.length===1 && old.state===key && old.layers[0].key===key))
     layers=[{key,pose:sample,face,weight:1}];
   else {
-    const mix=1-Math.exp(-Math.max(0,t-old.t)/.09);
+    const blend=(key==='guard'||key==='hurt') ? .022 : moving ? .055 : .09;
+    const mix=1-Math.exp(-Math.max(0,t-old.t)/blend);
     layers=old.layers.map(l=>({...l,weight:l.weight*(1-mix)}));
     const same=layers.find(l=>l.key===key);
     if(same){same.pose=sample;same.face=u.face;same.weight+=mix;}
@@ -185,7 +196,8 @@ function connectHeroPose(u,pose,t,face,walkRate) {
     const total=layers.reduce((n,l)=>n+l.weight,0);for(const l of layers)l.weight/=total;
   }
   for(const l of layers)l.face=face;   // 자세만 이어 붙이고, 이동 방향은 이전 이미지가 남지 않게 즉시 맞춘다.
-  HERO_TRANSITIONS.set(u,{t,layers,state:pose.state,walkPhase,walkRate});pose.layers=layers;return pose;
+  HERO_TRANSITIONS.set(u,{t,layers,state:key,walkPhase,walkRate,gx,gy,inStep:mv?.dur>0});
+  pose.layers=layers;return pose;
 }
 // 같은 병종은 장수·병사와 세력에 관계없이 같은 동작을 선택한다.
 const CLASS_ANIMATIONS = {
@@ -202,16 +214,17 @@ function heroPose(u, style, t) {
   const duration = action === 'attack' || action === 'melee' ? .28 : .4;
   const progress = Math.max(0, Math.min(1, 1 - u.anim / duration));
   const kick = action ? (1 - progress) ** 2 : 0;
-  const moving = u.moving || u.dashQ?.length > 0;
+  const moving = u.moving || u.dashQ?.length > 0 || u.mv?.dur>0;
   let state = action ? profile[action] || profile.attack : moving ? 'move' : 'idle';
   if (u.hitT > 0 || u.stun > 0 || u.knockQ?.length) state = u.hitState > 0 ? 'guard' : 'hurt';
   const walkRate = u.dashQ?.length || ['retreat','flee'].includes(u.order?.type) ? 10 : 8;
   const pose = {
-    state, progress, smooth:true, trail:kick, power:1, walkFrame:0,
+    state, progress, smooth:true, mounted:category==='cavalry', trail:kick, power:1, walkFrame:0,
     stride:0, bob:0, breath:Math.sin(t*2.2+(u.id||0))*.007,
     angle:u.face, pull:state==='shoot' ? .7*kick : 0, reach:state==='thrust' ? 12*kick : 0,
     impact:Math.max(0,Math.min(1,(u.hitT||0)/(u.hitDuration||.35))),
   };
+  if(action && state!=='hurt' && state!=='guard')pose.beat=actionBeat(state,progress);
   const face = state==='move' && u.mv && (u.mv.nx!==u.tx || u.mv.ny!==u.ty)
     ? Math.atan2(u.mv.ny-u.ty,u.mv.nx-u.tx) : u.face;
   return connectHeroPose(u,pose,t,face,walkRate);
@@ -672,17 +685,38 @@ function installAtlasRework(spec,frames,enemyFrames,keys=TROOP_REWORK_BINDINGS[s
   });
 }
 function battleActionWeight(p){p=Math.max(0,Math.min(1,p||0));const k=p<.2?p/.2:(1-p)/.8;return k*k*(3-2*k);}
+// Frame 0 is preparation. Frame 1 is the extended weapon or spell release.
+// The envelope settles before the idle frame returns; neither event changes sim time.
+function easeBeat(t,start,end){
+  const u=Math.max(0,Math.min(1,(t-start)/(end-start)));
+  return u*u*(3-2*u);
+}
+function actionBeat(state,t){
+  const bow=state==='shoot',magic=state==='cast'||state==='heal';
+  const load=easeBeat(t,0,.30)*(1-easeBeat(t,.30,.52));
+  const strike=easeBeat(t,magic ? .16 : bow ? .43 : .32,magic ? .5 : .55);
+  const follow=easeBeat(t,.55,.90);
+  const drive=strike*(1-follow);
+  const light=easeBeat(t,magic ? .12 : .32,.52)*(1-easeBeat(t,.57,.84));
+  return {load,drive,light,sweep:easeBeat(t,.32,.76)};
+}
 // 기존 타이머를 읽어 대기 자세에서 동작을 거쳐 같은 기준점으로 복귀한다.
 function battleHeroMotion(pose,face,r) {
   const p=Math.max(0,Math.min(1,pose.progress||0)),power=Math.max(1,pose.power||1), melee=['thrust','slash'].includes(pose.state),wind=melee&&power>1&&p<.2?Math.sin(Math.PI*p/.2)*(power-1):0;
-  const m={x:0,y:0,turn:0,face,frame:0,stretch:pose.state==='idle'?1+(pose.breath||0):1}, k=pose.trail>0?battleActionWeight(p):0, hit=pose.impact||0, size=r/15, side=Math.cos(face)<0?-1:1;
+  const m={x:0,y:0,turn:0,face,frame:0,stretch:pose.state==='idle'?1+(pose.breath||0):1}, k=pose.beat?.drive??(pose.trail>0?battleActionWeight(p):0), hit=pose.impact||0, size=r/15, side=Math.cos(face)<0?-1:1;
+  const load=pose.beat?.load||0, lean=pose.beat?Math.cos(face):side;
   let reach=0;
   switch(pose.state){
-    case 'move': m.y=-Math.abs(pose.stride||0)*2; m.turn=(pose.stride||0)*.035; m.frame=pose.stride>0?1:0; break;
-    case 'thrust': reach=18*k*power-16*wind; m.turn=side*(.2*k*power-.12*wind); m.y-=2*k*(power-1);m.stretch+=.05*k*(power-1);m.frame=k>.12?1:0; break;
-    case 'slash': reach=10*k*power-10*wind; m.turn=side*(-.48*k*power+.38*Math.sin(Math.PI*p)+.25*wind);m.y-=2*k*(power-1);m.stretch+=.04*k*(power-1);m.frame=k>.12?1:0; break;
-    case 'shoot': reach=-7*k*(.5+.5*power); m.turn=-side*.12*k*power; m.frame=k>.35?1:0; break;
-    case 'cast': case 'heal': case 'bless': m.y=-5*k*(.6+.4*power); m.turn=side*.06*k*power; m.frame=k>.25?1:0; break;
+    case 'move': {
+      const stride=pose.stride||0;
+      m.y=-(pose.bob??Math.abs(stride)*2);
+      m.turn=stride*(pose.mounted ? .014 : .026);
+      m.frame=stride>0?1:0;break;
+    }
+    case 'thrust': reach=(pose.mounted?14:18)*k*power-16*wind-5*load; m.turn=lean*((pose.beat ? .105 : .2)*k*power-.12*wind-.075*load); m.y-=2*k*(power-1);m.stretch+=.05*k*(power-1);m.frame=k>.12?1:0; break;
+    case 'slash': reach=10*k*power-10*wind-4*load; m.turn=pose.beat?side*(.12*load-.16*k):side*(-.48*k*power+.38*Math.sin(Math.PI*p)+.25*wind);m.y-=2*k*(power-1);m.stretch+=.04*k*(power-1);m.frame=k>.12?1:0; break;
+    case 'shoot': reach=2*load-7*k*(.5+.5*power); m.turn=lean*(.05*load-.12*k*power); m.frame=k>.35?1:0; break;
+    case 'cast': case 'heal': case 'bless': m.y=-5*k*(.6+.4*power)+2*load; m.turn=lean*(.06*k*power-.05*load); m.frame=k>.25?1:0; break;
     case 'spin': m.face=face+Math.PI*2*(pose.progress||0); m.turn=side*.18*power*Math.sin(Math.PI*2*(pose.progress||0));m.stretch+=.03*k*(power-1);m.frame=k>.2?1:0; break;
     case 'dash': reach=8*power; m.y=-(pose.bob||0); m.turn=side*.2*power; m.frame=pose.bob>1.5?1:0; break;
     case 'guard': reach=-3*hit; m.turn=-side*.08*hit; break;
@@ -700,35 +734,54 @@ const HERO_ANIMATION_EFFECTS = {
 function heroAnimationEffect(u) {
   return u.named ? HERO_ANIMATION_EFFECTS[u.key] || DEFAULT_HERO_EFFECT : null;
 }
-function drawAnimationEffect(g,x,y,r,face,pose,horse,effect) {
-  drawBattleMeleeTrail(g,x,y,r,face,pose,horse,effect);
+function drawAnimationEffect(g,x,y,r,face,pose,horse,effect,front) {
+  drawBattleMeleeTrail(g,x,y,r,face,pose,horse,effect,front);
   if(!effect || !pose?.trail || !['shoot','cast','heal'].includes(pose.state)) return;
-  const k=battleActionWeight(pose.progress);
+  const k=pose.beat?.light??battleActionWeight(pose.progress);
   if(k<=0) return;
-  const cx=Math.round(x+Math.cos(face)*r),cy=Math.round(y-r*(horse?2.15:1.7)+Math.sin(face)*r*.5);
-  const size=Math.round(2+4*k);
-  g.save(); g.globalAlpha*=k;
-  pixelLine(g,cx-size,cy,cx+size,cy,effect.color);
-  pixelLine(g,cx,cy-size,cx,cy+size,'#fff3cf');
+  const cs=Math.cos(face),sn=Math.sin(face),bow=pose.state==='shoot',heal=pose.state==='heal';
+  const dist=front??r*(bow?2:1.6);
+  const cx=Math.round(x+cs*dist),cy=Math.round(y-r*(heal?4.65:bow?3.15:2.8)+sn*r*.9);
+  const size=Math.round(1+4*k);
+  g.save();g.globalAlpha*=k;
+  if(bow){
+    // At release a small glint and two fletching streaks follow the aim.
+    for(const side of [-1,1]){
+      const dx=sn*side*3,dy=-cs*side*3;
+      pixelLine(g,cx+dx,cy+dy,cx+dx+cs*size*2,cy+dy+sn*size*2,effect.color);
+    }
+  }else{
+    const phase=pose.beat?.sweep??pose.progress;
+    for(let i=0;i<4;i++){
+      const a=i*Math.PI/2+phase*1.6,radius=heal?9-5*phase:4+7*phase;
+      const sx=Math.round(cx+Math.cos(a)*radius),sy=Math.round(cy+Math.sin(a)*radius-(heal?7*phase:0));
+      pixelLine(g,sx,sy,sx,sy+(heal?2:1),heal?'#97edbe':effect.color,2);
+    }
+  }
+  pixelLine(g,cx-size,cy,cx+size,cy,effect.color,heal?2:1);
+  pixelLine(g,cx,cy-size,cx,cy+size,'#fff3cf',heal?2:1);
   g.restore();
 }
-function drawBattleMeleeTrail(g,x,y,r,face,pose,horse=false,effect) {
+function drawBattleMeleeTrail(g,x,y,r,face,pose,horse=false,effect,front) {
   if(!pose||!['thrust','slash'].includes(pose.state)||!(pose.trail>0))return;
-  const p=pose.progress||0,power=effect?.power??1,accent=effect?.color??'#b0d9d4',fade=battleActionWeight(p),cs=Math.cos(face),sn=Math.sin(face),side=cs<0?-1:1;
-  const point=(along,across)=>[x+cs*along-sn*across*side,y-r*(horse?2.15:1.7)+sn*along+cs*across*.65*side];
+  const p=pose.progress||0,power=effect?.power??1,accent=effect?.color??'#b0d9d4',fade=pose.beat?.light??battleActionWeight(p),cs=Math.cos(face),sn=Math.sin(face),side=cs<0?-1:1;
+  if(!fade)return;
+  const thrust=pose.state==='thrust',hand=r*(horse?3.05:thrust?1.94:1.8);
+  const point=(along,across)=>[x+cs*along-sn*across*side,y-hand+sn*along*.63+cs*across*.65*side];
   const line=(a,b,col,w=1)=>{const aa=point(...a),bb=point(...b);pixelLine(g,...aa,...bb,col,w);};
   g.save();g.globalAlpha*=Math.min(.9,fade*1.6);
-  if(pose.state==='thrust'){
-    const tip=r*(2.8+(power-1)*1.1-p*.8);
-    line([r*.5,0],[tip,0],'#fff3cf',2);
-    line([r*.7,-4],[tip-5,-2],accent);line([r*.7,4],[tip-5,2],accent);
-    line([tip-6,-4],[tip,0],'#fff3cf');line([tip,0],[tip-6,4],'#fff3cf');
-    if(power>1.2){line([r*.4,-7],[tip-r*.35,-4],'#6c9da5');line([r*.4,7],[tip-r*.35,4],'#6c9da5');}
+  if(thrust){
+    const tip=(front??r*(horse?3.9:3)) + 2*power*fade;
+    const start=Math.max(r*.6,tip-r*1.75*fade);
+    line([start,0],[tip,0],'#fff3cf');
+    line([start,-3],[tip-3,-1],accent);line([start,3],[tip-3,1],accent);
+    if(power>1.2){line([tip-4,-3],[tip,0],'#fff3cf');line([tip,0],[tip-4,3],'#fff3cf');}
   }else{
-    const end=-.8+p*2.6,start=end-1.8;
+    const end=-.8+(pose.beat?.sweep??p)*2.6,start=end-1.65*fade;
+    const radius=front??r*(horse?3.25:2.7);
+    const arcs=power>1.2?[[radius+3,'#6c9da5',1],[radius,accent,1],[radius-2,'#fff3cf',2]]:[[radius,accent,1],[radius-2,'#fff3cf',1]];
     for(let i=0;i<12;i++){
       const a=start+(end-start)*i/12,b=start+(end-start)*(i+1)/12;
-      const arcs=power>1.2?[[r*(2.7+(power-1)*.8),'#6c9da5',1],[r*(2.5+(power-1)*.6),accent,1],[r*(2.2+(power-1)*.45),'#fff3cf',2]]:[[r*2.5,accent,1],[r*2.2,'#fff3cf',2]];
       for(const [radius,col,width] of arcs)
         line([Math.cos(a)*radius,Math.sin(a)*radius],[Math.cos(b)*radius,Math.sin(b)*radius],col,width);
     }
@@ -805,21 +858,36 @@ function drawBattleBody(g,x,y,r,face,s,o={}) {
 }
 function drawConnectedHero(g,x,y,r,face,s,o,model) {
   const layers=o.pose?.layers||[{pose:o.pose||{state:o.moving?'move':'idle'},face:o.pose?.face??face,weight:1}];
-  const samples=layers.map(l=>{
-    const p=l.pose,m=battleHeroMotion(p,l.face,r),d=battleDirection(m.face),idle=p.state==='idle'||model.reworked&&['guard','hurt','cast','heal','bless'].includes(p.state);
-    const walking=['move','dash'].includes(p.state),f=walking?p.walkFrame??Math.floor((o.t||0)*8)%4:p.trail>0?Math.min(3,Math.floor((p.progress||0)*4)):0;
-    let image=idle?model.idle[d]:model.directions[d][f],height=idle?model.idleHeight:model.directionHeight;
-    const action=({dash:'thrust',spin:'slash',bless:'heal'})[p.state]||p.state;
-    // 궁기병 시트에 찌르기가 없으면 본인의 근접 프레임에 공통 전진 동작을 적용한다.
-    let kind=model.attacks?.[action]?action:null;
-    if(!kind && action==='thrust' && model.attacks?.slash) kind='slash';
-    if(!kind && action==='slash' && model.attacks?.thrust) kind='thrust';
-    if(kind){const progress=p.state==='dash'?.25:p.progress||0,rest=progress<(p.smooth ? .2 : .12)||progress>(p.smooth ? .84 : .88);image=rest?model.idle[d]:model.attacks[kind][d][progress<.5?0:1];height=rest?model.idleHeight:model.attackHeight;}
-    return {...l,m,image,height:height||battleFrameHeight(image)};
-  });
-  const motion={x:0,y:0,turn:0,stretch:0};for(const l of samples)for(const k of Object.keys(motion))motion[k]+=l.m[k]*l.weight;
-  const l=samples[0],image=l.image;
-  const scale=battleSpriteHeight(r,s)/l.height*motion.stretch,h=image.height*scale,w=image.width*scale;
+  // Blend only transforms. Keep a single opaque body and never replay an
+  // interrupted attack frame just because it still has some transition weight.
+  const motion={x:0,y:0,turn:0,stretch:0};
+  let chosen=layers[0],view;
+  const interrupted=chosen.pose.beat && chosen.pose.state!==o.pose?.state;
+  for(const layer of layers){
+    const p=layer.pose,m=battleHeroMotion(p,layer.face,r),weight=layer.weight;
+    motion.x+=m.x*weight;motion.y+=m.y*weight;
+    motion.turn+=m.turn*weight;motion.stretch+=m.stretch*weight;
+    if(layer===chosen || (p.state===o.pose?.state && (interrupted || p.beat || p.state==='hurt' || p.state==='guard'))){
+      chosen=layer;view=m.face;
+    }
+  }
+  const p=chosen.pose,d=battleDirection(view),walking=p.state==='move'||p.state==='dash';
+  const rest=p.state==='idle'||p.state==='guard'||p.state==='hurt'||model.reworked&&['cast','heal','bless'].includes(p.state);
+  const f=walking?p.walkFrame??Math.floor((o.t||0)*8)%4:p.trail>0?Math.min(3,Math.floor((p.progress||0)*4)):0;
+  let image=rest?model.idle[d]:model.directions[d][f],height=rest?model.idleHeight:model.directionHeight;
+  let kind=({dash:'thrust',spin:'slash',bless:'heal'})[p.state]||p.state;
+  // 궁기병 시트에 찌르기가 없으면 본인의 근접 프레임에 공통 전진 동작을 적용한다.
+  if(!model.attacks?.[kind]){
+    if(kind==='thrust')kind='slash';
+    else if(kind==='slash')kind='thrust';
+  }
+  if(model.attacks?.[kind]){
+    const progress=p.state==='dash' ? .25 : p.progress||0;
+    const ready=progress>=(p.smooth ? .2 : .12)&&progress<=(p.smooth ? .84 : .88);
+    image=ready?model.attacks[kind][d][progress<.5?0:1]:model.idle[d];
+    height=ready?model.attackHeight:model.idleHeight;
+  }
+  const scale=battleSpriteHeight(r,s)/(height||battleFrameHeight(image))*motion.stretch,h=image.height*scale,w=image.width*scale;
   g.save();g.imageSmoothingEnabled=false;if(o.alpha!=null)g.globalAlpha*=o.alpha;
   if(image.density>1){
     // 축소할 때만 면적 필터링을 적용해 작은 얼굴과 옷의 색이 튀지 않게 한다.
@@ -832,7 +900,13 @@ function drawConnectedHero(g,x,y,r,face,s,o,model) {
   const box=[Math.round(-(image.footX??image.width/2)*scale),-Math.round((image.footY??image.height)*scale),Math.round(w),Math.round(h)];
   drawBattleFrame(g,image,...box);
   if(o.flash){g.globalAlpha*=.45;drawBattleFrame(g,flashBattleFrame(image),...box);}   // 얼굴·갑옷이 비쳐 보여야 배경에서 오려낸 느낌이 나지 않는다
-  g.restore();drawAnimationEffect(g,x,y,r,face,o.pose,!!s.horse,o.effectStyle);
+  g.restore();
+  if(o.pose?.trail){
+    // Use the facing edge of the current frame, not the actor centre, for side views.
+    const cs=Math.cos(face);
+    const front=Math.abs(cs)>.92?Math.max(r,(cs>0?box[0]+box[2]:-box[0])):undefined;
+    drawAnimationEffect(g,x+motion.x,y+motion.y,r,face,o.pose,!!s.horse,o.effectStyle,front);
+  }
 }
 if(typeof Image==='function')loadBattleArt(true);
 
