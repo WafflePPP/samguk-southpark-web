@@ -2643,15 +2643,16 @@ function drawMobileStatus() {   // 전장을 가리지 않도록 조작에 필�
   label(`피로 ${Math.round(Sim.effectiveFt(u))}`, x + 10, y + 133, 15, Sim.effectiveFt(u) > 50 ? orange : COLORS.silver);
   label(`상태 ${u.dying?'빈사':stText(u)}`, x + w - 10, y + 133, 15, u.dying?orange:COLORS.silver, 'right');
   label(`상성 ${matchupShort(u.category)}`, x + 10, y + 160, 14, COLORS.silver2);
-  label(`지형 ${TERRAIN_NAME[S.map[Sim.ti(u.tx, u.ty)]] || '—'}`, x + w - 10, y + 160, 14, COLORS.silver2, 'right');
+  label(`지형 ${terrainName(u)}`, x + w - 10, y + 160, 14, COLORS.silver2, 'right');
 }
 
 const itemName = u => u.item ? `${Sim.ITEMS[u.item].unique ? '★ ' : ''}${Sim.ITEMS[u.item].name}` : WEAPON_NAME[(styleOf(u) || {}).weapon] || '—';
-const TERRAIN_NAME = ['평지', '숲', '바위', '물', '여울'], WEAPON_NAME = { glaive: '청룡언월도', halberd: '방천화극', lance: '창', twin: '쌍철극', sword: '검', spear: '창', bow: '활', crossbow: '쇠뇌', fan: '부채', axe:'대부', serpentSpear:'장팔사모' };
+const terrainName = u => { const t = S.map[Sim.ti(u.tx, u.ty)]; return t === 4 && S.theme === 'riverside' ? '여울' : ['평지', '숲', '바위', '물', '길'][t] || '—'; };   // 길과 여울은 같은 칸 번호다. 강변 전장에서만 여울
+const WEAPON_NAME = { glaive: '청룡언월도', halberd: '방천화극', lance: '창', twin: '쌍철극', sword: '검', spear: '창', bow: '활', crossbow: '쇠뇌', fan: '부채', axe:'대부', serpentSpear:'장팔사모' };
 function drawStatGrid(u, x, y, w, fs, col = COLORS.gold) {   // 원작 능력치 창과 같은 줄 구성
   const rh = fs + 9, top = rh * 1.5 + 6, c = w / 3, orange = '#ff9a3c', vx = Math.max(fs, mobile ? MIN_FONT : 0) * 2.2, cell = (k, v, i, r, span = 1) => { label(k, x + 8 + i * c, y + top + r * rh, fs, orange); label(String(v), x + 8 + i * c + vx, y + top + r * rh, fs, v && v.col ? v.col : COLORS.silver); };
   label(u.name, x + 8, y + 2 + rh * 0.5, fs + 2, hpCol(u.hp / u.maxHp, col)); if (!u.generic) label('레벨 ' + u.lv, x + w - 8, y + 2 + rh * 0.5, fs, orange, 'right');
-  const tile = Sim.ti(u.tx, u.ty), terrain = TERRAIN_NAME[S.map[tile]] || '—', wp = itemName(u);
+  const terrain = terrainName(u), wp = itemName(u);
   const hr = statShow(u, 'hr'); label('체력', x + 8, y + top, fs, orange); label(Math.ceil(u.hp) + '/' + u.maxHp, x + 8 + vx, y + top, fs, hpCol(u.hp / u.maxHp, COLORS.silver)); label('회복', x + 8 + 2 * c, y + top, fs, orange); label(String(hr), x + 8 + 2 * c + vx, y + top, fs, hr.col || COLORS.silver);
   cell('공격', statShow(u, 'atk'), 0, 1); cell('방어', statShow(u, 'df'), 1, 1); cell('회피', statShow(u, 'aa'), 2, 1);
   cell('공효', statShow(u, 'ar'), 0, 2); cell('방효', statShow(u, 'dr'), 1, 2); cell('궁방', statShow(u, 'ad'), 2, 2);
@@ -2925,6 +2926,7 @@ function soldierTallyLine() {   // 일반 병사의 전사·투항은 전투 중
   if (!lost && !killed && !sur) return null;
   return `일반 병사 — 아군 전사 ${lost} · 적 전사 ${killed} · 적 투항(아군 합류) ${sur}`;
 }
+const leaderYieldLine = () => S?.stats?.leaderSurrender ? `지휘관이 투항한 적 군단 ${S.stats.leaderSurrender}개` : null;   // 명세 66 E: 전투 중에는 알리지 않는다
 function heroFateLines() {   // 전투 직후 인게임 결과 화면에 표시하는 아군 장수의 전사·포박
   if (!S) return [];
   const mine = S.units.filter(u => u.dead && u.originTeam === 'player' && namedRosterUnit(u.key)), list = (a) => a.length > 6 ? a.slice(0, 6).join(', ') + ` 외 ${a.length - 6}명` : a.join(', ');
@@ -2975,7 +2977,7 @@ function drawBattleReport(y0) {
 
 function drawOverlay(title, lines, col) {
   const result = !!(S && S.over);   // 승패 화면은 제목 문자열이 아니라 S.over 로 판정 (연습 전투는 '훈 련 완 료')
-  if (result) lines = [...lines.slice(0,-1), soldierTallyLine(), ...heroFateLines(), lines[lines.length-1]].filter(Boolean);
+  if (result) lines = [...lines.slice(0,-1), soldierTallyLine(), leaderYieldLine(), ...heroFateLines(), lines[lines.length-1]].filter(Boolean);
   ctx.fillStyle = result ? UI_STYLE.panel : UI_STYLE.scrim; ctx.fillRect(0, 0, VW, VH);
   if (!result) { label(title, VW / 2, 230, 96, col, 'center'); lines.forEach((s, i) => label(s, VW / 2, 330 + i * 38, 22, COLORS.silver, 'center')); return; }
   { const leaders = ['player', 'enemy'].map(team => S.units.find(u => u.team === team && u.isLeader && Sim.U[u.key])?.key); if (leaders[0]) drawUnitIcon(leaders[0], 40, 14, 88, 104, 'player'); if (leaders[1]) drawUnitIcon(leaders[1], VW - 128, 14, 88, 104, 'enemy'); }
@@ -3059,7 +3061,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.495', 24, 30, 16, COLORS.silver2);
+  label('v0.1.496', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
