@@ -446,7 +446,7 @@ const battlePower = A => A.units.filter(u => !u.dead && !u.fled).reduce((n, u) =
 const SIEGE_GATES = [[[4, 8], [16, 23], [31, 35]], [[7, 14], [25, 32]], [[2, 8], [17, 22], [29, 34]]];   // 성문이 열린 칸(가로): 정문+옆문 2 / 쌍문 / 정문+무너진 벽 2
 // 명세 112: 도시(castle)의 입구는 모두 닫힌 성문이다. 부서질 때까지 칸은 바위라 이동·돌진 판정이 벽과 같다. m.gates(닫힌 칸 → 성문) · m.gateList(전부) · m.fort([벽 윗줄, 아랫줄, 성 밖 쪽 부호])
 // hp: 부서질 때까지 맞는 횟수 (능력치와 무관해 초반·후반에 걸리는 시간이 같다) / hero: 이름 있는 장수의 한 번 / shot: 궁병·군사의 위력 / cover: 성 밖에서 성 안을 쏠 때의 피해 배율 / cost: 길찾기에서 닫힌 성문 한 칸이 더 먹는 걸음 / fall: 함께 무너지는 양옆 벽 칸 수 / push: 직접 조작한 장수가 이만큼 밀고 있으면 우리 성문이 열린다(초) / shut: 나간 뒤 문 앞이 이만큼 비면 닫힌다(초) / side: 수비 군단끼리 이 칸보다 가까우면 앞뒤로 선다 (설계값, 측정은 명세 112)
-const GATE = { hp: 60, hero: 3, shot: 0.5, cover: 0.5, cost: 3, fall: 2, side: 7, push: 0.5, shut: 3 };
+const GATE = { hp: 60, hero: 3, shot: 0.5, cover: 0.5, cost: 3, fall: 2, side: 7, push: 0.5, shut: 3, home: 0.2 };   // home: 수성 보너스 (명세 132)
 function buildWalls(m, field, armies, seed, team, path, castle) {   // path: 성문·길에 까는 칸 — 강변 전장의 ROAD 는 얕은 물로 그려지므로 풀밭을 쓴다
   const flip = y => team === 'enemy' ? y : MH - 1 - y;   // 적 수비 기준으로 계산하고 아군 수비면 위아래를 뒤집는다
   const box = armies.filter(a => !a.support && !a.reserve).map(a => [a.at[0], flip(a.at[1]), a.team]), busy = (x, y) => box.some(([bx, by]) => Math.abs(x - bx) <= 3 && Math.abs(y - by) <= 5);
@@ -827,10 +827,11 @@ function healTo(from, t, amt) { const was = t.hp; t.hp = Math.min(t.maxHp, t.hp 
 const SIDE_MUL = [1, 1.25, 1.5], SIDE_NAME = ['', '측면', '후면'], SIDE_COS = Math.cos(Math.PI * 3 / 8);
 const sideOf = (t, ang) => { const c = Math.cos(t.face - ang); return c > SIDE_COS ? 0 : c < -SIDE_COS ? 2 : 1; };   // ang: 맞는 쪽에서 본 공격이 온 방향
 const strike = (S, u, t, mul) => hurt(S, u, t, phys(u, t, mul), sideOf(t, Math.atan2(u.y - t.y, u.x - t.x)));   // 근접·특수기 한 대
+const atHome = (S, u) => !!S.map.gateList && u.team !== S.attacker && fortSide(S, u.ty) <= 0;   // 명세 132: 성 안과 성벽 줄에 있는 수비군
 function hurt(S, from, t, dmg, side = 0) {
   if (!live(t) || dmg <= 0) return;
   const opposed = from && from.team !== t.team, tier = opposed ? matchup(from.category, t.category) : 0;
-  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t) * SIDE_MUL[side]; if (t.team !== S.attacker && (fortSide(S, t.ty) < 0 || onWall(S, t.tx, t.ty)) && fortSide(S, from.ty) > 0) dmg *= GATE.cover; }
+  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t) * SIDE_MUL[side]; if (t.team !== S.attacker && (fortSide(S, t.ty) < 0 || onWall(S, t.tx, t.ty)) && fortSide(S, from.ty) > 0) dmg *= GATE.cover; if (atHome(S, from)) dmg *= 1 + GATE.home; else if (atHome(S, t)) dmg /= 1 + GATE.home; }
   { const real = Math.min(dmg, t.hp); rp(t).t += real; if (opposed) rp(from).d += real; }
   t.hp -= dmg; t.flash = 0.12; t.lastHurt = S.t;
   if (opposed) gainCombatXp(S, from, 1);

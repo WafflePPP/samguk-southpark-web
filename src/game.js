@@ -316,6 +316,7 @@ function rations(sides) {   // [[세력, 병사 수], …] → [{ f, need, pay, 
 function eatRations(rs) { for (const { f, pay } of rs) if (pay) { campaign.grain[f] = Math.max(0, grainOf(f) - pay); const l = campaign.econLog[f]; if (l) l.battle = (l.battle || 0) + pay; } }
 const forceRations = fs => rations(fs.map(f => [forceFaction(f), f.army.units.length]));
 const fedPow = (fs, rs) => fs.reduce((n, f, i) => n + forcePow(f) * (1 - rs[i].ft * Sim.FT.penalty), 0);   // 화면 없이 계산하는 전투: 피로만큼 전투력이 준다
+const homePow = (stage, pow) => Math.round(pow * (isField(stage) ? 1 : 1 + Sim.GATE.home)), HOME_TEXT = `수성 보너스 +${Math.round(Sim.GATE.home * 100)}%`;   // 명세 132: 수성 보너스
 function feedForces(fs, rs) { eatRations(rs); fs.forEach((f, i) => { if (rs[i].ft) for (const g of f.army.growth) if (g) g.ft = Math.min(Sim.FT.max, (g.ft || 0) + rs[i].ft); }); }
 const rationText = (...ns) => { const rs = rations(ns.map(n => [playerFaction(), n])), ft = Math.max(...rs.map(r => r.ft)); return `군량 −${rs.reduce((n, r) => n + r.pay, 0)}${ft ? ` · 부족해 피로 +${ft}` : ''}`; };   // 출전 전 안내
 const storeCap = f => { const c = STAGES.filter(s => stageFaction(s) === f); return Math.min(ECON.cap, ECON.room + c.length * ECON.roomCity + c.filter(s => CITY_KIND[s.id] === 'granary').length * ECON.roomGranary); };   // 창고 용량
@@ -714,7 +715,7 @@ function startBattle(stage) {
   for (const n of aiGuest.notes) S.events.push({ type: 'notice', team: 'enemy', text: n });
   if (helpIds.length) S.events.push({ type: 'notice', team: 'player', text: `동맹군 ${helpIds.length}군단이 함께 싸웁니다.` });
   if (campaign.battle) S.events.push({ type: 'notice', team: 'enemy', text: isField(campaign.battle) ? `${campaign.battle.name} 야전 (${fieldName(campaign.battle)}) · 도시 수비대 없이 ${campaign.battle.field === 'gate' ? '좁은 길목에서' : '성벽 밖에서'} 싸웁니다` : campaign.invasion ? `적 군단이 ${campaign.battle.name}을 침공했습니다! (${fieldName(campaign.battle)})` : `${campaign.battle.stage}지역 ${campaign.battle.name} · ${campaign.battle.grade} · ${fieldName(campaign.battle)} · ${campaign.battle.note}` + ` · 전투력 아군 ⚔${S.armies.filter(A => A.team === "player" && !A.support).reduce((n, A) => n + Sim.battlePower(A), 0)} / 적 ⚔${S.armies.filter(A => A.team === "enemy").reduce((n, A) => n + Sim.battlePower(A), 0)}` });
-  if (S.map.gateList) S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: campaign.invasion ? '성벽 위에서는 덜 다칩니다 (기병 제외) · 성문은 돌격을 명령하거나 밀면 열립니다' : '닫힌 성문은 돌격하면 부숩니다 · 성벽 너머로 쏘면 피해가 절반입니다' });
+  if (S.map.gateList) S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: `${campaign.invasion ? '' : '적 '}${HOME_TEXT} (성안·성벽 위에 있을 때)` }, { type: 'notice', team: 'player', text: campaign.invasion ? '성벽 위에서는 덜 다칩니다 (기병 제외) · 성문은 돌격을 명령하거나 밀면 열립니다' : '닫힌 성문은 돌격하면 부숩니다 · 성벽 너머로 쏘면 피해가 절반입니다' });
   S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: eatText });
   { const start = S.events.filter(e => e.type === 'notice'); if (start.length) S.events = [{ type: 'notice', team: start.some(e => e.team === 'enemy') ? 'enemy' : 'player', title: '전투 시작', lines: [start[start.length - 1], ...start.slice(0, -1)].map(e => e.text) }, ...S.events.filter(e => e.type !== 'notice')]; }   // 시작 알림(전장 정보·수비군·동맹 참전)을 한 장으로 묶어 여러 번 누르지 않게 한다 — 전장 정보를 맨 위에
   mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = tutorialSeen ? -1 : 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
@@ -900,7 +901,7 @@ function fieldDecision(force, here, faction, base) {   // 들판에 섰거나 �
   const s = force.siege && stageById(force.siege); if (!s || !touches(here.id, s) || !warring(faction, stageFaction(s))) force.siege = null;
   if (!force.siege) return null;
   const vsMe = relationOf(faction).status === 'war'; if (vsMe && base.threat >= own * AI_LEAVE) return leave(`상대 ${base.threat} ≥ ${own}×${AI_LEAVE}`);
-  const mine = s.owner === 'player', def = mine ? playerPowerNear(s) : allForces().filter(f => f.active && f.at === s.id && forceFaction(f) === s.faction).reduce((n, f) => n + forcePow(f), 0), ratio = mine ? invadeRatio(force, faction) : Math.min(aiPressure(s.id + '|' + pairKey(faction, s.faction), AI_RULE.attack), AI_RULE.attack * ease);
+  const mine = s.owner === 'player', def = homePow(s, mine ? playerPowerNear(s) : allForces().filter(f => f.active && f.at === s.id && forceFaction(f) === s.faction).reduce((n, f) => n + forcePow(f), 0)), ratio = mine ? invadeRatio(force, faction) : Math.min(aiPressure(s.id + '|' + pairKey(faction, s.faction), AI_RULE.attack), AI_RULE.attack * ease);
   if (own >= def * ratio) return { ...base, act: 'advance', mode: '침공', to: s.id, def, reason: `포위군 ${own} ≥ 수비 ${def}×${ratio.toFixed(2)}` };
   const foe = siegeThreat(s, faction), town = force.prevAt && stageById(force.prevAt), risk = vsMe && town && stageFaction(town) === faction ? playerPowerNear(town) : 0;   // 비워 두고 온 도시가 위험하면 돌아간다
   if (foe >= own * AI_LEAVE) return leave(`상대 ${foe} ≥ 포위군 ${own}×${AI_LEAVE}`);
@@ -934,7 +935,7 @@ function nextMove(force) {
     return own >= def * ratio ? { ...base, to: stop, act: 'advance', mode: relief ? '구원' : '침공', def, reason: `집결 ${own} ≥ ${stageById(stop).name} ${def}×${ratio.toFixed(2)}` } : { ...base, act: 'hold', mode: '집결', def, reason: `집결 ${own} < ${stageById(stop).name} ${def}×${ratio.toFixed(2)}` };
   }
   if (next.owner === 'player' || hostsPlayer(next)) {
-    const def = playerPowerNear(next), affF = aiAffF(faction), ratio = invadeRatio(force, faction), aff = affF === 1 ? '' : ' 호감도 ×' + affF.toFixed(2);
+    const def = homePow(next, playerPowerNear(next)), affF = aiAffF(faction), ratio = invadeRatio(force, faction), aff = affF === 1 ? '' : ' 호감도 ×' + affF.toFixed(2);
     if (def === 0) return { ...base, act: 'advance', mode: '침공', def, reason: '무방비 지역' };
     if (own >= def * ratio) return { ...base, act: 'advance', mode: '침공', def, reason: `집결 ${own} ≥ 대응 ${def}×${ratio.toFixed(2)}${aff}` };
     const adj = AI_MASS.on && aiAdjMass(force, here, faction, next);
@@ -944,7 +945,7 @@ function nextMove(force) {
   if (next.owner === 'enemy' && next.faction && next.faction !== faction && !alliedFactions(faction, next.faction)) {   // 전쟁 상대(AI)의 도시
     const key = next.id + '|' + pairKey(faction, next.faction), last = campaign.aiLast && campaign.aiLast[key];
     if (last != null && campaign.turn - last <= 3) return { ...base, act: 'hold', mode: '재정비', reason: `최근 ${campaign.turn - last}턴 전 같은 도시 교전` };
-    const def = allForces().filter(f => f.active && f.at === next.id && forceFaction(f) === next.faction).reduce((n, f) => n + forcePow(f), 0), ratio = Math.min(aiPressure(key, AI_RULE.attack), AI_RULE.attack * aiEase(force));
+    const def = homePow(next, allForces().filter(f => f.active && f.at === next.id && forceFaction(f) === next.faction).reduce((n, f) => n + forcePow(f), 0)), ratio = Math.min(aiPressure(key, AI_RULE.attack), AI_RULE.attack * aiEase(force));
     if (def === 0 || own >= def * ratio) return { ...base, act: 'advance', mode: '침공', def, reason: def ? `집결 ${own} ≥ 수비 ${def}×${ratio.toFixed(2)}` : '무방비 도시' };
     return { ...base, act: 'hold', mode: '집결', def, reason: `집결 ${own} < 수비 ${def}×${ratio.toFixed(2)}` };
   }
@@ -1158,7 +1159,7 @@ const encounterForces = en => enemyForces.filter(f => f.active && f.at === en.st
 function resolveGuardDefense(encounter) {
   const stage = encounter.stage, attackers = enemyForces.filter(f => f.active && f.at === stage.id && relationOf(forceFaction(f)).status === 'war'), guards = guardsAt(stage);
   if (!attackers.length) { finishMovementStep(); return; }
-  const ra = forceRations(attackers), rg = forceRations(guards), att = forceFaction(attackers[0]), attack = Math.round(fedPow(attackers, ra)), defense = Math.round(fedPow(guards, rg)), win = aiWinnerOverride ? aiWinnerOverride === playerFaction() : defense * (0.85 + 0.3 * aiRoll('guardD|' + stage.id)) >= attack * (0.85 + 0.3 * aiRoll('guardA|' + stage.id));
+  const ra = forceRations(attackers), rg = forceRations(guards), att = forceFaction(attackers[0]), attack = Math.round(fedPow(attackers, ra)), defense = homePow(stage, fedPow(guards, rg)), win = aiWinnerOverride ? aiWinnerOverride === playerFaction() : defense * (0.85 + 0.3 * aiRoll('guardD|' + stage.id)) >= attack * (0.85 + 0.3 * aiRoll('guardA|' + stage.id));
   feedForces(attackers, ra); feedForces(guards, rg);
   aiAttrition(guards.map(f => f.id), win ? 0.1 : 0.35); aiAttrition(attackers.map(f => f.id), win ? 0.35 : 0.1);
   aiHeroFates({ stage: stage.id, att, def: playerFaction(), winner: win ? playerFaction() : att, aIds: attackers.map(f => f.id), dIds: guards.map(f => f.id), lossW: 0.1, lossL: 0.35 });
@@ -1298,7 +1299,7 @@ function planAiBattle(att, def) {   // 공격 세력의 군단이 앞 들판에�
   for (const s of STAGES.filter(x => x.owner === 'enemy' && x.faction === def && !roster.some(c => c.at === x.id && c.units.some(Boolean)))) {
     const last = campaign.aiLast && campaign.aiLast[s.id + '|' + pairKey(att, def)]; if (last != null && campaign.turn - last <= 3) continue;
     const a = enemyForces.filter(f => f.active && f.role !== 'garrison' && !busy.has(f.id) && !(f.rest > 0) && forceFaction(f) === att && f.army.units.length && (f.at === s.id || isField(stageById(f.at)) && reaches(att, f.at, s) && !aiEngaged(f))), d = allForces().filter(f => f.active && !busy.has(f.id) && f.at === s.id && forceFaction(f) === def);
-    if (!a.length || !d.length || aiPow(a.map(f => f.id)) < aiPow(d.map(f => f.id)) * AI_RULE.attack) continue;
+    if (!a.length || !d.length || aiPow(a.map(f => f.id)) < homePow(s, aiPow(d.map(f => f.id))) * AI_RULE.attack) continue;
     if (!best || a.length > best.a.length) best = { s, a, d };
   }
   return best ? makeAiBattle(att, def, best.s.id, best.a, best.d) : null;
@@ -1331,7 +1332,7 @@ function makeAiBattle(att, def, stageId, aForces, dForces) {
   const taken = new Set([...aForces, ...dForces].map(f => f.id)), aSup = aiSupporters(att, def, stageId, taken); aSup.forEach(f => taken.add(f.id)); const dSup = aiSupporters(def, att, stageId, taken);
   [...aSup, ...dSup].forEach(f => aiSupportUsed.add(f.id)); aForces = [...aForces, ...aSup]; dForces = [...dForces, ...dSup];
   const sup = [...aSup, ...dSup].map(f => `${forceFaction(f)}군 ${leaderName(f)} 군단(${stageById(f.at).name})`);
-  const aIds = aForces.map(f => f.id), dIds = dForces.map(f => f.id), ra = forceRations(aForces), rd = forceRations(dForces), aPow = Math.round(fedPow(aForces, ra)), dPow = Math.round(fedPow(dForces, rd)), win = aiWinnerOverride || (aPow * (0.85 + 0.3 * aiRoll('wa' + att)) > dPow * (0.85 + 0.3 * aiRoll('wd' + def)) ? att : def);
+  const aIds = aForces.map(f => f.id), dIds = dForces.map(f => f.id), ra = forceRations(aForces), rd = forceRations(dForces), aPow = Math.round(fedPow(aForces, ra)), dPow = homePow(stageById(stageId), fedPow(dForces, rd)), win = aiWinnerOverride || (aPow * (0.85 + 0.3 * aiRoll('wa' + att)) > dPow * (0.85 + 0.3 * aiRoll('wd' + def)) ? att : def);
   const u0 = {}; for (const f of [...aForces, ...dForces]) u0[f.id] = f.army.units.length;
   const q = Math.min(aPow, dPow) / Math.max(1, Math.max(aPow, dPow)), lossL = Math.min(0.45, 0.25 + 0.2 * (1 - q)), lossW = 0.1 + 0.05 * q;   // 손실률: 패자 25~45%(전력 차가 클수록 큼), 승자 10~15% (설계값)
   return { id: campaign.turn * 10 + campaign.aiBattles.length, att, def, stage: stageId, round: 0, aIds, dIds, sup, u0, lossL, lossW, startA: aPow, startD: dPow, winner: win, faction0: stageById(stageId).faction };
@@ -3077,7 +3078,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.498', 24, 30, 16, COLORS.silver2);
+  label('v0.1.499', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -3673,7 +3674,7 @@ function drawSoloAttack(en) {   // 도착 창: 적 도시면 공격 / 포위 / �
   label(en.stage.name + (field ? ' 야전 — 적 군단과 만났습니다' : ' 도착 — 공격할까요, 포위할까요?'), x + w / 2, y + mb(42, 40), 27, '#ffb06a', 'center', w - 40);
   label(`${corpsName(corps)} ${corps.units.filter(Boolean).length}/18명 ⚔${corpsPow(corps)}  vs  ${field ? [...new Set(foes.map(forceFaction))].join('·') + `군 ${foes.length}개 군단` : cityOwner(en.stage)} ⚔${field ? foes.reduce((n, f) => n + forcePow(f), 0) : enemyPowerAt(en.stage)}`, x + w / 2, y + mb(88, 96), 17, COLORS.silver, 'center', w - 40);
   if (field) label('수비대·성벽 없는 싸움. 이기면 들판을 차지하고 하던 명령을 잇습니다.', x + w / 2, y + mb(122, 140), 15, COLORS.goldSel, 'center', w - 40);
-  label(`공격하면 ${rationText(corps.units.filter(Boolean).length)} (보유 ${grainOf(playerFaction())})`, x + w / 2, y + mb(146, 180), 15, COLORS.silver2, 'center', w - 40);
+  label(`공격하면 ${rationText(corps.units.filter(Boolean).length)} (보유 ${grainOf(playerFaction())})${field ? '' : ' · 적 ' + HOME_TEXT}`, x + w / 2, y + mb(146, 180), 15, COLORS.silver2, 'center', w - 40);
   if (!field) label(why ? `포위 불가: ${why}` : `포위하면 앞 들판에서 굶깁니다: 식량 ${foodOf(en.stage)} · 군단당 턴마다 식량 −1, 군량 −${SIEGE.cost}${isDefenseCapital(en.stage) ? ` · 수도는 ${SIEGE.capital}개 군단` : ''}`, x + w / 2, y + mb(122, 140), 15, COLORS.silver2, 'center', w - 40);
   if (allies.length && !field) label('공격을 누르면 동맹군과 함께 싸울지 고릅니다.', x + w / 2, y + mb(170, 220), 15, COLORS.goldSel, 'center', w - 40);
   const acts = [[i, field ? '전투 시작' : '공격'], ...(field ? [] : [['siege', '포위']]), ['abandon', '물러나기']], bw = mb(160, 220), gap = mb(20, 16);
@@ -3687,7 +3688,7 @@ function drawResponseSelect() {
   const x = mb(240, 100), y = mb(12, 6), w = mb(800, 1080), h = mb(696, 708), lh = mb(22, 28), mw = w - 60; panel(x, y, w, h, COLORS.danger, 3, UI_STYLE.panel);
   label(encounter.stage.name + ' ' + (field ? '야전' : encounter.invasion ? '요격' : '공격') + ' · 대응 군단 선택', x + w / 2, y + mb(38, 32), 26, '#ffb06a', 'center', w - 160);
   if (!mobile) label(encounter.invasion ? shut ? '포위당한 도시입니다. 안의 군단만 막을 수 있습니다.' : field ? '들판과 양 끝 도시의 군단이 맞설 수 있습니다.' : '같은 도시 또는 연결된 도시의 군단이 요격할 수 있습니다.' : '도착한 군단으로 공격을 시작합니다.', x + w / 2, y + 70, 16, COLORS.silver, 'center');
-  label((encounter.invasion ? '침공 ⚔' + info.attackers.reduce((n, f) => n + forcePow(f), 0) + ' · ' : '') + '기동 대응 ⚔' + list.reduce((n, i) => n + corpsPow(roster[i]), 0) + (field ? ' · 수비대 없음' : ' · 도시수비 ⚔' + guardsAt(encounter.stage).reduce((n, f) => n + forcePow(f), 0)), x + w / 2, y + mb(96, 66), 15, COLORS.goldSel, 'center', mw);
+  label((encounter.invasion ? '침공 ⚔' + info.attackers.reduce((n, f) => n + forcePow(f), 0) + ' · ' : '') + '기동 대응 ⚔' + list.reduce((n, i) => n + corpsPow(roster[i]), 0) + (field ? ' · 수비대 없음' : ' · 도시수비 ⚔' + guardsAt(encounter.stage).reduce((n, f) => n + forcePow(f), 0) + ' · ' + HOME_TEXT), x + w / 2, y + mb(96, 66), 15, COLORS.goldSel, 'center', mw);
   let cy = y + mb(124, 92);
   const block = (title, list, col, maxRows) => {
     if (!list.length) return; label(title, x + 40, cy + 8, 15, col, 'left', mw); cy += lh + 2;
