@@ -2341,9 +2341,6 @@ function unitLabelRank(info) {
 }
 function drawUnitStatus({u,x,y,head,top,ally,mine,other},occupied,minNamePx) {
   const w = u.r * 2.4;
-  const blocked = (cx,cy,rx,ry) =>
-    cx-rx<cam.x || cx+rx>cam.x+VPW/wz || cy-ry<cam.y || cy+ry>cam.y+vh/wz ||
-    occupied.some(b=>Math.abs(cx-b.x)<rx+b.rx && Math.abs(cy-b.y)<ry+b.ry);
   if(ally || u.hp < u.maxHp || u.isLeader){
     const mp=u.maxMp && ally, skill=u.special && Sim.SPECIAL[u.special], bx=x-w/2;
     bar(bx,top,w,4,u.hp/u.maxHp,u.dying?'#ff884b':hpCol(u.hp/u.maxHp,ally?COLORS.ally:COLORS.danger));
@@ -2358,28 +2355,12 @@ function drawUnitStatus({u,x,y,head,top,ally,mine,other},occupied,minNamePx) {
   if ((u.named && !Sim.U[u.key].synthetic) || u.isLeader) {
     const current = u.named ? (ally ? COLORS.goldSel : '#ff9a8a') : ally ? COLORS.silver : '#ffb0a0';
     // label은 월드 줌을 나누고 반올림한다. 먼저 화면 기준 하한을 월드 픽셀로 올림한다.
-    const pixels=Math.max(Math.round((u.named?17:16)*FS/wz),minNamePx);
-    const size=pixels*wz/FS, ry=Math.ceil(pixels/2)+2, rx=Math.ceil(pixels*u.name.length/2)+3;
-    const base=top-ry-(mine||other?16:2);
-    let tx=x,ty=base;
-    if(blocked(tx,ty,rx,ry)){
-      const gap=rx+22;
-      const choices=[[x,base-ry*2],[x-gap,head+9],[x+gap,head+9],[x-gap,base],[x+gap,base],[x,base-ry*4]];
-      for(const offset of [gap+TILE,gap+TILE*2,gap+TILE*3]){
-        for(const side of [-1,1])choices.push([x+side*offset,head+9],[x+side*offset,base]);
-      }
-      const free=choices.find(([a,b])=>!blocked(a,b,rx,ry));
-      if(!free) return; // 이름만 생략한다. 막대와 조작 표시는 이미 그렸다.
-      [tx,ty]=free;
-    }
-    if(tx!==x || ty<base-ry*2){
-      ctx.save();ctx.strokeStyle=current;ctx.lineWidth=1;ctx.globalAlpha=.65;ctx.beginPath();
-      ctx.moveTo(tx+Math.sign(x-tx)*rx,ty);ctx.lineTo(x+Math.sign(tx-x)*12,head+7);ctx.stroke();ctx.restore();
-    }
-    occupied.push({x:tx,y:ty,rx,ry});
-    ctx.fillStyle=mine?'rgba(61,43,22,.9)':'rgba(18,26,26,.78)';
-    ctx.fillRect(tx-rx,ty-ry,rx*2,ry*2);
-    label(u.name,tx,ty,size,hpCol(u.hp/u.maxHp,current),'center');
+    const pixels=Math.max(Math.round(12*FS/wz),minNamePx);
+    const ry=Math.ceil(pixels/2), rx=Math.ceil(pixels*u.name.length/2)-2, ty=top-ry-(mine||other?16:3);
+    // 이름은 제 머리 위에만 둔다. 앞 순위 이름과 겹치면 옮기지 않고 생략한다.
+    if(occupied.some(b=>b.name && Math.abs(x-b.x)<rx+b.rx && Math.abs(ty-b.y)<ry+b.ry)) return;
+    occupied.push({x,y:ty,rx,ry,name:true});
+    label(u.name,x,ty,pixels*wz/FS,hpCol(u.hp/u.maxHp,current),'center');
   }
 }
 // 명세 112 성문 — 완성된 문루와 파손 단계별 잔해. 땅은 성문이 열린 모습으로 굽고, 닫힌 문은 성벽처럼 칸마다 소품으로 세운다. 무너지면 양옆 벽 소품을 걷고 잔해를 땅에 깐다
@@ -2426,9 +2407,8 @@ function drawGateBars(occupied) {   // 닫힌 성문의 이름과 남은 내구
   const gates = S.map.gateList || [];
   for (const [i,g] of gates.entries()) if (g.hp > 0) {
     const x = (g.x0 + g.x1 + 1) / 2 * TILE;
-    let y = g.y0 * TILE - GATE_RISE - 19;
-    // Keep the tag on the lintel when defenders stand behind the roof.
-    if (occupied.some(p => Math.abs(p.x-x)<p.rx+49 && Math.abs(p.y-y-4)<p.ry+17)) y = g.y0 * TILE - 4;
+    const roof = g.y0 * TILE - GATE_RISE - 19;   // 지붕 위 → 문 위쪽 → 더 위: 병사와 이름을 가리지 않는 첫 자리
+    const y = [roof, g.y0 * TILE - 4, roof - 34, roof - 68].find(y => !occupied.some(p => Math.abs(p.x-x)<p.rx+49 && Math.abs(p.y-y-4)<p.ry+17)) ?? roof;
     ctx.fillStyle = '#20181bea'; ctx.fillRect(x-49,y-12,98,33);
     ctx.fillStyle = COLORS.goldTrim; ctx.fillRect(x-49,y-12,98,1);
     label(gates.length > 1 ? '성문 ' + (i+1) : '관문', x, y, 15, COLORS.goldSel, 'center');
@@ -2486,7 +2466,7 @@ function drawWorld() {
   ctx.drawImage(battleGlaze(S.theme, VPW, vh), camX, camY, vw, vhh);
   overlays.sort((a,b)=>unitLabelRank(a)-unitLabelRank(b)||a.y-b.y);
   const screenH=cv.clientHeight || (mobile?375:VH);
-  const minNamePx=Math.ceil(11*VH/(screenH*wz));
+  const minNamePx=Math.ceil(9*VH/(screenH*wz));
   const occupied=overlays.map(({x,y,head})=>({x,y:(head+y)/2,rx:13,ry:(y-head)/2}));
   for(const {x,head,top,ally,u} of overlays){
     if(ally || u.hp<u.maxHp || u.isLeader)occupied.push({x,y:(head+top)/2,rx:u.r*1.2,ry:(head-top)/2});
@@ -3104,7 +3084,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.502', 24, 30, 16, COLORS.silver2);
+  label('v0.1.503', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
