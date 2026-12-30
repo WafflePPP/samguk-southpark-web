@@ -6,9 +6,11 @@ const SND = (() => {
   const AC = typeof AudioContext !== 'undefined' ? AudioContext : typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null;
   const MODES = ['all', 'sfx', 'off'], MODE_NAME = { all: '소리: 모두', sfx: '소리: 효과음만', off: '소리: 끔' };
   const PENTA = [293.66, 329.63, 369.99, 440, 493.88], note = i => PENTA[((i % 5) + 5) % 5] * 2 ** Math.floor(i / 5);   // i: 5음계 계단 (0 = D4, 5 = D5, −5 = D3)
-  let ctx = null, master, sfxBus, bgmBus, noiseBuf = null, mode = 'all', voices = 0, track = null, nextAt = 0, step = 0;
+  let ctx = null, master, sfxBus, bgmBus, noiseBuf = null, mode = 'all', vol = { bgm: 1, sfx: 1 }, voices = 0, track = null, nextAt = 0, step = 0;
   const last = {}, BGM_VOL = 0.8;   // 명세 128: 악기를 좌우로 벌리면 3dB 작아져 0.55 에서 올렸다
   try { mode = MODES.includes(localStorage.getItem('sgsp-sound')) ? localStorage.getItem('sgsp-sound') : 'all'; } catch (e) { /* 저장소 없음 */ }
+
+  try { const v = JSON.parse(localStorage.getItem('sgsp-volume')); for (const k of ['bgm', 'sfx']) if (v[k] >= 0 && v[k] <= 1) vol[k] = v[k]; } catch (e) { /* 없거나 깨진 값은 100% */ }
 
   function unlock() {   // 브라우저 자동 재생 정책: 첫 터치·클릭·키 입력 때 만든다
     if (!AC) return;
@@ -23,8 +25,10 @@ const SND = (() => {
     }
     if (ctx.state === 'suspended') ctx.resume();
   }
-  function apply() { if (!ctx) return; master.gain.value = mode === 'off' ? 0 : 0.8; bgmBus.gain.value = mode === 'all' ? BGM_VOL : 0; }
-  function cycle() { mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length]; try { localStorage.setItem('sgsp-sound', mode); } catch (e) { /* 무시 */ } apply(); return mode; }
+  function apply() { if (!ctx) return; master.gain.value = mode === 'off' ? 0 : 0.8; sfxBus.gain.value = vol.sfx; bgmBus.gain.value = mode === 'all' ? BGM_VOL * vol.bgm : 0; }
+  function setMode(m) { mode = m; try { localStorage.setItem('sgsp-sound', mode); localStorage.setItem('sgsp-volume', JSON.stringify(vol)); } catch (e) { /* 무시 */ } apply(); return mode; }
+  const cycle = () => setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]);
+  function volume(k, d) { vol[k] = Math.max(0, Math.min(1, Math.round((vol[k] + d) * 5) / 5)); return setMode(d < 0 ? mode : k === 'bgm' ? 'all' : mode === 'off' ? 'sfx' : mode); }   // 명세 134: 20%씩. 꺼 둔 소리를 올리면 켜진다
 
   // ---------- 합성 부품 ----------
   function env(g, t, peak, a, d) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
@@ -222,5 +226,5 @@ const SND = (() => {
   }
 
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });   // 백그라운드에서는 소리를 멈춘다
-  return { unlock, play, music, level, tick, cycle, TRACKS, get lv() { return lv; }, get mode() { return mode; }, get label() { return MODE_NAME[mode]; }, get short() { return { all: '소리 켬', sfx: '효과음만', off: '소리 끔' }[mode]; }, get track() { return track; }, get state() { return ctx ? ctx.state : 'none'; }, note, SFX };
+  return { unlock, play, music, level, tick, cycle, volume, vol, TRACKS, get lv() { return lv; }, get mode() { return mode; }, get label() { return MODE_NAME[mode]; }, get short() { return { all: '소리 켬', sfx: '효과음만', off: '소리 끔' }[mode]; }, get track() { return track; }, get state() { return ctx ? ctx.state : 'none'; }, note, SFX };
 })();

@@ -1,6 +1,6 @@
 'use strict';
 // 퍼스트퀸4 식 실시간 전투 시뮬레이션 (DOM 없음 → node 에서도 돌려 테스트한다).
-// 군단(최대 18명, 부대 1개)의 캐릭터를 하나씩 지휘한다: 이동·공격·돌격·정지·이동불가·후퇴·특수기·마법.
+// 군단(최대 6명, 부대 1개)의 캐릭터를 하나씩 지휘한다: 이동·공격·돌격·정지·이동불가·후퇴·특수기·마법.
 // 이동은 정사각형 타일 격자: 한 칸에는 한 명만 설 수 있고, 한 번에 한 칸씩(8방향) 걸어간다. 이동 중에는 출발·도착 두 칸을 모두 점유한다.
 // 유닛은 명령이 없으면 시야 안의 적과 알아서 싸운다. 피로도·레벨업·방패 방어·번개 잠금·대장 전사 시 도주를 갖는다.
 const Sim = (() => {
@@ -182,7 +182,7 @@ const BATTLE_LIMIT = 720;   // 명세 98 A2 → 110: 교착 전투는 12분에 �
 const unitSubclass = key => SUBCLASS[key] || CLS_NAME[U[key].cls];
 const matchup = (attacker, defender) => classMultiplier(attacker, defender) < 1 ? 1 : classMultiplier(attacker, defender) > 1 ? -1 : 0;
 const FORMATION_NAME = { block: '기본', line: '횡대', wedge: '쐐기', guard: '호위' };
-const ENEMY_FIELD_MAX = 36, ARMY_MAX = 18;
+const ENEMY_FIELD_MAX = 36, ARMY_MAX = 6;   // ARMY_MAX: 군단 정원 (명세 135, v0.1.499 까지 18명)
 // 마법표 (퍼스트퀸4). dmg = [기본, 대상 MD 1당 감소, 최소] — 시전자 능력치와 무관, 대상의 마법방어(MD)만 본다.
 //  확인된 것(나무위키): 장풍·불새·얼음칼날·회오리바람 140/4/20, 불꽃탄·불공 35/1/5, 장풍=추적, 불새·얼음칼날·회오리=관통, 번개=아주 넓고 아군도 맞음,
 //  지진=약한 피해·아군 안 맞음, 번개·지진·거미줄·마법의 벽·소환은 쓰면 모든 마법이 한동안 잠김(lock), 한 캐릭터 마법 최대 5개.
@@ -384,7 +384,7 @@ function fxDesc(key, f) {
 const dashAny = u => !!u.grow && u.grow.some(f => f.dash && f.dash.any);
 const skillPct = (u, k) => Math.min(k === 'cd' ? 60 : 300, growSum(u, 'skill', k));   // 병종 성장, 합계 상한 cd 60%·그 밖 300%
 
-// 군단 편성. 한 군단 = 부대 1개, 최대 18명(군단장 1명 + 나머지).
+// 군단 편성. 한 군단 = 부대 1개, 최대 ARMY_MAX 명(군단장 1명 + 나머지). 정원은 편성 쪽이 지키고 전투는 받은 대로 만든다.
 // at = 진형 중심 타일. 적 군단은 trig 조건(접근·시간·다른 군단 붕괴)이 되면 wait → advance
 const ARMIES = [
   { team: 'player', name: '아군', at: [18, 58], leader: 'lubu', units: ['lubu', 'cav', 'cav', 'cav', 'cav', 'cav', 'jang', 'cav', 'cav', 'cav', 'cav', 'cav', 'diao', 'sword', 'shield', 'sword', 'shield', 'mage'] },
@@ -415,7 +415,7 @@ const SOLDIER_GRADE_COLOR = { B: '#9fdcff', C: '#cfd3e6', D: '#c9a56a', F: '#8a9
 const GRADE_PATTERN = { low: 'FFDDDDCCCC', mid: 'FDDCCCCCBB', high: 'DCCCCCCBBB', top: 'CCCCCBBBBB', cap: 'CBBBBBBBBB' };   // 인덱스 % 10 · top: 최상 등급 도시 수비병(명세 81) 정예 B 50% · cap: 수도 수비병(명세 62) 정예 B 90%
 const soldierTier = level => level >= 5 ? 'high' : level >= 3 ? 'mid' : 'low';
 // 군단 안 슬롯 번호(index)와 도시·군단 레벨로 병사 등급을 정한다(결정적). 수도는 한 단계 위.
-function soldierGradeAt(level, index, capital = false) { return GRADE_PATTERN[capital ? 'cap' : soldierTier(level)][index % 10]; }
+function soldierGradeAt(level, index, capital = false) { return GRADE_PATTERN[capital ? 'cap' : soldierTier(level)][index * 3 % 10]; }   // 3칸씩 건너 6명만 뽑아도 등급이 고루 섞인다 (명세 135)
 const validGrade = sg => SOLDIER_GRADE[sg] ? sg : 'C';
 // ---------- 전투력 ----------
 // 한 유닛의 능력치를 가중합해 하나의 수로 환산한다 (체력 300당 1, 공격·방어·명중 계열은 반영, 이동 속도는 약하게). 군단 전투력은 소속 유닛 전투력의 합.
@@ -446,7 +446,7 @@ const battlePower = A => A.units.filter(u => !u.dead && !u.fled).reduce((n, u) =
 const SIEGE_GATES = [[[4, 8], [16, 23], [31, 35]], [[7, 14], [25, 32]], [[2, 8], [17, 22], [29, 34]]];   // 성문이 열린 칸(가로): 정문+옆문 2 / 쌍문 / 정문+무너진 벽 2
 // 명세 112: 도시(castle)의 입구는 모두 닫힌 성문이다. 부서질 때까지 칸은 바위라 이동·돌진 판정이 벽과 같다. m.gates(닫힌 칸 → 성문) · m.gateList(전부) · m.fort([벽 윗줄, 아랫줄, 성 밖 쪽 부호])
 // hp: 부서질 때까지 맞는 횟수 (능력치와 무관해 초반·후반에 걸리는 시간이 같다) / hero: 이름 있는 장수의 한 번 / shot: 궁병·군사의 위력 / cover: 성 밖에서 성 안을 쏠 때의 피해 배율 / cost: 길찾기에서 닫힌 성문 한 칸이 더 먹는 걸음 / fall: 함께 무너지는 양옆 벽 칸 수 / push: 직접 조작한 장수가 이만큼 밀고 있으면 우리 성문이 열린다(초) / shut: 나간 뒤 문 앞이 이만큼 비면 닫힌다(초) / side: 수비 군단끼리 이 칸보다 가까우면 앞뒤로 선다 (설계값, 측정은 명세 112)
-const GATE = { hp: 60, hero: 3, shot: 0.5, cover: 0.5, cost: 3, fall: 2, side: 7, push: 0.5, shut: 3, home: 0.2 };   // home: 수성 보너스 (명세 132)
+const GATE = { hp: 60, hero: 3, shot: 0.5, cover: 0.5, cost: 3, fall: 2, side: 7, push: 0.5, shut: 3, home: 0.4 };   // home: 수성 보너스 (명세 132·133)
 function buildWalls(m, field, armies, seed, team, path, castle) {   // path: 성문·길에 까는 칸 — 강변 전장의 ROAD 는 얕은 물로 그려지므로 풀밭을 쓴다
   const flip = y => team === 'enemy' ? y : MH - 1 - y;   // 적 수비 기준으로 계산하고 아군 수비면 위아래를 뒤집는다
   const box = armies.filter(a => !a.support && !a.reserve).map(a => [a.at[0], flip(a.at[1]), a.team]), busy = (x, y) => box.some(([bx, by]) => Math.abs(x - bx) <= 3 && Math.abs(y - by) <= 5);
@@ -548,7 +548,7 @@ function layoutArmies(defs, attackingTeam) {
   let enemyField = 0, reserves = false; const field = { player: [], enemy: [] };
   defs.forEach((d, i) => {
     if (d.team === 'player') { if (!d.support) field.player.push(i); return; }
-    const n = Math.min(d.units.length, ARMY_MAX);
+    const n = d.units.length;
     if (!d.reserve && !reserves && enemyField + n <= ENEMY_FIELD_MAX) { enemyField += n; field.enemy.push(i); } else if (!d.reserve) reserves = true;
   });
   const at = new Map();
@@ -583,7 +583,7 @@ function createBattle(seed = 1, opts = {}) {
     }
     d.units.forEach((key, index) => members.push({ key, growth: (d.growth || [])[index], rosterSlot: (d.rosterSlots || [])[index] }));
     if (d.leaderRear) { const leaderIndex = members.findIndex(m => m.key === d.leader), leader = members.splice(leaderIndex, 1)[0]; members.splice(Math.min(4, members.length), 0, leader); }
-    const keys = members.slice(0, ARMY_MAX), forcedReserve = d.team === 'enemy' && !!d.reserve;
+    const keys = members, forcedReserve = d.team === 'enemy' && !!d.reserve;
     const reserve = d.team === 'enemy' ? forcedReserve || reserves || enemyField + keys.length > ENEMY_FIELD_MAX : !!d.support;
     if (d.team === 'enemy' && !forcedReserve) { if (reserve) reserves = true; else enemyField += keys.length; }
     const leaderKey = d.leader;
@@ -736,7 +736,7 @@ function trainGain(key, g, xp, team = 'player') {   // 명세 83 R2: 전략 화�
   g.maxHp = Math.round(g.maxHp); out.to = g.lv; return out;
 }
 function gainXp(S, u, n) {
-  if (!live(u) || u.generic) return;   // 병사는 경험치·레벨업 없음(명세 54)
+  if (u.dead || u.generic) return;   // 병사는 경험치·레벨업 없음(명세 54)
   if (u.lv >= MAX_LEVEL) { u.xp = 0; return; }
   u.xp += n;
   while (u.lv < MAX_LEVEL && u.xp >= XP_NEED(u.lv)) {   // 레벨업: 능력치 가산 + 부분 회복 (퍼스트퀸4 의 전투 중 레벨업)
@@ -751,7 +751,9 @@ function gainXp(S, u, n) {
   }
   if (u.lv >= MAX_LEVEL) u.xp = 0;
 }
-const gainCombatXp = (S, u, base) => gainXp(S, u, Math.max(1, Math.round(base * (u.named ? 1.5 : 1))) / BATTLE_X);
+const XP_WIN = 0.5;   // 명세 133: 싸워 얻은 경험치 가운데 이겨야 받는 몫. 이긴 쪽은 예전과 같고, 진 쪽은 절반이다 (설계값)
+const gainCombatXp = (S, u, base) => { const n = Math.max(1, Math.round(base * (u.named ? 1.5 : 1))) / BATTLE_X; u.xpWin = (u.xpWin || 0) + n * XP_WIN; gainXp(S, u, n * (1 - XP_WIN)); };
+function payWin(S) { for (const u of S.units) if (u.team === (S.over === 'win' ? 'player' : 'enemy') && u.xpWin) { const n = u.xpWin; u.xpWin = 0; gainXp(S, u, n); } }
 function tryRout(S, A) {
   if (S.rnd() >= S.routChance) { A.nextRoutCheck = S.t + 15; return false; }
   let fleeing = false; for (const m of A.units) if (live(m) && !m.fanatic) { m.surrenderChecked = false; m.order = { type: 'flee' }; m.path = null; fleeing = true; }
@@ -822,6 +824,7 @@ function surrender(S, u) {
 // 전투 기여 집계(결과 화면): u.rep = { d 가한 피해, t 받은 피해, h 남에게 준 회복, s 자가 회복 }. 모두 실제 HP 증감분(과다 피해·과회복은 잘림). 집계만 하며 규칙·난수에는 영향 없음.
 // d: 적에게 준 피해만(번개 오폭은 d 에서 제외, 맞은 쪽 t 에는 포함) / h: 치유·축복으로 다른 아군을 회복 / s: 자기 자신 회복(치유 대상이 자신인 경우·HR 자연회복). 레벨업 회복은 제외.
 const rp = u => u.rep || (u.rep = { d: 0, t: 0, h: 0, s: 0 });
+const healFade = S => S.t <= 180 ? 1 : Math.max(0, 1 - 0.8 * (S.t - 180) / 180);   // 명세 134: 3분부터 회복이 약해져 6분에 20%, 6분 45초에 0 — 회복병이 많은 두 군이 끝없이 비기던 것을 푼다 (설계값)
 function healTo(from, t, amt) { const was = t.hp; t.hp = Math.min(t.maxHp, t.hp + amt); rp(from)[from === t ? 's' : 'h'] += t.hp - was; }
 // 망치와 모루 (명세 118): 맞는 쪽이 바라보는 방향으로 정면·측면·후면을 가른다 (67.5도씩, 붙은 8칸이면 앞 3칸·옆 2칸·뒤 3칸). 술법에는 없다. 수치는 설계값
 const SIDE_MUL = [1, 1.25, 1.5], SIDE_NAME = ['', '측면', '후면'], SIDE_COS = Math.cos(Math.PI * 3 / 8);
@@ -873,8 +876,8 @@ function castSpell(S, u, key, x, y) {
   const shot = o => S.proj.push({ x: u.x, y: u.y - u.r * 1.4, from: u, team: u.team, a: ang, sp: key, col: sp.col, ...o });
   if (sp.kind === 'heal') {
     let t = null, bd = 1e9; for (const e of S.units) if (live(e) && e.team === u.team && e.hp < e.maxHp && Math.hypot(e.x - x, e.y - y) < 60 && dist(e, u) <= sp.range) { const r = e.hp / e.maxHp; if (r < bd) { bd = r; t = e; } }
-    if (!t) return false;
-    const heal = Math.round((70 + u.lv * 5) * HP_MUL * (1 + 0.5 * (spellPower(u.generic ? null : u) - 1)) * (1 + skillPct(u, 'heal') / 100)); healTo(u, t, heal); text(S, t.x, t.y - t.r * 4, '+' + heal, '#7dff9a', 'buff'); ring(S, t.x, t.y, 24, '#7dff9a', 0.4); buffFx(S, t, 'heal', '#7dff9a');
+    if (!t || !healFade(S)) return false;
+    const heal = Math.round((70 + u.lv * 5) * HP_MUL * (1 + 0.5 * (spellPower(u.generic ? null : u) - 1)) * (1 + skillPct(u, 'heal') / 100) * healFade(S)); healTo(u, t, heal); text(S, t.x, t.y - t.r * 4, '+' + heal, '#7dff9a', 'buff'); ring(S, t.x, t.y, 24, '#7dff9a', 0.4); buffFx(S, t, 'heal', '#7dff9a');
   } else if (sp.kind === 'homing') {   // 장풍: 가까운 적을 쫓아간다 (조준한 곳 가까이에 적이 없으면 직진)
     let tgt = null, bd = 80; for (const e of S.units) if (live(e) && e.team !== u.team) { const dd = Math.hypot(e.x - x, e.y - y); if (dd < bd) { bd = dd; tgt = e; } }
     shot({ kind: 'homing', vx: Math.cos(ang) * 420, vy: Math.sin(ang) * 420, left: sp.range * 1.5, tgt });
@@ -930,7 +933,7 @@ function useSpecial(S, u, x, y) {
   }
   else if (u.special === 'heavy') shoot(S, u, x, y, 1, 0, { big: true, dmgMul: HEAVY_MUL });
   else if (u.special === 'volley') for (let k = 0; k < VOLLEY.n; k++) shoot(S, u, x, y, VOLLEY.mul * pw, (k - (VOLLEY.n - 1) / 2) * VOLLEY.step);
-  else if (u.special === 'bless') { for (const e of S.units) if (live(e) && e.team === u.team && dist(e, u) <= 150) { const h = Math.round(e.maxHp * 0.3 * (1 + skillPct(u, 'heal') / 100)); healTo(u, e, h); e.ft = Math.max(0, e.ft - 20); text(S, e.x, e.y - e.r * 4, '+' + h, '#7dff9a', 'buff'); buffFx(S, e, 'heal', '#7dff9a'); } ring(S, u.x, u.y, 150, '#7dff9a', 0.6); }
+  else if (u.special === 'bless') { for (const e of S.units) if (live(e) && e.team === u.team && dist(e, u) <= 150) { const h = Math.round(e.maxHp * 0.3 * (1 + skillPct(u, 'heal') / 100) * healFade(S)); healTo(u, e, h); e.ft = Math.max(0, e.ft - 20); text(S, e.x, e.y - e.r * 4, '+' + h, '#7dff9a', 'buff'); buffFx(S, e, 'heal', '#7dff9a'); } ring(S, u.x, u.y, 150, '#7dff9a', 0.6); }
   if (u.grow) for (const f of u.grow) { const G = f.onSpecial && f.onSpecial[u.special]; if (!G) continue; if (G.self) addBuff(S, u, f, G.self, 'atk', '#ffd34d'); if (G.foeFt) for (const e of S.units) if (live(e) && e.team !== u.team && dist(e, u) <= 100) foeFt(S, e, G.foeFt); }
   u.spT = sp.cd * (1 - skillPct(u, 'cd') / 100); u.attackT = S.t; u.anim = 0.4; u.actionKind = u.special === 'heavy' ? 'attack' : u.special; u.face = ang; tire(u, 'special');   // heavy: art.js 가 아직 모르는 키라 일반 사격 자세를 재사용(명세 79 §4, 전용 자세는 Codex)
   return true;
@@ -1343,7 +1346,7 @@ function dashFoe(S, u, e) { const n = growSum(u, 'dash', 'foeFt'); if (n && live
 function updateUnit(S, u, dt) {
   u.cdT -= dt; u.spT -= dt; u.root -= dt; u.hitT -= dt; u.flash -= dt; u.anim -= dt; u.waitT -= dt; u.repathT -= dt; u.thinkT -= dt; u.passT -= dt; u.kiteT = (u.kiteT || 0) - dt; u.ftDebuffT -= dt; if (u.buffs) { for (const b of u.buffs) b.t -= dt; u.buffs = u.buffs.filter(b => b.t > 0); } u.moving = false;
   if (u.grow) for (const f of u.grow) if (f.hp) lowHp(S, u, f);
-  if (!u.mv && !u.dashQ && !u.knockQ && u.anim <= 0 && u.hitT <= 0 && S.t - u.lastHurt > 3 && u.hp < u.maxHp) healTo(u, u, u.maxHp * combatStat(S, u, 'hr') * 0.001 * dt * (u.dying ? DYING_REGEN : 1));   // HR: 서 있는 동안 체력이 조금씩 찬다 (빈사 중 ×3, 명세 97 §3)
+  if (!u.mv && !u.dashQ && !u.knockQ && u.anim <= 0 && u.hitT <= 0 && S.t - u.lastHurt > 3 && u.hp < u.maxHp) healTo(u, u, u.maxHp * combatStat(S, u, 'hr') * 0.001 * dt * (u.dying ? DYING_REGEN : 1) * healFade(S));   // HR: 서 있는 동안 체력이 조금씩 찬다 (빈사 중 ×3, 명세 97 §3)
   if (u.maxMp && u.mp < u.maxMp) u.mp = Math.min(u.maxMp, u.mp + 0.6 * dt);
   u.ft = Math.max(0, u.ft - FT.recover * FT.eff / BATTLE_X * dt);
   if (u.stun > 0) { u.stun -= dt; return; }
@@ -1460,6 +1463,7 @@ function commanderDialogue(S) {
   }
 }
 function checkEnd(S) {
+  if (!S.fadeWarned && S.t >= 180) { S.fadeWarned = true; if (S.units.some(u => u.cls === 'cleric' && live(u))) notice(S, 'player', '전투가 길어져 회복이 점점 약해집니다.'); }
   if (!S.limitWarned && S.t >= BATTLE_LIMIT - 60) { S.limitWarned = true; notice(S, 'player', `1분 뒤 시간 초과 — ${S.attacker === 'player' ? '우리 군' : '적군'}이 물러납니다.`); }
   const mine = S.units.filter(u => u.team === 'player' && !u.dead && (!u.army.ally || u.army.ownedGuard));   // 아군 도시수비군은 포함하고 다른 세력의 동맹군은 제외
   if (mine.length && !mine.some(u => !u.out && !u.retreated)) {   // 전장에 나온 아군이 없는데 미출진 지원만 남았으면 자동 출진시킨다 (그러지 않으면 전투가 끝나지 않는다)
@@ -1483,7 +1487,7 @@ function step(S, dt) {
   for (const l of S.later) { l.t -= dt; if (l.t <= 0) l.fn(); } S.later = S.later.filter(l => l.t > 0);
   for (const f of S.fx) f.t -= dt; S.fx = S.fx.filter(f => f.t > 0);
   for (const x of S.texts) { x.t -= dt; x.y -= 22 * dt; } S.texts = S.texts.filter(x => x.t > 0);
-  checkEnd(S);
+  checkEnd(S); if (S.over) payWin(S);
 }
 
 // ---------- 명령 (UI → 시뮬레이션) ----------
