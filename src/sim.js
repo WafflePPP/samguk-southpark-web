@@ -448,7 +448,10 @@ const SIEGE_GATES = [[[4, 8], [16, 23], [31, 35]], [[7, 14], [25, 32]], [[2, 8],
 // hp: 부서질 때까지 맞는 횟수 (능력치와 무관해 초반·후반에 걸리는 시간이 같다) / hero: 이름 있는 장수의 한 번 / shot: 궁병·군사의 위력 / cover: 성 밖에서 성 안을 쏠 때의 피해 배율 / cost: 길찾기에서 닫힌 성문 한 칸이 더 먹는 걸음 / fall: 함께 무너지는 양옆 벽 칸 수 / push: 직접 조작한 장수가 이만큼 밀고 있으면 우리 성문이 열린다(초) / shut: 나간 뒤 문 앞이 이만큼 비면 닫힌다(초) / side: 수비 군단끼리 이 칸보다 가까우면 앞뒤로 선다 (설계값, 측정은 명세 112)
 // 명세 141: 도시(castle) 성벽은 두께 deep 칸. 성문은 바깥 두 줄에 서고 그 뒤는 통로다. 성벽 구간마다 안쪽에 너비 stair 칸 계단(m.stairs: 칸 → 1 아래 · 2 위)이 있고 그리로만 오르내린다
 const WALL = { deep: 4, stair: 3, top: 3, down: 0.5 };   // top: 성벽 위의 높이 (계단 1 · 2 다음)
-const GATE = { hp: 60, hero: 3, shot: 0.5, cover: 0.5, cost: 3, fall: 2, side: 7, push: 0.5, shut: 3, home: 0.4 };   // home: 수성 보너스 (명세 132·133)
+const GATE = { hp: 60, hero: 3, shot: 0.5, cover: 0.5, cost: 3, fall: 2, side: 7, push: 0.5, shut: 3, home: 0.04 };   // home: 수성 보너스 (명세 132·133. 사용자 지정으로 v0.1.513 에서 0.4 → 0.04)
+// 수성전 (명세 143, 설계값). rock 낙석 · oil 끓는 기름: n 횟수 / dmg 최대 체력 비율(장수는 named 배) / stun 기절 초 / t·tick 기름이 타는 시간·간격 · cool 다시 떨어뜨리기까지 · near 성문에서 이만큼 안의 성벽에 우리 병사가 있어야 한다 · ai 자동으로 쓰는 적 수
+// fix 성문 수리: rate 보병 한 명이 초당 고치는 내구 / crew 최대 인원 / cap 여기까지만 고친다 / rest 마지막으로 싸운 뒤 이만큼 지나야 한다 · high 성벽 위 궁병의 사거리 배율 · relief 원군이 닿는 시각(초) · works 방어 시설 한 단계: gate 성문 내구 +, wall 성 밖에서 맞는 피해 -
+const FORT = { rock: { n: 4, dmg: 0.35, stun: 1 }, oil: { n: 3, dmg: 0.06, t: 4, tick: 0.5 }, named: 0.4, cool: 6, near: 8, ai: 4, fix: { rate: 0.5, crew: 4, cap: 0.8, rest: 2 }, high: 1.25, relief: 45, works: { gate: 0.25, wall: 0.05, max: 3 } };
 function buildWalls(m, field, armies, seed, team, path, castle) {   // path: 성문·길에 까는 칸 — 강변 전장의 ROAD 는 얕은 물로 그려지므로 풀밭을 쓴다
   const flip = y => team === 'enemy' ? y : MH - 1 - y;   // 적 수비 기준으로 계산하고 아군 수비면 위아래를 뒤집는다
   const box = armies.filter(a => !a.support && !a.reserve).map(a => [a.at[0], flip(a.at[1]), a.team]), busy = (x, y) => box.some(([bx, by]) => Math.abs(x - bx) <= 3 && Math.abs(y - by) <= 5);
@@ -505,10 +508,11 @@ const ti = (tx, ty) => ty * MW + tx;
 const inMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < MW && ty < MH;
 const gateAt = (S, i) => S.map.gates && S.map.gates.get(i);   // 닫힌 성문
 const aloft = (S, u, e) => u.team === S.attacker && !(u.range > 0) && !!S.map.ground && onWall(S, e.tx, e.ty);   // 공격 측 근접 병사는 땅에 남은 적이 있으면 성벽 위의 적에게 매달리지 않는다 (성문으로 간다)
-const beyond = (S, u, e, h) => aloft(S, u, e) || u.team !== S.attacker && (!h || fortSide(S, h.ty) < 0 || onWall(S, h.tx, h.ty)) && fortSide(S, e.ty) > 0;   // 줄을 선(또는 자리 h 가 성 안인) 수비 병사에게 성 밖의 적 — 쏘기만 하고 쫓아 나가지 않는다. 서 있는 칸으로 보면 틈에 한 걸음 나온 병사가 줄줄이 새어 나간다
+const beyond = (S, u, e, h) => aloft(S, u, e) || holds(S, u.army) && (!h || fortSide(S, h.ty) < 0 || onWall(S, h.tx, h.ty)) && fortSide(S, e.ty) > 0;   // 줄을 선(또는 자리 h 가 성 안인) 수비 병사에게 성 밖의 적 — 쏘기만 하고 쫓아 나가지 않는다. 서 있는 칸으로 보면 틈에 한 걸음 나온 병사가 줄줄이 새어 나간다
+const holds = (S, A) => A.team !== S.attacker && !A.relief;   // 성을 지키는 군단. 성 밖에서 오는 원군(명세 143)은 아니다
 const fortSide = (S, ty) => { const F = S.map.fort; return !F ? 0 : ty < F[0] ? -F[2] : ty > F[1] ? F[2] : 0; };   // 1 성 밖 / -1 성 안 / 0 벽 줄이거나 성이 없는 전장
 const onWall = (S, tx, ty) => !!S.map.fort && S.map.walls.has(ti(tx, ty));   // 도시 성벽 위 칸. 지도 값은 바위 그대로다
-const mans = (S, u) => u.team !== S.attacker && climbs(S, u);   // 명세 126: 수비 측의 검병·창병·궁병·군사는 성벽 위에 선다
+const mans = (S, u) => holds(S, u.army) && climbs(S, u);   // 명세 126: 수비 측의 검병·창병·궁병·군사는 성벽 위에 선다
 const climbs = (S, u) => !!S.map.fort && u.cls !== 'cavalry' && u.category !== 'cavalry';   // 명세 141: 계단은 양쪽 모두 쓴다. 기병은 말에서 내려도 오르지 못한다 (성벽 위에서 다시 탈 수 없게)
 const height = (S, i) => !S.map.fort ? 0 : S.map.walls.has(i) ? WALL.top : S.map.stairs.get(i) || 0;   // 0 땅 · 1 · 2 계단 · 3 성벽 위
 const okTile = (S, tx, ty, u) => inMap(tx, ty) && (S.map[ti(tx, ty)] !== ROCK && S.map[ti(tx, ty)] !== WATER || !!u && climbs(S, u) && height(S, ti(tx, ty)) > 0 && S.map.walls.get(ti(tx, ty)) !== 2);   // u: 이 유닛이 설 수 있는 칸 (없으면 땅만). 성벽 값 2 는 망루가 선 칸이라 아무도 서지 못한다
@@ -583,7 +587,8 @@ function createBattle(seed = 1, opts = {}) {
     if (unique.has(u.name)) throw new Error(u.name + ': 고유 장수는 한 명만 편성할 수 있습니다.');
     unique.add(u.name);
   }
-  const S = { t: 0, attacker: opts.attackingTeam || 'player', map: genMap(opts.mapSeed || 7, armyDefs, opts.theme, !!opts.wideRiver, opts.field, opts.attackingTeam === 'enemy' ? 'player' : 'enemy', !!opts.castle), theme: opts.theme || 'riverside', occ: new Int32Array(MW * MH), units: [], armies: [], proj: [], later: [], fx: [], texts: [], events: [], talked: new Set(), over: null, rnd, nextId: 1, auto: !!opts.auto, routChance: opts.routChance ?? 0.065, tactics: opts.tactics ?? AIDEF.tactics, retreatScale: opts.retreatScale ?? AIDEF.retreat, surrenderSlots: opts.surrenderSlots || 0, lock: { player: 0, enemy: 0 }, lockAI: { player: 0, enemy: 0 }, stats: { kills: 0, lost: 0, fled: 0, levelups: 0 } };
+  const S = { t: 0, attacker: opts.attackingTeam || 'player', map: genMap(opts.mapSeed || 7, armyDefs, opts.theme, !!opts.wideRiver, opts.field, opts.attackingTeam === 'enemy' ? 'player' : 'enemy', !!opts.castle), theme: opts.theme || 'riverside', occ: new Int32Array(MW * MH), units: [], armies: [], proj: [], later: [], fx: [], texts: [], events: [], talked: new Set(), over: null, rnd, nextId: 1, auto: !!opts.auto, routChance: opts.routChance ?? 0.065, tactics: opts.tactics ?? AIDEF.tactics, retreatScale: opts.retreatScale ?? AIDEF.retreat, surrenderSlots: opts.surrenderSlots || 0, lock: { player: 0, enemy: 0 }, lockAI: { player: 0, enemy: 0 }, stats: { kills: 0, lost: 0, fled: 0, levelups: 0 }, works: opts.works || {}, drops: { rock: FORT.rock.n, oil: FORT.oil.n } };
+  for (const g of S.map.gateList || []) g.hp = g.maxHp = Math.round(g.maxHp * (1 + FORT.works.gate * (S.works.gate || 0)));
   const cnt = {}; let enemyField = 0, reserves = false;
   armyDefs.forEach((d, ai) => {
     const members = [];
@@ -597,7 +602,7 @@ function createBattle(seed = 1, opts = {}) {
     const reserve = d.team === 'enemy' ? forcedReserve || reserves || enemyField + keys.length > ENEMY_FIELD_MAX : !!d.support;
     if (d.team === 'enemy' && !forcedReserve) { if (reserve) reserves = true; else enemyField += keys.length; }
     const leaderKey = d.leader;
-    const A = { id: ai, team: d.team, ally: !!d.ally, cityGuard: !!d.cityGuard, ownedGuard: !!d.ownedGuard, name: d.name, corps: d.corps, forceId: d.forceId, role: d.role, stagedReserve: !!d.reserve, reserveAt: d.reserveAt ?? 20, units: [], leader: null, commander: !!d.commander, trig: d.trig, support: !!d.support, state: d.support ? 'support' : d.team === 'player' ? 'player' : reserve ? 'reserve' : d.role === 'attack' ? 'advance' : 'wait', formation: d.formation || 'block', routed: false, order: 'idle', ctrl: null };
+    const A = { id: ai, team: d.team, ally: !!d.ally, cityGuard: !!d.cityGuard, ownedGuard: !!d.ownedGuard, name: d.name, corps: d.corps, forceId: d.forceId, role: d.role, stagedReserve: !!d.reserve, reserveAt: d.reserveAt ?? 20, units: [], leader: null, commander: !!d.commander, trig: d.trig, relief: !!d.relief, support: !!d.support, state: d.support ? 'support' : d.team === 'player' ? 'player' : reserve ? 'reserve' : d.role === 'attack' ? 'advance' : 'wait', formation: d.formation || 'block', routed: false, order: 'idle', ctrl: null };
     S.armies.push(A);
     keys.forEach(({ key, growth, rosterSlot }, i) => {
       const T = U[key], G = growth || {}, sgn = d.team === 'player' ? 1 : -1; cnt[key] = (cnt[key] || 0) + 1;
@@ -865,7 +870,7 @@ const atHome = (S, u) => !!S.map.gateList && u.team !== S.attacker && fortSide(S
 function hurt(S, from, t, dmg, side = 0) {
   if (!live(t) || dmg <= 0) return;
   const opposed = from && from.team !== t.team, tier = opposed ? matchup(from.category, t.category) : 0;
-  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t) * SIDE_MUL[side] * formMul(S, from, t, side); if (side < 2) dmg *= 1 - BRACE.cut * braceOf(S, t) * (from.range > 0 ? BRACE.far : 1); if (S.t < from.flankHit) dmg *= FLANK.hit; if (S.t <= from.ambushT) { dmg *= WOOD.ambush; from.ambushT = 0; text(S, from.x, from.y - from.r * 4, '기습!', '#ffd34d', 'buff'); } if (t.team !== S.attacker && (fortSide(S, t.ty) < 0 || onWall(S, t.tx, t.ty)) && fortSide(S, from.ty) > 0) dmg *= GATE.cover; if (atHome(S, from)) dmg *= 1 + GATE.home; else if (atHome(S, t)) dmg /= 1 + GATE.home; }
+  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t) * SIDE_MUL[side] * formMul(S, from, t, side); if (side < 2) dmg *= 1 - BRACE.cut * braceOf(S, t) * (from.range > 0 ? BRACE.far : 1); if (S.t < from.flankHit) dmg *= FLANK.hit; if (S.t <= from.ambushT) { dmg *= WOOD.ambush; from.ambushT = 0; text(S, from.x, from.y - from.r * 4, '기습!', '#ffd34d', 'buff'); } if (t.team !== S.attacker && (fortSide(S, t.ty) < 0 || onWall(S, t.tx, t.ty)) && fortSide(S, from.ty) > 0) dmg *= GATE.cover - FORT.works.wall * (S.works.wall || 0); if (atHome(S, from)) dmg *= 1 + GATE.home; else if (atHome(S, t)) dmg /= 1 + GATE.home; }
   { const real = Math.min(dmg, t.hp); rp(t).t += real; if (opposed) rp(from).d += real; }
   t.hp -= dmg; t.flash = 0.12; t.lastHurt = S.t;
   if (opposed) gainCombatXp(S, from, 1);
@@ -1025,7 +1030,7 @@ function hitGate(S, u, g, byHand) {   // 닫힌 성문 앞: 공격 측은 성문
   u.gateT = S.t; u.stuck = 0;
   if (u.team !== S.attacker) {
     if (byHand) { if (!(S.t - g.pushT < 0.3)) g.pushAt = S.t; g.pushT = S.t; }
-    if (u.army.mop || u.team === 'player' && (u.order.melee || u.order.type === 'attack') || byHand && S.t - g.pushAt >= GATE.push) return openGate(S, g, false);
+    if (!u.army.relief && (u.army.mop || u.team === 'player' && (u.order.melee || u.order.type === 'attack') || byHand && S.t - g.pushAt >= GATE.push)) return openGate(S, g, false);
   }
   if (u.team !== S.attacker || u.cls === 'cleric') { u.waitT = 0.3; return; }
   const x = clamp(u.x, (g.x0 + 0.5) * TILE, (g.x1 + 0.5) * TILE), y = (g.y0 + 1) * TILE; u.face = Math.atan2(y - u.y, x - u.x); if (u.cdT > 0) return;
@@ -1041,9 +1046,40 @@ function openGate(S, g, broken) {   // broken: 부서지면 다시 닫히지 않
   ring(S, x, y, 90, '#e0b070', 0.6); for (let i = g.x0 - wide; i <= g.x1 + wide; i += 2) S.fx.push({ kind: 'dust', x: tcx(i), y, r: 14, t: 0.7, max: 0.7 });
   if (first) notice(S, S.attacker, S.attacker === 'player' ? '성문을 부쉈습니다! 성 안으로 들어가십시오.' : '성문이 부서졌습니다! 적이 성 안으로 들어옵니다.');
 }
+const inGate = (g, u, pad) => u.tx >= g.x0 - pad && u.tx <= g.x1 + pad;
+const underGate = (S, g) => S.units.filter(u => live(u) && u.team === S.attacker && inGate(g, u, 1) && fortSide(S, u.ty) > 0 && Math.min(Math.abs(u.ty - g.y0), Math.abs(u.ty - g.y0 - 1)) <= 2);   // 성문 바로 앞 두 줄의 공격군
+function dropWhy(S, g, kind) {   // 지금 떨어뜨릴 수 없는 까닭 ('' 이면 된다)
+  if (!g || g.hp <= 0) return '열린 성문'; if (!(S.drops[kind] > 0)) return '다 씀'; if (S.t < (S.dropAt || 0)) return '준비 중';
+  if (!underGate(S, g).length) return '적 없음';
+  return S.units.some(u => live(u) && holds(S, u.army) && onWall(S, u.tx, u.ty) && inGate(g, u, FORT.near)) ? '' : '병사 없음';   // 성벽 위에 병사가 있어야 한다
+}
+const dropGate = (S, kind) => (S.map.gateList || []).map(g => ({ g, why: dropWhy(S, g, kind), n: underGate(S, g).length })).sort((a, b) => !!a.why - !!b.why || (a.g.hp <= 0) - (b.g.hp <= 0) || b.n - a.n)[0];   // 떨어뜨릴 수 있는 성문 가운데 적이 가장 많이 몰린 곳
+function drop(S, g, kind) {
+  if (S.over || dropWhy(S, g, kind)) return false; cur = S; S.drops[kind]--; S.dropAt = S.t + FORT.cool;
+  const x = (g.x0 + g.x1 + 1) / 2 * TILE, y = (S.map.fort[2] > 0 ? g.y0 + 3 : g.y0 - 1) * TILE, w = (g.x1 - g.x0 + 3) * TILE, D = FORT[kind], hit = u => { hurt(S, null, u, u.maxHp * D.dmg * (u.named ? FORT.named : 1)); if (D.stun && live(u)) u.stun = Math.max(u.stun, D.stun * (u.named ? FORT.named : 1)); };
+  text(S, x, y - 60, kind === 'rock' ? '낙석!' : '끓는 기름!', '#ffd34d'); S.fx.push({ kind, x, y, w, t: D.t || 0.8, max: D.t || 0.8 });
+  if (kind === 'rock') S.later.push({ t: 0.35, fn: () => underGate(S, g).forEach(hit) });
+  else for (let t = D.tick; t <= D.t; t += D.tick) S.later.push({ t, fn: () => underGate(S, g).forEach(hit) });
+  return true;
+}
+function manGates(S, dt) {   // 성문 수리와, 사람이 조작하지 않는 수비 측(적·자동 전투)의 낙석·기름
+  for (const g of S.map.gateList || []) {
+    g.crew = 0; if (g.hp <= 0) continue;
+    if (g.hp < g.maxHp * FORT.fix.cap && S.t <= 180) {   // 3분이 지나면 회복처럼 수리도 끝난다 (끝나지 않는 전투를 막는다)
+      g.crew = Math.min(FORT.fix.crew, S.units.filter(u => live(u) && holds(S, u.army) && !(u.range > 0) && u.cls !== 'cleric' && u.category !== 'cavalry' && !retreating(u) && !onWall(S, u.tx, u.ty) && inGate(g, u, 1) && Math.min(Math.abs(u.ty - g.y0), Math.abs(u.ty - g.y0 - 1)) <= 5 && fortSide(S, u.ty) <= 0 && S.t - u.attackT > FORT.fix.rest).length);
+      g.hp = Math.min(g.maxHp * FORT.fix.cap, g.hp + g.crew * FORT.fix.rate * dt);
+    }
+    if (S.attacker === 'player' || S.auto) { const n = S.t < (S.dropAt || 0) ? 0 : underGate(S, g).length; if (n >= FORT.ai) drop(S, g, S.drops.rock > 0 && (n < FORT.ai * 1.5 || !S.drops.oil) ? 'rock' : 'oil'); }
+  }
+  if (S.t >= FORT.relief) {   // 우리 원군: 자동 전투면 바로 나오고, 직접 싸울 때는 '지원'에서 부른다
+    const R = S.armies.filter(A => A.relief && A.team === 'player' && A.state === 'support');
+    if (S.auto) R.forEach(A => deployArmy(S, A)); else if (R.length && !S.reliefSeen) notice(S, 'player', `원군 ${R.length}군단이 도착했습니다. '지원'에서 후방을 누르면 적의 뒤에 나타납니다.`);
+    S.reliefSeen = true;
+  }
+}
 function shutGates(S) {   // 수비 측이 연 성문: 문 앞뒤에 아무도 없고 성 밖에 나간 우리 병사도 없으면 다시 닫는다
   for (const g of S.map.gateList || []) if (g.hp <= 0 && !g.broken) {
-    if (S.units.some(u => live(u) && (u.team !== S.attacker && (u.army.mop || fortSide(S, u.ty) > 0) || u.tx >= g.x0 - 1 && u.tx <= g.x1 + 1 && u.ty >= g.y0 - 2 && u.ty <= g.y0 + 3))) { g.busyT = S.t; continue; }
+    if (S.units.some(u => live(u) && (holds(S, u.army) && (u.army.mop || fortSide(S, u.ty) > 0) || u.tx >= g.x0 - 1 && u.tx <= g.x1 + 1 && u.ty >= g.y0 - 2 && u.ty <= g.y0 + 3))) { g.busyT = S.t; continue; }
     if (S.t - g.busyT < GATE.shut) continue;
     g.hp = g.shutHp; for (const y of [g.y0, g.y0 + 1]) for (let x = g.x0; x <= g.x1; x++) { S.map[ti(x, y)] = ROCK; S.map.gates.set(ti(x, y), g); }
     S.map.breached = S.map.gateList.some(o => o.hp <= 0); for (const v of S.units) v.path = null; text(S, (g.x0 + g.x1 + 1) / 2 * TILE, (g.y0 + 1) * TILE - 50, '성문 닫힘', '#ffd34d');
@@ -1091,9 +1127,8 @@ function stepToward(S, u, gx, gy) {   // 목표 칸 쪽으로 한 칸 내딛는�
 const retreating = u => !!u.order && (u.order.type === 'retreat' || u.order.type === 'flee');   // 후퇴·도주 중: 다른 행동(공격·특수기·마법·이동 입력·집중 공격)을 할 수 없다
 function leave(S, u) {   // 후퇴(아군: 출발 시점에 가까운 위·아래 가장자리로 철수, 쪽은 고정 / 적: 위쪽 가장자리 도주) — 도착하면 필드에서 사라진다
   if (u.team === 'player' && !u.order.side) u.order.side = S.attacker === 'player' && fortSide(S, u.ty) > 0 || u.ty >= MH / 2 ? 1 : -1;   // 성 밖의 공격군은 늘 아래(자기 쪽)로. 쪽은 명령 객체에 저장 → 새 명령이면 다시 정한다
-  const side = u.order.side;   // 되돌리려면 이 줄을 -1 고정으로
-  const gy = u.team === 'player' ? (side < 0 ? 1 : MH - 2) : 1;
-  if (u.team === 'player' ? (side < 0 ? u.ty <= 1 : u.ty >= MH - 2) : u.ty <= 1) {
+  const side = u.team === 'player' ? u.order.side : u.army.relief ? 1 : -1, gy = side < 0 ? 1 : MH - 2;   // 적의 원군은 온 쪽(아래)으로 달아난다
+  if (side < 0 ? u.ty <= 1 : u.ty >= MH - 2) {
     release(S, u); u.out = true; u.moving = false;
     if (u.team === 'player') { u.retreated = true; u.leftT = S.t; u.dying = false; u.hp = u.maxHp; u.mp = u.maxMp; u.order = { type: 'idle' }; text(S, u.x, u.y, u.name + ' 철수', '#cfd3e6'); } else { u.fled = true; S.stats.fled++; }   // 명세 97 §1: HP·MP 만 회복, 피로는 전투 밖(턴 휴식)에서만 푼다
     return;
@@ -1188,7 +1223,7 @@ function blockSlots(A, sgn) {
 function setFormation(A, type) {
   if (!FORMATION_NAME[type]) return false; A.formation = type;
   const list = A.units.some(live) ? A.units.filter(live) : [...A.units];   // 명세 87: 산 병사로만 짠다 (철수한 자리는 뒷줄이 메운다). 아직 아무도 출진하지 않은 지원군은 전원
-  const sgn = A.team === 'player' ? 1 : -1, seat = u => isBack(u) ? u.category === 'archer' ? 4 : 5 : type !== 'guard' && u.isLeader ? 0 : u.category === 'cavalry' ? 3 : 2, blockMap = type === 'block' ? blockSlots({ units: list }, sgn) : null;
+  const sgn = (A.team === 'player') !== !!A.relief ? 1 : -1, seat = u => isBack(u) ? u.category === 'archer' ? 4 : 5 : type !== 'guard' && u.isLeader ? 0 : u.category === 'cavalry' ? 3 : 2, blockMap = type === 'block' ? blockSlots({ units: list }, sgn) : null;
   if (type !== 'block') list.sort((a, b) => seat(a) - seat(b));   // 명세 139: 쐐기는 대장이 맨 앞·기병이 날개, 횡대는 근접 병사가 앞줄(가운데 대장, 양 끝 기병)이고 궁병·군사가 뒷줄, 호위는 궁병·군사가 뒤
   const front = list.filter(u => !isBack(u)).length, spread = i => i % 2 ? -(i + 1) / 2 : i / 2;
   list.forEach((u, i) => {
@@ -1261,16 +1296,16 @@ function formation(S, u, t) {   // 앵커(조작 장수·대장)를 따르는 �
 }
 function initOrg(A, m) { let x = 0, y = 0; for (const u of m) { x += u.tx - u.slot.dx; y += u.ty - u.slot.dy; } A.org = { tx: Math.round(x / m.length), ty: Math.round(y / m.length) }; A.lineT = 0; A.movedT = cur ? cur.t : 0; }   // 기준점 = 병사들 (현재 칸 - 자기 슬롯) 평균
 function fortLimit(S, A, y) {   // 명세 112: 수비 진형은 성벽 뒤에 서고 side 칸 안의 앞에 같은 편 군단이 있으면 세 줄씩 뒤로 물러 선다 (겹치면 자리다툼으로 병사들이 떤다). 공격 진형은 첫 성문이 부서질 때까지 앞 두 줄만 성 안에 자리를 둔다 (그 자리로 가려고 성문을 친다)
-  const F = S.map.fort, hold = A.team !== S.attacker; if (!F || !hold && S.map.breached) return y;
+  const F = S.map.fort, hold = holds(S, A); if (A.relief) return y; if (!F || !hold && S.map.breached) return y;
   const s = F[2], reach = Math.max(...A.units.filter(live).map(u => (hold ? s : -s) * u.slot.dy)), edge = s > 0 ? F[0] - (hold ? 1 : 2) : F[1] + (hold ? 1 : 2);
-  const ahead = hold ? S.armies.filter(B => B !== A && B.team === A.team && B.org && Math.abs(B.org.tx - A.org.tx) < GATE.side && ((B.org.ty - A.org.ty) * s || A.id - B.id) > 0).length : 0, max = edge - (hold ? s : -s) * reach - s * 3 * ahead;
+  const ahead = hold ? S.armies.filter(B => B !== A && B.team === A.team && !B.relief && B.org && Math.abs(B.org.tx - A.org.tx) < GATE.side && ((B.org.ty - A.org.ty) * s || A.id - B.id) > 0).length : 0, max = edge - (hold ? s : -s) * reach - s * 3 * ahead;
   return s > 0 ? hold ? Math.min(y, max) : Math.max(y, max) : hold ? Math.max(y, max) : Math.min(y, max);
 }
 function marchArmies(S) {   // 진형 교전 중인 군단의 기준점: 적과 맞닿으면 멈추고, 병사 60% 가 자리에 있으면 가장 가까운 적 쪽으로 한 칸
   const alive = { player: 0, enemy: 0 }, brawl = { player: 0, enemy: 0 }; for (const u of S.units) if (live(u) || !u.dead && !u.fled && (u.army.state === 'reserve' || u.army.state === 'support' && S.t <= 180)) { alive[u.team]++; if (!isBack(u)) brawl[u.team]++; }   // 아직 오지 않은 예비대·지원군도 센다 — 선발대만 보고 성문을 열고 나가지 않게. 3분이 지나도 부르지 않은 지원군은 안 오는 것으로 본다 (12분을 채우는 판이 있었다)
   if (S.map.fort) { S.map.ground = S.units.some(u => live(u) && u.team !== S.attacker && !onWall(S, u.tx, u.ty)); shutGates(S); }   // ground: 땅에 선 수비병이 있는가
   for (const A of S.armies) {
-    const foe = A.team === 'player' ? 'enemy' : 'player'; const hold = !!S.map.fort && A.team !== S.attacker, late = S.t > 180; A.mop = (!hold || late || S.map.gateList.some(g => g.broken)) && alive[foe] <= Math.max(LINE.mop, Math.floor(alive[A.team] / 6)) || hold && !brawl[foe] && (late || alive[A.team] > alive[foe]);   // 소탕: 남은 적이 3명 이하이거나 우리 수의 1/6 이하 — 진형 자리만 지키다 끝나지 않는 전투를 막는다. 성을 지키는 쪽(hold)은 성문이 부서지기 전에는 적이 적다고 나가지 않고, 근접 적이 하나도 없고 수가 더 많으면 나간다 (명세 126: 성 밖의 궁병에게 맞고만 있지 않게). 3분이 지나면(late) 회복도 줄어드니 나가서 승부를 낸다
+    const foe = A.team === 'player' ? 'enemy' : 'player'; const hold = !!S.map.fort && holds(S, A), late = S.t > 180; A.mop = (!hold || late || S.map.gateList.some(g => g.broken)) && alive[foe] <= Math.max(LINE.mop, Math.floor(alive[A.team] / 6)) || hold && !brawl[foe] && (late || alive[A.team] > alive[foe]);   // 소탕: 남은 적이 3명 이하이거나 우리 수의 1/6 이하 — 진형 자리만 지키다 끝나지 않는 전투를 막는다. 성을 지키는 쪽(hold)은 성문이 부서지기 전에는 적이 적다고 나가지 않고, 근접 적이 하나도 없고 수가 더 많으면 나간다 (명세 126: 성 밖의 궁병에게 맞고만 있지 않게). 3분이 지나면(late) 회복도 줄어드니 나가서 승부를 낸다
     let m = A.units.filter(u => live(u) && inLine(S, u)); if (!m.length) { A.org = null; A.contact = false; continue; }
     if (A.reformT && S.t >= A.reformT) { A.reformT = 0; setFormation(A, A.formation); }
     if (!A.org) initOrg(A, m);
@@ -1281,7 +1316,7 @@ function marchArmies(S) {   // 진형 교전 중인 군단의 기준점: 적과 
     const contact = front.some(u => { const h = lineHome(A, u); return foes.some(e => melee.length ? cheb(h, e) <= 1 || cheb(u, e) <= 1 : Math.hypot(h.tx - e.tx, h.ty - e.ty) * TILE <= u.range * 0.9); });   // 근접 병사가 있으면 근접 접촉, 원거리뿐이면 사거리에서 멈춘다
     A.contact = contact;
     if (S.t - (A.movedT || 0) < LINE.wait && m.filter(u => cheb(u, lineHome(A, u)) <= 1).length < m.length * LINE.gather) continue;   // 모이기를 기다리되 2초 넘게 멈추지는 않는다 (가장자리에 눌린 자리 등으로 영영 못 모이는 교착 방지)
-    const B = (!S.map.fort || A.team === S.attacker) && S.armies.find(B => B !== A && B.team === A.team && B.org && Math.abs(B.org.tx - A.org.tx) < LINE.spread && Math.abs(B.org.ty - A.org.ty) < 3);   // 같은 편 군단과 겹치면 옆으로 비켜 전선을 넓힌다 (겹친 두 진형은 자리 다툼만 하고 절반이 놀았다). 성을 지키는 군단은 비키지 않고 뚫린 곳 뒤로 모인다 (fortLimit) — 모두 성벽 뒤 한 줄이라, 비키면 먼 성문의 군단이 끝내 오지 못한다
+    const B = (!S.map.fort || !holds(S, A)) && S.armies.find(B => B !== A && B.team === A.team && B.org && Math.abs(B.org.tx - A.org.tx) < LINE.spread && Math.abs(B.org.ty - A.org.ty) < 3);   // 같은 편 군단과 겹치면 옆으로 비켜 전선을 넓힌다 (겹친 두 진형은 자리 다툼만 하고 절반이 놀았다). 성을 지키는 군단은 비키지 않고 뚫린 곳 뒤로 모인다 (fortLimit) — 모두 성벽 뒤 한 줄이라, 비키면 먼 성문의 군단이 끝내 오지 못한다
     if (B) { const sx = Math.sign(A.org.tx - B.org.tx) || (A.id < B.id ? -1 : 1), nx = A.org.tx + sx; if (nx > LINE.edge && nx < MW - 1 - LINE.edge) { A.org = { tx: nx, ty: A.org.ty }; A.movedT = S.t; continue; } }
     if (contact && (!melee.length || front.some(u => { const h = lineHome(A, u); return foes.some(e => cheb(h, e) <= 1 || cheb(u, h) <= LINE.reach && cheb(u, e) <= 1); }))) continue;   // 자리 근처의 접전만 군단을 세운다 — 멀리 나간 병사 한 명이 군단 전체를 묶지 않게 (명세 103)
     let t = null, bd = 1e9; for (const e of foes) { const d = Math.hypot(e.tx - A.org.tx, e.ty - A.org.ty); if (d < bd) { bd = d; t = e; } }
@@ -1390,6 +1425,7 @@ function updateUnit(S, u, dt) {
   if (u.maxMp && u.mp < u.maxMp) u.mp = Math.min(u.maxMp, u.mp + 0.6 * dt);
   u.ft = Math.max(0, u.ft - FT.recover * FT.eff / BATTLE_X * dt);
   if (!inWood(S, u)) u.woodAt = null; else { u.woodAt ??= S.t; if (S.t - Math.max(u.woodAt, u.attackT, u.lastHurt || 0) >= WOOD.hide) u.ambushT = S.t + WOOD.keep; }
+  if (u.cls === 'archer' && u.range > 0 && S.map.fort) u.range = U[u.key].range * (onWall(S, u.tx, u.ty) ? FORT.high : 1);
   if (u.stun > 0) { u.stun -= dt; return; }
   promoteIdle(S, u);
   if (u.mv) { advanceMove(S, u, dt); if (u.mv) { if (U[u.key].movingShot && !u.dismounted && u.cdT <= 0) { const t = pickTarget(S, u, u.range / TILE, false); if (t) attack(S, u, t); } return; } }   // 기마궁병만 이동 중 사격, 나머지는 도착 후 행동
@@ -1475,7 +1511,8 @@ function enemyAI(S) {
   const playerRetreating = S.tactics >= 1 && !S.units.some(u => u.team === 'player' && live(u) && !retreating(u)) && S.units.some(u => u.team === 'player' && live(u));   // 플레이어 전원이 후퇴 중이면 지원군을 보류 (AI-B-04)
   for (const A of S.armies) if (A.team === 'enemy' && A.state === 'reserve') {
     if (playerRetreating) continue;
-    if (A.stagedReserve && S.t < A.reserveAt && !S.armies.some(B => B.team === 'enemy' && B !== A && B.routed)) {
+    if (A.relief) { if (S.t < FORT.relief && field) continue; }   // 원군은 정한 시각에. 성안의 군사가 모두 쓰러졌으면 바로
+    else if (A.stagedReserve && S.t < A.reserveAt && !S.armies.some(B => B.team === 'enemy' && B !== A && B.routed)) {
       const early = S.tactics >= 1 && (field < S.enemyInit * 0.6 || S.armies.some(B => B.team === 'enemy' && B.leader && live(B.leader) && S.units.some(p => p.team === 'player' && live(p) && dist(B.leader, p) <= 8 * TILE)));   // 필드 병력이 60% 미만이거나 플레이어가 군단장 8칸 안이면 시간표보다 일찍 투입
       if (!early) continue;
     }
@@ -1527,7 +1564,7 @@ function checkEnd(S) {
 }
 function step(S, dt) {
   if (S.over) return;
-  cur = S; S.t += dt; enemyAI(S); commanderDialogue(S); formAI(S); flankArmies(S); marchArmies(S);
+  cur = S; S.t += dt; enemyAI(S); commanderDialogue(S); formAI(S); flankArmies(S); marchArmies(S); if (S.map.fort) manGates(S, dt);
   for (const k of ['player', 'enemy']) { if (S.lock[k] > 0) S.lock[k] -= dt; if (S.lockAI[k] > 0) S.lockAI[k] -= dt; }
   for (const A of S.armies) if (A.team === 'player' && (!A.ctrl || !live(A.ctrl))) setCtrl(S, A, A.units.find(live));   // 조작 캐릭터가 쓰러지거나 철수하면 다음 캐릭터로
   const order = S.units.filter(live); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(S.rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
@@ -1633,13 +1670,18 @@ const redeployWait = (S, u) => Math.max(0, (u.leftT ?? 0) + REDEPLOY_COOL - S.t)
 function recall(S, u, quiet = false, directCtrl = u.army.ctrl, redeploy = false) {   // 아직 참전하지 않은 지원군, 또는 (redeploy) 철수 후 15초가 지난 유닛이 출진한다 (와리가리, 명세 97 §1)
   if (!u.out || u.fled || u.dead || u.team !== 'player') return false;
   if (u.retreated && (!redeploy || redeployWait(S, u) > 0)) return false;
-  for (const txs of [RECALL_X.slice(0, 6), RECALL_X.slice(6)]) for (const ty of [58, 59, 60, 57, 61, 56]) for (const tx of txs) {   // 출진 구역: 중앙에서 좌우로 퍼지며 줄 맞춰 채운다 (본대가 있으면 그 옆으로 비켜 선다)
+  for (const txs of [RECALL_X.slice(0, 6), RECALL_X.slice(6)]) for (const row of [58, 59, 60, 57, 61, 56]) for (const tx of txs) { const ty = u.army.relief ? MH - 1 - row : row;   // 출진 구역: 중앙에서 좌우로 퍼지며 줄 맞춰 채운다 (본대가 있으면 그 옆으로 비켜 선다)
     if (okTile(S, tx, ty) && !S.occ[ti(tx, ty)]) { u.tx = tx; u.ty = ty; u.x = tcx(tx); u.y = tcy(ty); S.occ[ti(tx, ty)] = u.id; u.out = false; u.retreated = false; u.order = u === directCtrl ? { type: 'stop' } : { type: u.army.order, melee: u.army.order === 'charge' }; u.path = null; if (u === (directCtrl || u.army.leader)) text(S, u.x, u.y - 40, u.army.name + ' 출진', '#7dff9a'); if (!quiet) notice(S, 'player', '아군 ' + u.name + ' 참전!'); return true; }
   }
   return false;
 }
+const reliefWait = (S, A) => A.relief && A.state === 'support' && S.units.some(u => live(u) && u.team === A.team) ? Math.max(0, FORT.relief - S.t) : 0;   // 원군이 닿기까지 남은 초. 성을 지키던 군사가 모두 쓰러졌으면 바로 온다
+function enterCity(S, A, ctrl) {   // 원군이 될 우리 군단을 뒤로 돌리지 않고 바로 성 안으로 들인다
+  if (!A.relief || A.state !== 'support') return 0; A.relief = false; setFormation(A, A.formation);
+  const n = deployArmy(S, A, ctrl, true); if (!n) { A.relief = true; setFormation(A, A.formation); } return n;
+}
 function deployArmy(S, A, directCtrl = A.ctrl, quiet = false, redeploy = false) {   // redeploy: 철수한 유닛 재출진 — 이미 전장에 있는 군단원의 명령은 건드리지 않는다
-  let count = 0;
+  let count = 0; if (reliefWait(S, A) > 0) return 0;
   if (A.team === 'player') {
     const rested = A.hungry || 0;
     if (redeploy && A.order === 'retreat') A.order = 'idle';   // 후퇴 명령으로 빠진 군단이 다시 나오자마자 또 후퇴하지 않게
@@ -1656,14 +1698,15 @@ function deployArmy(S, A, directCtrl = A.ctrl, quiet = false, redeploy = false) 
     for (const u of A.units) {
       if (!u.out || u.dead || u.fled) continue;
       for (let k = 0; k < 120; k++) {
-        const ty = 3 + Math.floor(S.rnd() * 4), tx = 3 + Math.floor(S.rnd() * (MW - 6));
+        const row = 3 + Math.floor(S.rnd() * 4), ty = A.relief ? MH - 1 - row : row, tx = 3 + Math.floor(S.rnd() * (MW - 6));
         if (!okTile(S, tx, ty) || S.occ[ti(tx, ty)]) continue;
         u.tx = tx; u.ty = ty; u.x = tcx(tx); u.y = tcy(ty); S.occ[ti(tx, ty)] = u.id; u.out = false; u.reserve = false; u.order = { type: 'charge' }; u.path = null; count++; break;
       }
     }
     if (count) { A.state = 'advance'; setFormation(A, A.formation); }
   }
-  if (count && !quiet) notice(S, A.team, (A.team === 'player' ? '아군 ' : '적 ') + A.name + '가 참전했습니다.');
+  if (count && A.relief) { if (A.team === 'enemy' || S.auto) notice(S, A.team, `${A.team === 'player' ? '아군' : '적'} 원군 ${A.name}이(가) ${A.team === 'player' ? '적의' : '우리'} 뒤에 나타났습니다!`); }
+  else if (count && !quiet) notice(S, A.team, (A.team === 'player' ? '아군 ' : '적 ') + A.name + '가 참전했습니다.');
   return count;
 }
 function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이까지) 클릭된 유닛
@@ -1672,6 +1715,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { HIT_AT, SWING, SKILL, hurt, anchorOf, WOUND, woundRoll, midOf, FORM, formEdge, BRACE, braceOf, WOOD, inWood, FLANK, canFlank, facing, flankOrder, HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, WALL, height, okTile, diagOk, openGate, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, surrender, unitRetreat, skillPct, GROW, GROW_LV, HERO_GROW, growTree, growNodes, growDesc, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { HIT_AT, SWING, SKILL, hurt, anchorOf, WOUND, woundRoll, midOf, FORM, formEdge, BRACE, braceOf, WOOD, inWood, FLANK, canFlank, facing, flankOrder, HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, FORT, drop, dropGate, reliefWait, enterCity, holds, WALL, height, okTile, diagOk, openGate, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, surrender, unitRetreat, skillPct, GROW, GROW_LV, HERO_GROW, growTree, growNodes, growDesc, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
