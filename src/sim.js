@@ -834,11 +834,16 @@ function healTo(from, t, amt) { const was = t.hp; t.hp = Math.min(t.maxHp, t.hp 
 const SIDE_MUL = [1, 1.25, 1.5], SIDE_NAME = ['', '측면', '후면'], SIDE_COS = Math.cos(Math.PI * 3 / 8);
 const sideOf = (t, ang) => { const c = Math.cos(t.face - ang); return c > SIDE_COS ? 0 : c < -SIDE_COS ? 2 : 1; };   // ang: 맞는 쪽에서 본 공격이 온 방향
 // ---------- 전술 (명세 137, 모두 설계값) ----------
-// 진형: 쐐기 > 횡대 > 호위 > 쐐기 로 물린다(edge: 유리하면 주는 피해 ×, 불리하면 ÷). melee·far: 근접·원거리가 주는 피해, take·takeFar: 받는 피해. set: 바꾼 뒤 효과가 없는 초. 기본진과 난전(돌격 명령)은 유불리가 없다
-const FORM = { edge: 1.05, set: 4, beats: { wedge: 'line', line: 'guard', guard: 'wedge' }, melee: { line: 0.95, wedge: 1.08, guard: 0.92 }, far: { line: 1.12, guard: 0.92 }, take: { guard: 0.9 }, takeFar: { wedge: 1.12 } };
-const formOf = (S, u) => u.order.melee || S.t < (u.army.formAt || 0) ? 'block' : u.army.formation;
+// 진형 (명세 137·139): 쐐기 > 횡대 > 호위 > 쐐기 로 물린다(edge: 유리하면 주는 피해 ×, 불리하면 ÷). melee·far: 근접·원거리가 주는 피해, take·takeFar: 받는 피해. rush: 쐐기가 맞붙은 뒤 time 초 동안 근접 피해 ×mul (calm 초 동안 근접전이 없었으면 다시 센다). wrap: 횡대의 측면·후면 공격. set: 바꾼 뒤 효과가 없는 초, 그동안 받는 피해 ×open. 기본진은 유불리가 없고, 난전(돌격 명령)에서는 쐐기만 유지된다
+const FORM = { edge: 1.1, set: 4, open: 1.15, rush: { mul: 1.4, time: 8, calm: 6 }, wrap: 1.1, beats: { wedge: 'line', line: 'guard', guard: 'wedge' }, melee: { line: 0.95, guard: 0.92 }, far: { line: 1.12, guard: 0.92 }, take: { guard: 0.88 }, takeFar: { wedge: 1.08 } };
+const formOf = (S, u) => u.order.melee && u.army.formation !== 'wedge' || S.t < (u.army.formAt || 0) ? 'block' : u.army.formation;
 const formEdge = (a, b) => FORM.beats[a] === b ? 1 : FORM.beats[b] === a ? -1 : 0;
-function formMul(S, from, t) { const a = formOf(S, from), b = formOf(S, t), far = from.range > 0; return FORM.edge ** formEdge(a, b) * ((far ? FORM.far : FORM.melee)[a] || 1) * (FORM.take[b] || 1) * (far && FORM.takeFar[b] || 1); }
+const rushing = (S, A) => S.t - A.clashT < FORM.rush.time;
+function formMul(S, from, t, side) {
+  const a = formOf(S, from), b = formOf(S, t), far = from.range > 0;
+  if (!far) for (const A of [from.army, t.army]) { if (!(S.t - A.clashed < FORM.rush.calm)) A.clashT = S.t; A.clashed = S.t; }
+  return FORM.edge ** formEdge(a, b) * ((far ? FORM.far : FORM.melee)[a] || 1) * (a === 'wedge' && !far && rushing(S, from.army) ? FORM.rush.mul : 1) * (a === 'line' && side ? FORM.wrap : 1) * (FORM.take[b] || 1) * (far && FORM.takeFar[b] || 1) * (S.t < (t.army.formAt || 0) ? FORM.open : 1);
+}
 // 방어 태세(정지 명령): 제자리에 선 시간만큼 정면·측면 피해가 준다. 화살·술법에는 far 배만, 후면에는 없다
 const BRACE = { cut: 0.4, time: 3, far: 0.5, reach: 3 };
 const braceOf = (S, u) => u.order.type !== 'stop' || u.army.order !== 'stop' || u.mv ? 0 : clamp((S.t - Math.max(u.movedAt || 0, u.army.orderT || 0)) / BRACE.time, 0, 1);
@@ -850,7 +855,7 @@ const atHome = (S, u) => !!S.map.gateList && u.team !== S.attacker && fortSide(S
 function hurt(S, from, t, dmg, side = 0) {
   if (!live(t) || dmg <= 0) return;
   const opposed = from && from.team !== t.team, tier = opposed ? matchup(from.category, t.category) : 0;
-  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t) * SIDE_MUL[side] * formMul(S, from, t); if (side < 2) dmg *= 1 - BRACE.cut * braceOf(S, t) * (from.range > 0 ? BRACE.far : 1); if (S.t < from.flankHit) dmg *= FLANK.hit; if (S.t <= from.ambushT) { dmg *= WOOD.ambush; from.ambushT = 0; text(S, from.x, from.y - from.r * 4, '기습!', '#ffd34d', 'buff'); } if (t.team !== S.attacker && (fortSide(S, t.ty) < 0 || onWall(S, t.tx, t.ty)) && fortSide(S, from.ty) > 0) dmg *= GATE.cover; if (atHome(S, from)) dmg *= 1 + GATE.home; else if (atHome(S, t)) dmg /= 1 + GATE.home; }
+  if (opposed) { const m = classMultiplier(from.category, t.category); dmg *= (m > 1 ? m * MATCHUP_BONUS : m) * growHit(from, t) * SIDE_MUL[side] * formMul(S, from, t, side); if (side < 2) dmg *= 1 - BRACE.cut * braceOf(S, t) * (from.range > 0 ? BRACE.far : 1); if (S.t < from.flankHit) dmg *= FLANK.hit; if (S.t <= from.ambushT) { dmg *= WOOD.ambush; from.ambushT = 0; text(S, from.x, from.y - from.r * 4, '기습!', '#ffd34d', 'buff'); } if (t.team !== S.attacker && (fortSide(S, t.ty) < 0 || onWall(S, t.tx, t.ty)) && fortSide(S, from.ty) > 0) dmg *= GATE.cover; if (atHome(S, from)) dmg *= 1 + GATE.home; else if (atHome(S, t)) dmg /= 1 + GATE.home; }
   { const real = Math.min(dmg, t.hp); rp(t).t += real; if (opposed) rp(from).d += real; }
   t.hp -= dmg; t.flash = 0.12; t.lastHurt = S.t;
   if (opposed) gainCombatXp(S, from, 1);
@@ -972,8 +977,9 @@ function beginStep(S, u, nx, ny, dur) {   // 다음 칸을 즉시 점유하고, 
   u.mv = { fx: u.x, fy: u.y, nx, ny, t: 0, dur: dur || stepDur(S, u, nx, ny) };
   S.occ[ti(nx, ny)] = u.id; if (!u.knockQ) u.face = Math.atan2(ny - u.ty, nx - u.tx); u.stuck = 0; u.movedAt = S.t; tire(u, 'step');
 }
+const rooted = (S, u) => u.category === 'spear' || formOf(S, u) === 'guard';   // 창병과 호위 진형은 밀리지 않는다
 function knockBack(S, u, dx, dy, tiles) {
-  if (!live(u) || u.knockQ || u.category === 'spear') return 0;
+  if (!live(u) || u.knockQ || rooted(S, u)) return 0;
   const q = []; let x = u.tx, y = u.ty;
   while (q.length < tiles) { const nx = x + dx, ny = y + dy; if (!okTile(S, nx, ny) || S.occ[ti(nx, ny)] || !diagOk(S, x, y, dx, dy)) break; q.push({ tx: nx, ty: ny }); x = nx; y = ny; }
   if (q.length) { u.path = null; u.knockQ = q; }
@@ -984,7 +990,7 @@ function pushDashLine(S, first, dx, dy, max) {   // 연속 적은 최대 3명만
   max = Math.min(max, DASH_CHAIN_MAX);
   const line = []; let x = first.tx, y = first.ty;
   while (line.length < max) {
-    const e = S.units[S.occ[ti(x, y)] - 1]; if (!e || !live(e) || e.team !== first.team || e.category === 'spear' || e.mv || e.knockQ) return null;
+    const e = S.units[S.occ[ti(x, y)] - 1]; if (!e || !live(e) || e.team !== first.team || rooted(S, e) || e.mv || e.knockQ) return null;
     line.push(e); const nx = x + dx, ny = y + dy; if (!okTile(S, nx, ny) || !diagOk(S, x, y, dx, dy)) return null;
     if (!S.occ[ti(nx, ny)]) break; x = nx; y = ny;
   }
@@ -1166,10 +1172,12 @@ function blockSlots(A, sgn) {
 }
 function setFormation(A, type) {
   if (!FORMATION_NAME[type]) return false; A.formation = type;
-  const list = A.units.some(live) ? A.units.filter(live) : A.units;   // 명세 87: 산 병사로만 짠다 (철수한 자리는 뒷줄이 메운다). 아직 아무도 출진하지 않은 지원군은 전원
-  const sgn = A.team === 'player' ? 1 : -1, mid = Math.floor((list.length - 1) / 2), blockMap = type === 'block' ? blockSlots({ units: list }, sgn) : null;
+  const list = A.units.some(live) ? A.units.filter(live) : [...A.units];   // 명세 87: 산 병사로만 짠다 (철수한 자리는 뒷줄이 메운다). 아직 아무도 출진하지 않은 지원군은 전원
+  const sgn = A.team === 'player' ? 1 : -1, seat = u => isBack(u) ? u.category === 'archer' ? 4 : 5 : type !== 'guard' && u.isLeader ? 0 : u.category === 'cavalry' ? 3 : 2, blockMap = type === 'block' ? blockSlots({ units: list }, sgn) : null;
+  if (type !== 'block') list.sort((a, b) => seat(a) - seat(b));   // 명세 139: 쐐기는 대장이 맨 앞·기병이 날개, 횡대는 근접 병사가 앞줄(가운데 대장, 양 끝 기병)이고 궁병·군사가 뒷줄, 호위는 궁병·군사가 뒤
+  const front = list.filter(u => !isBack(u)).length, spread = i => i % 2 ? -(i + 1) / 2 : i / 2;
   list.forEach((u, i) => {
-    if (type === 'line') u.slot = { dx: i - mid, dy: 0 };
+    if (type === 'line') u.slot = i < front || !front ? { dx: spread(i), dy: 0 } : { dx: spread(i - front), dy: sgn };
     else if (type === 'wedge') { const row = Math.ceil(i / 2); u.slot = { dx: i ? (i % 2 ? -row : row) : 0, dy: sgn * row }; }
     else if (type === 'guard') { const n0 = list.filter(v => !v.isLeader).indexOf(u), n = n0 + (n0 >= 5 && list.some(v => v.isLeader) ? 1 : 0); u.slot = u.isLeader ? { dx: 0, dy: sgn } : { dx: (n % 4) - 1, dy: sgn * Math.floor(n / 4) }; }
     else u.slot = blockMap.get(u);   // 기본: 병과별 배치
@@ -1470,15 +1478,15 @@ function enemyAI(S) {
     if (go) { A.state = 'advance'; if (S.t >= 1) notice(S, 'enemy', '적 ' + A.name + '가 참전했습니다.'); if (ref) text(S, ref.x, ref.y - 70, A.name + ' 진격!', '#ff5a4a'); }
   }
 }
-// 진형 고르기 (명세 137): 적·동맹과, 자동 전투에서 플레이어가 진형을 정하지 않은 군단(A.formSet 없음). 접전 전에만 바꾼다. 처음에는 제 편성에 맞게, 다음부터는 절반의 확률로 마주 선 군단을 이기는 진형으로
+// 진형 고르기 (명세 137): 적·동맹과, 자동 전투에서 플레이어가 진형을 정하지 않은 군단(A.formSet 없음). 처음에는 제 편성에 맞게, 다음부터는 절반의 확률로 마주 선 군단을 이기는 진형으로. 싸우는 중에도 바꾸지만 절반만큼 드물다
 const COUNTER = { line: 'wedge', guard: 'line', wedge: 'guard' };
 function formAI(S) {
   for (const A of S.armies) {
     if (A.formSeen !== A.formation) { A.formAt = A.formSeen ? S.t + FORM.set : 0; A.formSeen = A.formation; }
-    if (S.tactics < 1 || A.contact || S.t < (A.formT || 0) || A.team === 'player' && !A.ally && (!S.auto || A.formSet)) continue;
+    if (S.tactics < 1 || S.t < (A.formT || 0) || A.team === 'player' && !A.ally && (!S.auto || A.formSet)) continue;
     const m = A.units.filter(live); if (m.length < 4 || A.state === 'wait') continue;
     const foe = facing(S, A), was = A.formation, far = m.filter(u => u.range > 0).length / m.length, want = A.formT == null ? far >= 0.4 ? 'line' : S.rnd() < 0.5 ? 'wedge' : 'guard' : foe && COUNTER[foe.formation] && S.rnd() < 0.5 ? COUNTER[foe.formation] : was;
-    A.formT = S.t + 12 + S.rnd() * 8; if (want !== was) setFormation(A, want);
+    A.formT = S.t + (12 + S.rnd() * 8) * (A.contact ? 2 : 1); if (want !== was) { setFormation(A, want); if (foe && S.t > 1) { const u = anchorOf(A); if (u) text(S, u.x, u.y - 70, FORMATION_NAME[want] + ' 진형!', A.team === 'enemy' ? '#ff9a5a' : '#9ad0ff', 'buff'); } }
   }
 }
 function commanderDialogue(S) {
@@ -1648,6 +1656,6 @@ function unitAt(S, wx, wy, team) {   // 월드 좌표에서 (몸+머리 높이�
   return best;
 }
 
-return { hurt, WOUND, woundRoll, midOf, FORM, formEdge, BRACE, braceOf, WOOD, inWood, FLANK, canFlank, facing, flankOrder, HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, surrender, unitRetreat, skillPct, GROW, GROW_LV, HERO_GROW, growTree, growNodes, growDesc, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
+return { hurt, anchorOf, WOUND, woundRoll, midOf, FORM, formEdge, BRACE, braceOf, WOOD, inWood, FLANK, canFlank, facing, flankOrder, HP_X, HERO_X, BATTLE_X, BATTLE_LIMIT, GATE, arrowHit, tire, FT, TEMPER, leadOf, REDEPLOY_COOL, SHIELD_SIDE, SIDE_MUL, sideOf, redeployWait, switchClass, itemText, SHIELD_ARROW_EVADE, ARROW_FALLOFF, HP_SCALE, MAX_LEVEL, spellPower, AIDEF, pickTarget, die, surrender, unitRetreat, skillPct, GROW, GROW_LV, HERO_GROW, growTree, growNodes, growDesc, AURAS, aurasOf, addBuff, effectiveFt, AURA_RANGE, XP_NEED, levelStats, trainGain, MILESTONES, GRADE_GROWTH, gainXp, MILESTONE_SCALE, grantMilestones, gradeGrowth, SOLDIER_GRADE, SOLDIER_GRADE_COLOR, GRADE_PATTERN, soldierTier, soldierGradeAt, validGrade, GRADE, GRADE_MUL, ITEMS, ITEM_STATS, itemBase, unitCategory, ROLE_CAPTAIN, roleOf, ROLE_GROWTH, ROLE_AUX, unitSubclass, combatStat, MATCHUP_BONUS, RETREAT_HP, RETREAT_CORPS_HP, baseMaxHp, statPower, unitStats, unitPower, corpsPower, battlePower, POWER_W, CAPTAIN, ELITE, CLONES, stepToward, prof, fatigueMultiplier: ftMul, TILE, MW, MH, WW, WH, U, CLS_NAME, CATEGORY_NAME, FORMATION_NAME, SPELL, SPECIAL, ARMIES, ARMY_MAX, matchup, classMultiplier, createBattle, step, setCtrl, setFormation, setAuto, control, action, selectSpell, skills, armyOrder, focus, castSpell, useSpecial, recall, deployArmy, unitAt, live, ti };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;

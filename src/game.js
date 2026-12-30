@@ -15,7 +15,7 @@ const MAX_SIM_STEPS = 12;   // 느린 프레임에서 배속 연산이 한꺼번
 const DIRS = { Numpad7: [-1, -1], Numpad8: [0, -1], Numpad9: [1, -1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad1: [-1, 1], Numpad2: [0, 1], Numpad3: [1, 1], KeyQ: [-1, -1], KeyW: [0, -1], KeyE: [1, -1], KeyA: [-1, 0], KeyD: [1, 0], KeyZ: [-1, 1], KeyS: [0, 1], KeyC: [1, 1] };
 const PAD = [[7, -1, -1, '↖'], [8, 0, -1, '↑'], [9, 1, -1, '↗'], [4, -1, 0, '←'], [5, 0, 0, '행동'], [6, 1, 0, '→'], [1, -1, 1, '↙'], [2, 0, 1, '↓'], [3, 1, 1, '↘']];   // 보조키 윈도우: 숫자패드 배열
 
-let S = null, terrain = null, state = 'title', T = 0, overAt = 0, paused = false, menuOpen = false, supportOpen = false, titleNotice = '';
+let S = null, terrain = null, state = 'title', T = 0, overAt = 0, paused = false, menuOpen = false, supportOpen = false, formOpen = false, titleNotice = '';
 // 원정 지도는 퍼스트퀸4 방식의 거점 이동용 최소 흐름이다. 전투 규칙·편성은 기존 Sim 전투를 그대로 쓴다.
 // 명세84: 도시48·관문6 (12주). 명세73 의 북동부 18거점 좌표는 (+800,+200) 이동. [번호,id,이름,주,세력,x,y,지형,Lv,등급,양방향 연결].
 // 명세85: 소유는 191년 10월(삼국지14 PK「二袁の思惑」구도). 7세력 밖 군벌·공백지는 '독립'(INDEP) 도시, 여포 하비는 설계 타협.
@@ -731,7 +731,7 @@ function startBattle(stage) {
   if (S.map.gateList) S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: `${campaign.invasion ? '' : '적 '}${HOME_TEXT} (성안·성벽 위에 있을 때)` }, { type: 'notice', team: 'player', text: campaign.invasion ? '성벽 위에서는 덜 다칩니다 (기병 제외) · 성문은 돌격을 명령하거나 밀면 열립니다' : '닫힌 성문은 돌격하면 부숩니다 · 성벽 너머로 쏘면 피해가 절반입니다' });
   S.events.splice(S.events.length - 1, 0, { type: 'notice', team: 'player', text: eatText });
   { const start = S.events.filter(e => e.type === 'notice'); if (start.length) S.events = [{ type: 'notice', team: start.some(e => e.team === 'enemy') ? 'enemy' : 'player', title: '전투 시작', lines: [start[start.length - 1], ...start.slice(0, -1)].map(e => e.text) }, ...S.events.filter(e => e.type !== 'notice')]; }   // 시작 알림(전장 정보·수비군·동맹 참전)을 한 장으로 묶어 여러 번 누르지 않게 한다 — 전장 정보를 맨 위에
-  mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = tutorialSeen ? -1 : 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
+  mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = formOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = tutorialSeen ? -1 : 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
   layout(); snapCam(); saveCampaign();
   return true;
 }
@@ -765,7 +765,7 @@ function startTutorialBattle(retry = false, seed = (Date.now() % 100000) + 1) { 
   const players = rosterArmies().filter(a => !a.support);   // 활성 군단(roster[0]) 만 — rosterArmies 는 battle=null 이면 다른 군단을 지원군으로 넣는다
   S = Sim.createBattle(seed, { armies: players.concat(tutorialEnemies(players)), mapSeed: 7, theme: 'plains', wideRiver: false, routChance: 0, tactics: 0, retreatScale: 0, surrenderSlots: 0 }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE, S.theme);
   campaign.battle = null; campaign.invasion = false; capturedOnWin = false;
-  mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
+  mapFx = null; state = 'play'; overAt = 0; paused = false; menuOpen = false; supportOpen = formOpen = false; unitListOpen = false; selectMode = false; selTarget = null; tutorialStep = 0; armyIdx = 0; marks = []; speedIdx = 0; dirStack = []; padPtrs.clear(); stick = null; padDir = null;
   layout(); snapCam(); return true;
 }
 function finishTutorialBattle() {   // 승리 뒤: 연습 상태를 정리하고 새 게임 직후와 같은 전략 화면으로 (전략 튜토리얼은 처음일 때만 이어서)
@@ -2186,7 +2186,7 @@ function finishBattle() {
   const turnEncounter = campaign.pendingEncounter; applyBattleResults(); const active = roster[campaign.corps], lostHome = S && S.over !== 'win' && campaign.invasion && campaign.battle && campaign.battle.id === playerCapital();
   if (S && campaign.battle && isField(campaign.battle)) finishField(S.over === 'win'); else finishCity(active);
   if (lostHome) { defeatCampaign(`${stageById(playerCapital()).name} 방어에 실패하여 원정에 패배했습니다.`); return; }
-  campaign.at = active.at; campaign.destination = active.target; campaign.from = null; campaign.battle = null; campaign.invasion = false; capturedOnWin = false; S = null; state = 'map'; overAt = 0; menuOpen = false; supportOpen = false; unitListOpen = false; selectMode = false; centerMap();
+  campaign.at = active.at; campaign.destination = active.target; campaign.from = null; campaign.battle = null; campaign.invasion = false; capturedOnWin = false; S = null; state = 'map'; overAt = 0; menuOpen = false; supportOpen = formOpen = false; unitListOpen = false; selectMode = false; centerMap();
   if (completeCampaignIfWon()) return;
   if (turnEncounter) finishMovementStep(); else saveCampaign();
 }
@@ -2373,7 +2373,13 @@ function drawUnitStatus({u,x,y,head,top,ally,mine,other},occupied,minNamePx) {
     if(skill)bar(bx,top+(mp?8:5),w,2.5,1-Math.max(0,u.spT)/skill.cd,u.spT<=0?COLORS.gold:'#c7822f');
   }
   if (mine || other) { ctx.fillStyle = mine ? COLORS.gold : COLORS.ally; ctx.beginPath(); ctx.moveTo(x - 7, top - 14); ctx.lineTo(x + 7, top - 14); ctx.lineTo(x, top - 4); ctx.closePath(); ctx.fill(); }
-  if ((u.named && !Sim.U[u.key].synthetic) || u.isLeader) {
+  const named = (u.named && !Sim.U[u.key].synthetic) || u.isLeader, form = u.army.formation;
+  if (!ally && form !== 'block' && u === Sim.anchorOf(u.army)) {   // 명세 139: 적 군단의 진형. 초록 = 지금 우리 진형이 유리, 빨강 = 불리, 흐림 = 바꾸는 중
+    const pixels = Math.max(Math.round(12 * FS / wz), minNamePx), ry = Math.ceil(pixels / 2), ty = top - ry - 3 - (named ? pixels + 1 : 0), v = Sim.formEdge(army().formation, form), busy = S.t < (u.army.formAt || 0);
+    occupied.push({ x, y: ty, rx: pixels + 2, ry, name: true });
+    label(FORMATION_NAME[form] + (busy ? '…' : ''), x, ty, pixels * wz / FS, busy ? COLORS.silver2 : v > 0 ? COLORS.heal : v < 0 ? COLORS.danger : COLORS.silver, 'center');
+  }
+  if (named) {
     const current = u.named ? (ally ? COLORS.goldSel : '#ff9a8a') : ally ? COLORS.silver : '#ffb0a0';
     // label은 월드 줌을 나누고 반올림한다. 먼저 화면 기준 하한을 월드 픽셀로 올림한다.
     const pixels=Math.max(Math.round(12*FS/wz),minNamePx);
@@ -2590,7 +2596,7 @@ function drawTable() {
   if (!compact) names.forEach((r, i) => label(r, 10, dataY + 12 + i * rh, 15, COLORS.silver2));
   panel(LEFT_W + 1, y0 + 2, VPW - 2, tblH - 4, UI_STYLE.border, 2, UI_STYLE.glass);
   // 머리줄: 진형 · 행동지침 · 군단 전환 · 지원 · 전투력 (명세 75)
-  button('form:' + A.id, 154, hy, 84, 30, '진형 ' + FORMATION_NAME[A.formation], false, 14);
+  button('form:' + A.id, 154, hy, 84, 30, '진형 ' + FORMATION_NAME[A.formation] + formMark(formVs(A)), formOpen, 14);
   [['idle', '자유', 244], ['stop', '방어', 322], ['charge', '돌격', 400], ['retreat', '후퇴', 478]].forEach(([id, title, x]) => button('order:' + A.id + ':' + id, x, hy, 74, 30, title, A.order === id, 14));
   button('armyT', 576, hy, 118, 30, '군단 전환', false, 14, {off:activePlayerArmies().length < 2});
   button('cmd:support', 698, hy, 118, 30, `지원 ${supportCount()}`, supportOpen, 14, {off:!supportCount()});
@@ -2626,7 +2632,7 @@ function drawToolbarMobile() {   // 하단 한 줄 (버튼 13개 × 86px): 군�
   panel(0, y0 - 4, VW, TOUCH + 8, UI_STYLE.border, 1, UI_STYLE.glass);
   mobBtn2('armyT', X[0], y0, '군단', '전환', false, activePlayerArmies().length < 2);
   mobBtn2('cmd:support', X[1], y0, '지원', String(n), supportOpen, !n);
-  button('form:' + A.id, X[2], y0, TOUCH, TOUCH, FORMATION_NAME[A.formation], false, 15); label('진형', X[2] + TOUCH / 2, y0 + 16, 11, COLORS.silver2, 'center');
+  button('form:' + A.id, X[2], y0, TOUCH, TOUCH, FORMATION_NAME[A.formation] + formMark(formVs(A)), formOpen, 15); label('진형', X[2] + TOUCH / 2, y0 + 16, 11, COLORS.silver2, 'center');
   ORDERS.forEach(([id, title], k) => button('order:' + A.id + ':' + id, X[3 + k], y0, TOUCH, TOUCH, title, A.order === id, 16));
   if (Sim.canFlank(S) && !tutorialBattle) [['left', '◀', 916], ['right', '▶', 1016]].forEach(([id, mark, x]) => mobBtn2('order:' + A.id + ':' + id, x, y0 - TOUCH - 10, mark, '우회', A.order === id, false));   // 명세 137: 들판 전투에서만, 술법 버튼 아래에
   // 같은 크기의 터치 영역을 두고 행동 지침 사이에 24px 여백을 확보한다.
@@ -2941,19 +2947,19 @@ function finishTutorial() {
   try { localStorage.setItem('sgsp-tutorial', '1'); } catch (e) { /* 무시 */ }
 }
 const HAMMER_TIP = ['망치와 모루', '보병이 앞에서 적을 붙잡고(모루), 기병이 옆이나 뒤를 칩니다(망치).', `측면 공격은 피해 ×${Sim.SIDE_MUL[1]}, 후면 공격은 ×${Sim.SIDE_MUL[2]}입니다. 술법은 방향을 가리지 않습니다.`];
-const TACTIC_TIP = ['진형 · 방어 · 우회 · 숲', '쐐기는 횡대에, 횡대는 호위에, 호위는 쐐기에 강합니다. 방어는 버틸수록 단단합니다.', '우회는 적의 옆을 칩니다. 숲은 화살·돌진을 막고, 숨었다 치면 강합니다.'];
+const TACTIC_TIP = ['진형 · 방어 · 우회 · 숲', '쐐기는 횡대에, 횡대는 호위에, 호위는 쐐기에 강합니다. 적의 머리 위에 진형이 보입니다.', '방어는 버틸수록 단단하고, 우회는 적의 옆을 칩니다. 숲은 화살·돌진을 막습니다.'];
 function drawTutorial() {
   const pages = mobile ? [
     ['이동과 카메라', '전장 왼쪽을 누른 채 끌면 가상패드가 생기고, 손을 떼면 멈춥니다.', '끌지 않고 짧게 터치만 하면 그 자리의 장수 정보가 나옵니다.'],
     ['공격과 기술', '오른쪽 행동 버튼으로 특수기·술법을 사용합니다. 버튼 아래 숫자는 남은 쿨타임입니다.', '술법은 행동 버튼 왼쪽의 스킬 버튼을 눌러 바로 씁니다.'],
-    ['부대 지휘', '오른쪽 아래에 부대들이 있습니다. 초상으로 조작 장수를, 아래 버튼으로 부대 명령을 내립니다.', '병사는 진형 자리를 지키며 싸웁니다. 돌격 명령만 진형을 풀고 난전합니다.'],
+    ['부대 지휘', '오른쪽 아래에 부대들이 있습니다. 초상으로 조작 장수를, 아래 버튼으로 부대 명령을 내립니다.', '병사는 진형 자리를 지키며 싸웁니다. 돌격하면 쐐기 말고는 진형이 풀립니다.'],
     ['전투 정보', '왼쪽 위 전투 설정 아래에 조작 중인 장수의 능력치가 항상 표시됩니다.', '왼쪽 위의 화면·전투·군단·메뉴 그룹에서 필요한 기능을 선택합니다.'],
     ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약'],
     HAMMER_TIP, TACTIC_TIP
   ] : [
     ['이동과 카메라', '숫자패드 또는 WASD·QEZC로 8방향 이동합니다.', '[ · ] 키나 상단의 카메라 거리로 화면을 조정합니다.'],
     ['공격과 기술', 'Space로 특수기·술법을 사용합니다.', '1~5 키로 술법을 고릅니다. 보조키의 가운데 버튼으로도 사용할 수 있습니다.'],
-    ['부대 지휘', '자유·자동은 진형을 지키며 싸우고, 돌격(F)은 진형을 풀고 난전합니다.', '후퇴한 병력은 해당 전투에 다시 돌아올 수 없습니다.'],
+    ['부대 지휘', '자유·자동은 진형을 지키며 싸우고, 돌격(F)은 쐐기가 아니면 진형을 풀고 난전합니다.', '후퇴한 병력은 해당 전투에 다시 돌아올 수 없습니다.'],
     ['전투 정보', '하단 상태창과 왼쪽 능력치 창에서 병력을 확인합니다.', '상단에서 자동·거리·속도를 조정하고 Esc로 시스템을 엽니다.'],
     ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약'],
     HAMMER_TIP, TACTIC_TIP
@@ -3108,7 +3114,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.505', 24, 30, 16, COLORS.silver2);
+  label('v0.1.506', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -4406,10 +4412,29 @@ function drawScene() {
   if (selectMode && !menuOpen && !S.over) drawSelectUI();
   if (menuOpen) drawMenu();
   if (supportOpen) drawSupport();
+  if (formOpen) drawFormation();
   if (tutorialBattle && S.over) { const sec = Math.round(S.t); drawOverlay(S.over === 'win' ? '훈 련 완 료' : '패 배', [S.over === 'win' ? '연습 전투입니다. 기록·경험치·전리품은 반영되지 않습니다.' : '같은 편성으로 다시 도전할 수 있습니다. (연습이라 기록은 반영되지 않습니다)', `${sec}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost}`, S.over === 'win' ? '아래 [전략 화면으로] 버튼 (R 키)' : '아래 [다시 도전] 버튼 (R 키)'], S.over === 'win' ? COLORS.gold : COLORS.danger); }
   else if (S.over === 'win') drawOverlay('승 리', [`${!campaign.battle ? '적 군단을 모두 물리쳤다!' : isField(campaign.battle) ? campaign.battle.name + '에서 이겼다!' : campaign.invasion || isAllyCity(campaign.battle) ? campaign.battle.name + ' 방어에 성공했다!' : eulReul(campaign.battle.name) + ' 점령했다!'}`, `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 도주 ${S.stats.fled} · 전사 ${S.stats.lost} · 레벨업 ${S.stats.levelups}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.gold);
   else if (S.over === 'lose') drawOverlay('패 배', [S.overWhy === 'retreat' ? '전군이 후퇴하여 전투에서 패배했다…' : S.overWhy === 'timeout' ? '시간이 다 되어 군을 물렸다…' : '출전 병력이 전투를 계속할 수 없다…', `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost} · 진 전투라 경험치는 절반`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.danger);
   else if (paused && !menuOpen) drawOverlay('일시정지', [mobile ? '화면을 탭하면 계속' : 'P 로 계속'], COLORS.silver);
+}
+
+// 진형 (명세 139): 마주 선 적 군단과의 유불리 (1 유리 · 0 보통 · -1 불리). 돌격 명령 중에는 쐐기만 효과가 있다
+const formVs = (A, f = A.formation) => { const foe = Sim.facing(S, A); return foe && (A.order !== 'charge' || f === 'wedge') ? Sim.formEdge(f, foe.formation) : 0; };
+const formMark = v => v > 0 ? ' ▲' : v < 0 ? ' ▼' : '';
+const FORM_TIP = { block: '유리한 상대도 불리한 상대도 없습니다.', line: '화살과 측면 공격이 강합니다. 호위에 강합니다.', wedge: '맞붙은 뒤 ' + Sim.FORM.rush.time + '초 동안 강하게 밀어붙입니다. 횡대에 강합니다.', guard: '피해를 덜 받고 밀리지 않습니다. 쐐기에 강합니다.' };
+function drawFormation() {
+  const A = army(), foe = Sim.facing(S, A), w = mb(620, 940), rh = mb(56, TOUCH), h = mb(142, 176) + 4 * (rh + 8), x = (VW - w) / 2, y = (VH - h) / 2, fs = mb(16, 21);
+  ctx.fillStyle = UI_STYLE.scrim; ctx.fillRect(0, 0, VW, VH); panel(x, y, w, h, COLORS.gold, 3, UI_STYLE.panel);
+  label(mobile ? '진형 고르기' : '진형 고르기 (G)', x + 20, y + mb(28, 34), mb(20, 24), COLORS.gold); label(foe ? `상대: ${foe.name} · ${FORMATION_NAME[foe.formation]}` : '마주 선 적이 없습니다.', x + 20, y + mb(56, 72), fs, COLORS.silver, 'left', w - mb(130, 200));
+  button('form:close', x + w - mb(96, 160), y + 10, mb(84, 150), mb(34, TOUCH - 10), '닫기', false, fs);
+  Object.keys(FORMATION_NAME).forEach((f, i) => {
+    const v = formVs(A, f), ry = y + mb(76, 100) + i * (rh + 8), id = 'form:' + A.id + ':' + f;
+    drawButtonFace(x + 16, ry, w - 32, rh, f === A.formation, false, !mobile && hoverId === id); btns.push({ id, x: x + 16, y: ry, w: w - 32, h: rh });
+    label(FORMATION_NAME[f], x + 34, ry + rh / 2, fs + 4, f === A.formation ? COLORS.goldSel : COLORS.silver); label(FORM_TIP[f], x + mb(110, 150), ry + rh / 2, fs, COLORS.silver2, 'left', w - mb(230, 310));
+    label(v > 0 ? '유리 ▲' : v < 0 ? '불리 ▼' : '보통', x + w - 34, ry + rh / 2, fs, v > 0 ? COLORS.heal : v < 0 ? COLORS.danger : COLORS.dim, 'right');
+  });
+  label(`바꾸는 ${Sim.FORM.set}초 동안은 효과가 없고 피해를 더 받습니다. 돌격 명령 중에는 쐐기만 효과가 있습니다.`, x + w / 2, y + h - mb(30, 32), mb(14, 18), COLORS.silver2, 'center', w - 40);
 }
 
 function drawSupport() {
@@ -4460,7 +4485,7 @@ function useCommand(id, A = army()) {
   if (id === 'switch') { if (!Sim.switchClass(S, A)) { const u = ctrlOf(); if (u) floatText(u, '전환할 병종 없음', '#cfd3e6'); } return; }   // 명세 97 §8 병종 전환
   if (id === 'act') act(); else if (id === 'auto') { if (!tutorialBattle) Sim.setAuto(S, !S.auto); }   else if (id === 'support') supportOpen = !supportOpen; else if (id === 'menu') menuOpen = true;   // 연습 전투는 직접 조작을 배우는 곳이라 자동 전투를 막는다
 }
-function cycleFormation(A) { const forms = Object.keys(FORMATION_NAME), i = forms.indexOf(A.formation); A.formSet = true; Sim.setFormation(A, forms[(i + 1) % forms.length]); }
+function pickFormation(A, f) { A.formSet = true; formOpen = false; if (f !== A.formation) Sim.setFormation(A, f); }
 const ROSTER_HINT = '장수나 병사를 고른 뒤 옮길 칸이나 같은 도시의 군단을 누르세요. 군단만 누르면 두 군단을 나란히 봅니다.';
 const VIEW_HINT = { equip: '왼쪽에서 장수를, 오른쪽에서 장비를 누르면 바로 바뀝니다. ◀ ▶ 로 다른 군단의 장비도 바꿉니다.', detail: '왼쪽에서 장수를 선택하면 상세 정보와 병종 성장이 나옵니다. 장비는 위의 장비 바꾸기, 다른 군단은 ◀ ▶ 입니다.' };
 const pickedCorps = () => roster[rosterPick.side === 'left' ? rosterSource : rosterTarget], pickedKey = () => rosterPick && pickedCorps().units[rosterPick.slot];
@@ -4682,7 +4707,8 @@ function uiClickCore(id) {
   if (id === 'support:close') { supportOpen = false; return; }
   if (id.startsWith('redeploy:')) { const A = S.armies[+id.slice(9)]; if (!A || redeployWaitOf(A) > 0) return; if (Sim.deployArmy(S, A, A.ctrl, true, true)) supportOpen = false; else S.events.push({ type: 'notice', team: 'player', text: '출진 구역이 가득 차 재출진할 수 없습니다. 아군이 자리를 비우면 다시 시도하세요.' }); return; }   // 명세 97 §1 와리가리
   if (id.startsWith('support:')) { const A = S.armies[+id.slice(8)]; if (!A) return; const groups = S.armies.filter(B => B.team === 'player' && B.support && B.corps === A.corps); let count = 0; for (const B of groups) count += Sim.deployArmy(S, B, B.ctrl, true); if (count) { const corps = roster.find(c => c.id === A.corps); S.events.push({ type: 'notice', team: 'player', text: `아군 ${corps ? corpsName(corps) : A.name}이 참전했습니다.` }); supportOpen = false; } else S.events.push({ type: 'notice', team: 'player', text: '출진 구역이 가득 차 참전할 수 없습니다. 아군이 자리를 비우면 다시 시도하세요.' }); return; }
-  if (id.startsWith('form:')) { cycleFormation(S.armies[+id.slice(5)]); return; }
+  if (id === 'form:close') { formOpen = false; return; }
+  if (id.startsWith('form:')) { const [, i, f] = id.split(':'); if (f) pickFormation(S.armies[+i], f); else formOpen = !formOpen; return; }
   if (id === 'm:prevUnit' || id === 'm:nextUnit') { if (!menuOpen) cycleUnit(id === 'm:prevUnit' ? -1 : 1); return; }
   if (id === 'm:unitlist') { if (!menuOpen) unitListOpen = !unitListOpen; return; }
   if (id.startsWith('slot') || id.startsWith('col')) {
@@ -4699,8 +4725,6 @@ function uiClickCore(id) {
   else if (id === 'm:startorder') { const ks = Object.keys(START_ORDER_NAME); startOrder = ks[(ks.indexOf(startOrder) + 1) % ks.length]; try { localStorage.setItem('sgsp-start-order', startOrder); } catch (e) { /* 무시 */ } }
   else if (id === 'm:zoom') setZoom((zoomIdx + 1) % ZOOMS.length);   // 누를 때마다 한 단계 가까이, 끝에서 처음으로 ([ ] 키는 단계별 증감)
   else if (id === 'm:info') { selTarget = null; selectMode = true; }
-  else if (id.startsWith('m:form:')) Sim.setFormation(army(), id.slice(7));
-  else if (id === 'm:formation') cycleFormation(army());
   else if (id === 'm:pausesel') { SHOW.pauseSel = !SHOW.pauseSel; saveShow(); if (!SHOW.pauseSel) cancelSelect(); }
   else if (id === 'm:dmg') { SHOW.dmg = !SHOW.dmg; saveShow(); }
   else if (id === 'm:tutorial') { menuOpen = false; selectMode = false; tutorialStep = 0; }
@@ -4762,6 +4786,7 @@ cv.addEventListener('pointerdown', e => {
   if (S.over) { if (b && b.id.startsWith('rep:')) { if (b.id === 'rep:side') repToggle(); else if (b.id === 'rep:done') { if (T - overAt > 0.5) finishBattle(); } else repTurn(b.id === 'rep:next' ? 1 : -1); } return; }   // 빈 곳 탭은 아무 일도 없다
   if (paused && !menuOpen) { paused = false; return; }   // 일시정지(앱 전환 등)는 화면을 탭하면 계속
   if (menuOpen) { if (b && /^m:(?!act$|skill:)/.test(b.id)) uiClick(b.id); return; }
+  if (formOpen) { if (b && /^form:(close$|\d+:)/.test(b.id)) uiClick(b.id); return; }
   if (supportOpen) { if (b && (b.id.startsWith('support:') || b.id.startsWith('redeploy:'))) uiClick(b.id); return; }
   if (unitListOpen) {   // 부대원 팝업: 팝업 안 초상·열기 버튼은 그대로, 팝업 안 빈 곳은 무시, 밖은 닫고 평소 입력(조이스틱 등)을 이어서 처리
     if (b && (b.id.startsWith('slot') || b.id === 'm:unitlist')) { uiClick(b.id); return; }
@@ -4844,6 +4869,7 @@ addEventListener('keydown', e => {
   if (selectMode && k === 'Enter') { confirmSelect(); return; }   // 선택 확정 → 전투 재개
   if (selectMode && k === ' ') { const cast = !selTarget; confirmSelect(); if (cast) act(); return; }   // 아군 선택 중 Space 는 확정과 행동을 함께 실행
   if (selectMode && k === 'Escape') { if (selTarget) cancelSelect(); else confirmSelect(); return; }   // 적 정보는 Esc 로 지시 없이 닫는다   // 선택 확정 → 전투 재개
+  if (formOpen) { const f = Object.keys(FORMATION_NAME)[k - 1]; if (f) pickFormation(army(), f); else if (k === 'Escape' || k === 'g') formOpen = false; return; }
   if (supportOpen && k === 'Escape') { supportOpen = false; return; }
   if (unitListOpen && k === 'Escape') { unitListOpen = false; return; }
   if (k === 'Escape' || k === 'F10') { menuOpen = !menuOpen; return; }
@@ -4853,7 +4879,7 @@ addEventListener('keydown', e => {
   else if (k === ' ') act();
   else if (k === '[') setZoom(zoomIdx - 1); else if (k === ']') setZoom(zoomIdx + 1);
   else if (k === 'f') useCommand('charge'); else if (k === 'v') useCommand('stop'); else if (k === 'r') useCommand('retreat'); else if (k === 'b') useCommand('idle');
-  else if (k === 't') useCommand('auto'); else if (k === 'p') paused = !paused;
+  else if (k === 't') useCommand('auto'); else if (k === 'p') paused = !paused; else if (k === 'g') formOpen = true;
   else if (k === 'x') useCommand('switch'); else if (k === 'l') { const L = army().leader; if (L && alive(L) && L !== ctrlOf()) pick(L); }   // 명세 97 §8·§9: X 병종 전환 · L 군단장 조작 복귀 (원작 R, 우리 R 은 후퇴)
   else if (k >= '1' && k <= '5') { const u = ctrlOf(); if (u) Sim.selectSpell(u, +k - 1); }
 });
@@ -4899,7 +4925,7 @@ function frame(now) {
   if (state === 'map' && mapKeys.size && mapFree()) { const v = 650 * dt; if (mapKeys.has('ArrowLeft')) mcam.x -= v; if (mapKeys.has('ArrowRight')) mcam.x += v; if (mapKeys.has('ArrowUp')) mcam.y -= v; if (mapKeys.has('ArrowDown')) mcam.y += v; clampMcam(); }   // 방향키를 누르고 있는 동안 지도 이동
   if (state === 'play') {
     for (const m of marks) m.t -= dt; marks = marks.filter(m => m.t > 0);
-    if (battleArtOk() && !paused && !menuOpen && !supportOpen && tutorialStep < 0 && !S.over && !selectMode && !S.events.length) {
+    if (battleArtOk() && !paused && !menuOpen && !supportOpen && !formOpen && tutorialStep < 0 && !S.over && !selectMode && !S.events.length) {
       const d = padDir || (dirStack.length ? DIRS[dirStack[dirStack.length - 1]] : null), u = ctrlOf();
       let r = dt * BATTLE_SPEED * SPEEDS[keys.Shift ? Math.min(SPEEDS.length - 1, speedIdx + 3) : speedIdx]   // Shift 가속: Ctrl+W/Q 같은 브라우저 예약 단축키가 이동 키(WASD·QEZC)와 겹쳐 탭이 닫히던 문제로 Ctrl 에서 변경;
       let steps = 0;
