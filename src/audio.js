@@ -10,7 +10,7 @@ const SND = (() => {
   const last = {}, BGM_VOL = 0.8;   // 명세 128: 악기를 좌우로 벌리면 3dB 작아져 0.55 에서 올렸다
   try { mode = MODES.includes(localStorage.getItem('sgsp-sound')) ? localStorage.getItem('sgsp-sound') : 'all'; } catch (e) { /* 저장소 없음 */ }
 
-  try { const v = JSON.parse(localStorage.getItem('sgsp-volume')); for (const k of ['bgm', 'sfx']) if (v[k] >= 0 && v[k] <= 1) vol[k] = v[k]; } catch (e) { /* 없거나 깨진 값은 100% */ }
+  try { const v = JSON.parse(localStorage.getItem('sgsp-volume')); for (const k of ['bgm', 'sfx']) if (Number.isFinite(v[k]) && v[k] >= 0 && v[k] <= 1) vol[k] = v[k]; } catch (e) { /* 없거나 깨진 값은 100% */ }
 
   function unlock() {   // 브라우저 자동 재생 정책: 첫 터치·클릭·키 입력 때 만든다
     if (!AC) return;

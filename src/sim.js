@@ -1227,10 +1227,10 @@ function fortLimit(S, A, y) {   // 명세 112: 수비 진형은 성벽 뒤에 �
   return s > 0 ? hold ? Math.min(y, max) : Math.max(y, max) : hold ? Math.max(y, max) : Math.min(y, max);
 }
 function marchArmies(S) {   // 진형 교전 중인 군단의 기준점: 적과 맞닿으면 멈추고, 병사 60% 가 자리에 있으면 가장 가까운 적 쪽으로 한 칸
-  const alive = { player: 0, enemy: 0 }, brawl = { player: 0, enemy: 0 }; for (const u of S.units) if (live(u) || !u.dead && !u.fled && (u.army.state === 'reserve' || u.army.state === 'support')) { alive[u.team]++; if (!isBack(u)) brawl[u.team]++; }   // 아직 오지 않은 예비대·지원군도 센다 — 선발대만 보고 성문을 열고 나가지 않게
+  const alive = { player: 0, enemy: 0 }, brawl = { player: 0, enemy: 0 }; for (const u of S.units) if (live(u) || !u.dead && !u.fled && (u.army.state === 'reserve' || u.army.state === 'support' && S.t <= 180)) { alive[u.team]++; if (!isBack(u)) brawl[u.team]++; }   // 아직 오지 않은 예비대·지원군도 센다 — 선발대만 보고 성문을 열고 나가지 않게. 3분이 지나도 부르지 않은 지원군은 안 오는 것으로 본다 (12분을 채우는 판이 있었다)
   if (S.map.fort) { S.map.ground = S.units.some(u => live(u) && u.team !== S.attacker && !onWall(S, u.tx, u.ty)); shutGates(S); }   // ground: 땅에 선 수비병이 있는가
   for (const A of S.armies) {
-    const foe = A.team === 'player' ? 'enemy' : 'player'; A.mop = alive[foe] <= Math.max(LINE.mop, Math.floor(alive[A.team] / 6)) || !!S.map.fort && A.team !== S.attacker && !brawl[foe] && alive[A.team] > alive[foe];   // 소탕: 남은 적이 3명 이하이거나 우리 수의 1/6 이하 — 진형 자리만 지키다 끝나지 않는 전투를 막는다. 성을 지키는 쪽은 근접 적이 하나도 없고 수가 더 많을 때도 나간다 (명세 126: 성 밖의 궁병에게 맞고만 있지 않게)
+    const foe = A.team === 'player' ? 'enemy' : 'player'; const hold = !!S.map.fort && A.team !== S.attacker, late = S.t > 180; A.mop = (!hold || late || S.map.gateList.some(g => g.broken)) && alive[foe] <= Math.max(LINE.mop, Math.floor(alive[A.team] / 6)) || hold && !brawl[foe] && (late || alive[A.team] > alive[foe]);   // 소탕: 남은 적이 3명 이하이거나 우리 수의 1/6 이하 — 진형 자리만 지키다 끝나지 않는 전투를 막는다. 성을 지키는 쪽(hold)은 성문이 부서지기 전에는 적이 적다고 나가지 않고, 근접 적이 하나도 없고 수가 더 많으면 나간다 (명세 126: 성 밖의 궁병에게 맞고만 있지 않게). 3분이 지나면(late) 회복도 줄어드니 나가서 승부를 낸다
     let m = A.units.filter(u => live(u) && inLine(S, u)); if (!m.length) { A.org = null; A.contact = false; continue; }
     if (A.reformT && S.t >= A.reformT) { A.reformT = 0; setFormation(A, A.formation); }
     if (!A.org) initOrg(A, m);
