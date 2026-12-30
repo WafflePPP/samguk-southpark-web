@@ -2624,8 +2624,18 @@ function drawGateBars(occupied) {   // 닫힌 성문의 이름과 남은 내구
     bar(x-44,y+10,88,7,g.hp/g.maxHp,S.attacker === 'player' ? COLORS.danger : COLORS.ally);
   }
 }
-const WALL_LIFT = 36;   // 성벽 위에 선 유닛은 이만큼 위에 그린다
-function wallLift(u) { const on = (x, y) => Sim.height(S, Sim.ti(x, y)) / Sim.WALL.top, a = on(u.tx, u.ty), p = u.mv ? Math.min(1, u.mv.t / u.mv.dur) : 0; return WALL_LIFT * (p ? a * (1 - p) + on(u.mv.nx, u.mv.ny) * p : a); }
+// 성벽 위의 네 줄은 뒤 난간과 앞 성가퀴 사이의 걷는 길 안에만 그린다. foot: 그림 위 끝에서 첫 줄 발까지 · row: 줄 간격 · stair: 계단 한 단 · edge: 망루·벽 끝 옆 칸에서 안쪽으로 당기는 거리
+const WALL_WALK = { foot: 27, row: 21, stair: 12, edge: 7 };
+function onMove(u, f) { const a = f(u.tx, u.ty), p = u.mv ? Math.min(1, u.mv.t / u.mv.dur) : 0; return p ? a * (1 - p) + f(u.mv.nx, u.mv.ny) * p : a; }
+function wallHeight(u) { return onMove(u, (x, y) => Sim.height(S, Sim.ti(x, y))); }
+function wallLift(u) {
+  const F = S.map.fort; if (!F) return 0;
+  return onMove(u, (x, y) => { const h = Sim.height(S, Sim.ti(x, y)); return h < Sim.WALL.top ? h * WALL_WALK.stair : (y - F[0] + .5) * TILE + 8 - (F[1] + 1 - F[0]) * TILE + WALL_ART_H - WALL_WALK.foot - (y - F[0]) * WALL_WALK.row; });
+}
+function wallNudge(u) {
+  const walk = (x, y) => x >= 0 && x < Sim.MW && S.map.walls.get(Sim.ti(x, y)) === 1;
+  return onMove(u, (x, y) => walk(x, y) ? WALL_WALK.edge * (walk(x + 1, y) - walk(x - 1, y)) : 0);
+}
 function drawWorld() {
   if(terrain.battleAtlasReady===false&&BATTLE_ART.terrainObjects)battleTerrain();
   syncGates();
@@ -2647,8 +2657,8 @@ function drawWorld() {
   const props = (terrain.objects || []).filter(o => o.x < cam.x + vw && o.x + o.w > cam.x && o.y < cam.y + vhh && o.base > cam.y), hidden = new Set();
   // 프레임 안에서 발밑·몸·이름표가 같은 스타일을 사용한다. 다음 프레임의 전환과 승하마는 다시 읽는다.
   const controls=new Set(activePlayerArmies().filter(A=>A!==army()).map(A=>A.ctrl));
-  const lifted=seen.map(u=>[u,wallLift(u)]).filter(([,h])=>h);for(const [u,h] of lifted)u.y-=h;   // 그리는 동안만 올린다 (아래에서 되돌림)
-  const fort=S.map.fort, lift=new Map(lifted), top=u=>lift.get(u)>WALL_LIFT*.7||fort&&fort[2]<0&&u.y>(S.map.gateList[0].y0+2)*TILE&&u.y<(fort[1]+.4)*TILE;   // 성벽 위, 또는 성문 앞 통로 (문루에 가리지 않게)
+  const lifted=seen.map(u=>[u,wallLift(u)]).filter(([,h])=>h).map(([u,h])=>[u,h,u.x,u.y]);for(const [u,h] of lifted){u.x+=wallNudge(u);u.y-=h;}   // 그리는 동안만 올린다 (아래에서 되돌림)
+  const fort=S.map.fort, lift=new Map(lifted), top=u=>wallHeight(u)>Sim.WALL.top*.7||fort&&fort[2]<0&&u.y>(S.map.gateList[0].y0+2)*TILE&&u.y<(fort[1]+.4)*TILE;   // 성벽 위, 또는 성문 앞 통로 (문루에 가리지 않게)
   const overlays=seen.map(u=>({...unitOverlay(u,controls),sort:top(u)?(fort[1]+1-.6)*TILE+.02+u.y*1e-5:u.y+(lift.get(u)||0)}));   // 계단 위의 병사는 서 있는 칸의 앞뒤 순서를 따른다
   for(const {u,style} of overlays)if(!lift.has(u))drawUnitFeet(u,style);
   // 가림 검사는 해당 소품과 세로 범위가 겹치는 인물만 확인한다.
@@ -2698,7 +2708,7 @@ function drawWorld() {
     if(ally || u.hp<u.maxHp || u.isLeader)occupied.push({x,y:(head+top)/2,rx:u.r*1.2,ry:(head-top)/2});
   }
   for(const info of overlays)drawUnitStatus(info,occupied,minNamePx);
-  for(const [u,h] of lifted)u.y+=h;
+  for(const [u,,x,y] of lifted){u.x=x;u.y=y;}
   drawGateBars(occupied);
   for (const p of S.proj) { if (p.big) { ctx.save(); ctx.translate(p.x, p.y); ctx.scale(2, 2); ctx.translate(-p.x, -p.y); drawBattleProjectile(ctx, p); ctx.restore(); } else drawBattleProjectile(ctx, p); }   // 강궁 화살(p.big): 그리기 배율 2배
   for (const t of S.texts) { if (t.k && t.k !== 'sys' && !SHOW[t.k]) continue; ctx.globalAlpha = Math.min(1, t.t * 2); label(String(t.s), t.x, t.y, 18, t.col, 'center'); ctx.globalAlpha = 1; }
@@ -3313,7 +3323,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.511', 24, 30, 16, COLORS.silver2);
+  label('v0.1.512', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';

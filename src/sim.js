@@ -511,7 +511,7 @@ const onWall = (S, tx, ty) => !!S.map.fort && S.map.walls.has(ti(tx, ty));   // 
 const mans = (S, u) => u.team !== S.attacker && climbs(S, u);   // 명세 126: 수비 측의 검병·창병·궁병·군사는 성벽 위에 선다
 const climbs = (S, u) => !!S.map.fort && u.cls !== 'cavalry' && u.category !== 'cavalry';   // 명세 141: 계단은 양쪽 모두 쓴다. 기병은 말에서 내려도 오르지 못한다 (성벽 위에서 다시 탈 수 없게)
 const height = (S, i) => !S.map.fort ? 0 : S.map.walls.has(i) ? WALL.top : S.map.stairs.get(i) || 0;   // 0 땅 · 1 · 2 계단 · 3 성벽 위
-const okTile = (S, tx, ty, u) => inMap(tx, ty) && (S.map[ti(tx, ty)] !== ROCK && S.map[ti(tx, ty)] !== WATER || !!u && climbs(S, u) && height(S, ti(tx, ty)) > 0);   // u: 이 유닛이 설 수 있는 칸 (없으면 땅만)
+const okTile = (S, tx, ty, u) => inMap(tx, ty) && (S.map[ti(tx, ty)] !== ROCK && S.map[ti(tx, ty)] !== WATER || !!u && climbs(S, u) && height(S, ti(tx, ty)) > 0 && S.map.walls.get(ti(tx, ty)) !== 2);   // u: 이 유닛이 설 수 있는 칸 (없으면 땅만). 성벽 값 2 는 망루가 선 칸이라 아무도 서지 못한다
 const wallStep = (S, x, y, dx, dy) => Math.abs(height(S, ti(x, y)) - height(S, ti(x + dx, y + dy))) <= 1;   // 한 번에 한 단: 성벽은 계단으로만 오르내린다
 const tileOf = (x, y) => clamp(Math.floor(y / TILE), 0, MH - 1) * MW + clamp(Math.floor(x / TILE), 0, MW - 1);
 const tcx = t => (t + 0.5) * TILE, tcy = t => (t + 0.5) * TILE + 8;   // 발 위치는 칸 중앙보다 8px 아래 (몸이 칸 안에 들어오도록)
@@ -1227,7 +1227,7 @@ function wallPost(S, u) {   // 성을 지키는 군단: 궁병·군사는 성벽
   const A = u.army, near = u.range > 0 ? 10 : 6; if (!mans(S, u) || A.mop || isHealer(u) || !(u.range > 0) && (S.map.breached || u.slot.dx & 1 || S.map.gateList.some(g => g.hp < g.maxHp * WALL.down))) return u.post = null;
   if (S.t < (u.postT || 0) && (!u.post || onWall(S, u.post.tx, u.post.ty))) return u.post;
   u.postT = S.t + 2; const F = S.map.fort, rows = [0, 1, 2].map(k => F[2] > 0 ? F[1] - k : F[0] + k), want = A.org.tx + u.slot.dx, taken = new Set(); for (const v of S.units) if (v !== u && v.post && live(v)) taken.add(ti(v.post.tx, v.post.ty));
-  let best = null, bd = near; rows.forEach((ty, back) => { for (let tx = 0; tx < MW; tx++) { const d = Math.abs(tx - want) + back * 3 - (u.post && u.post.tx === tx && u.post.ty === ty ? 1.5 : 0); if (d < bd && onWall(S, tx, ty) && !taken.has(ti(tx, ty))) { bd = d; best = { tx, ty }; } } });
+  let best = null, bd = near; rows.forEach((ty, back) => { for (let tx = 0; tx < MW; tx++) { const d = Math.abs(tx - want) + back * 3 - (u.post && u.post.tx === tx && u.post.ty === ty ? 1.5 : 0); if (d < bd && onWall(S, tx, ty) && okTile(S, tx, ty, u) && !taken.has(ti(tx, ty))) { bd = d; best = { tx, ty }; } } });
   return u.post = best;
 }
 function flankTarget(S, u) {   // 명세 103: 군단은 접전 중인데 자리 근처에 칠 적이 없는 근접 병사의 목표 — 보병은 빈 공격 칸이 있는 가까운 적(전선 끝 감싸기), 기병은 후열(궁병·군사)부터. 0.8초마다 다시 고른다
