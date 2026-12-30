@@ -467,7 +467,8 @@ function loadBattleArt(defer=false) {
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
   const base=fetchImage('src/assets/landscape-v450/terrain.png',450);
   const rampart=fetchImage('src/assets/landscape-v450/rampart.png',1).catch(()=>null);
-  const gate=fetchImage('src/assets/landscape-v450/han-gate.png',1).catch(()=>null);
+  const gate=fetchImage('src/assets/landscape-v450/breach.png',1)
+    .catch(()=>fetchImage('src/assets/landscape-v450/han-gate.png',1)).catch(()=>null);
   // 예전 파일 구성만 있는 설치본에서는 해당 버전의 시트 세트를 통째로 사용한다.
   async function legacyJobs(){
     const FOLDERS=[['heroes-v335',335],['heroes-v314',314],['lubu-v401',401],['heroes-v318',318],['lulingqi-v362',362],['troops-v323',323],['troops-v325',325],['heroes-v339',342],['troops-v339',342],['lubu-faction-v387',387],['lubu-faction-v405',405],['a-heroes-v396',396],['a-heroes-v398',398],['a-heroes-v400',400],['zhangliao-v287',287],['lubu-v426',436],['hero-equipment-v437',437]];
@@ -581,6 +582,7 @@ function loadBattleArt(defer=false) {
         tower:cut(320,0,144,240),paving:cut(2,242,252,252),crag:cut(256,240,256,120),bare:cut(256,368,176,120)};
     }
     BATTLE_ART.gateAtlas=gateAtlas;
+    BATTLE_ART.breachAtlas=gateAtlas?.width===400 && gateAtlas.height===1168 ? gateAtlas : null;
     const size=256;
     const row=y=>Array.from({length:4},(_,i)=>extractBattleSprite(atlas,{x:i*size,y,w:size,h:size,clean:true}));
     BATTLE_ART.groundTiles=row(0);BATTLE_ART.terrainObjects=row(size);
@@ -995,6 +997,68 @@ function battleGlaze(theme,w,h){   // 전장 위에 덮는 옅은 공기색 + �
     battleGlazes.set(key,c);
   }
   return battleGlazes.get(key);
+}
+
+// One continuous facade per span. Keep the knockers and the split between
+// the doors centred even on the ten-tile passes.
+function paintBreach(g, atlas, stage, w, h) {
+  g.imageSmoothingEnabled = false;
+  if (stage === 5) {
+    const pile = Math.min(106, Math.round(w * .32));
+    let seed = w * 47;
+    const rand = n => (seed = seed * 16807 % 2147483647) % n;
+    // Scorch and scatter taper into a clean lane. The heaps never stretch across it.
+    for (const side of [0, 1]) {
+      g.save();
+      if (side) { g.translate(w, 0); g.scale(-1, 1); }
+      for (let i = 0; i < 150; i++) {
+        const x = rand(pile + 24), y = 30 + rand(31);
+        g.fillStyle = i % 2 ? '#28172026' : '#4d292421';
+        g.fillRect(x, y, 5 + rand(18), 2 + rand(4));
+      }
+      // Broken clay courses, ridge tiles and their contact shadows.
+      for (let i = 0; i < 26; i++) {
+        const x = 5 + rand(pile + 19), y = Math.round(15 + x * .26) + rand(16);
+        const len = 6 + rand(10), depth = 3 + rand(5);
+        g.save(); g.translate(x, y); g.rotate((rand(15) - 7) / 15);
+        g.fillStyle = '#25172088'; g.fillRect(-2, 1, len + 3, depth + 3);
+        g.fillStyle = '#47342d'; g.fillRect(-1, -1, len + 2, depth + 2);
+        g.fillStyle = '#95745d'; g.fillRect(0, 0, len, depth);
+        g.fillStyle = '#d1ab81'; g.fillRect(0, 0, len - 1, 2);
+        g.fillStyle = '#715343'; g.fillRect(len - 3, 1, 3, depth - 1);
+        g.restore();
+      }
+      g.save(); g.translate(pile * .73, 32); g.rotate(side ? -.22 : .29);
+      g.drawImage(atlas, 105, 17, 74, 43, -22, -6, 44, 22);
+      g.restore();
+      for (let i = 0; i < 34; i++) {
+        const x = rand(Math.floor(w * .4)), y = 12 + rand(45);
+        const wood = i % 4 === 0, size = wood ? 8 + rand(12) : 2 + rand(6);
+        g.save(); g.translate(x, y); g.rotate((rand(17) - 8) / 11);
+        g.fillStyle = '#291b20a0'; g.fillRect(-1, 0, size + 2, 4);
+        g.fillStyle = wood ? '#763829' : i % 2 ? '#5b5550' : '#84715b';
+        g.fillRect(0, 0, size, 3);
+        g.fillStyle = wood ? '#d69357' : '#b5a183'; g.fillRect(0, 0, size - 1, 1);
+        g.restore();
+      }
+      g.restore();
+      g.drawImage(atlas, side * 200, 1040, 200, 128, side ? w - pile : 0, 0, pile, h);
+    }
+    return;
+  }
+  // Insert plain four-board bays on the wide spans. Keep the damage unique
+  // and the hardware round instead of scaling the entire door horizontally.
+  const extra = stage === 4 ? 0 : Math.max(0, Math.round((w - 200) / 56));
+  const core = w - extra * 56;
+  const edge = Math.min(48, Math.round(core * .24));
+  const strip = (sx, sw, x, dw, row = stage) => g.drawImage(atlas, sx, row * 208, sw, 208, x, 0, dw, h);
+  strip(0, 96, 0, edge);
+  strip(304, 96, w - edge, edge);
+  for (let i = 0; i < extra; i++) {
+    strip(96, 56, edge + i * 28, 28, 0);
+    strip(248, 56, w - edge - (i + 1) * 28, 28, 0);
+  }
+  strip(96, 208, edge + extra * 28, core - edge * 2);
 }
 
 // 성문 원화의 양끝과 문고리를 고정하고, 좌우 널판만 반복해 칸 단위로 자른다.
