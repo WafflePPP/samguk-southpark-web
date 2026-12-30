@@ -2392,8 +2392,10 @@ function drawUnitStatus({u,x,y,head,top,ally,mine,other},occupied,minNamePx) {
 }
 // 명세 112 성문 — 완성된 문루와 파손 단계별 잔해. 땅은 성문이 열린 모습으로 굽고, 닫힌 문은 성벽처럼 칸마다 소품으로 세운다. 무너지면 양옆 벽 소품을 걷고 잔해를 땅에 깐다
 const GATE_RISE = 40, gateSprites = new Map();
+// Extend the depth of the lower roof only when the matching upper floor is loaded.
+function gateEave(w) { return galleryRise(w) ? 10 : 0; }
 function gateArtHeight(w, frame) {
-  return frame === 5 ? (galleryRise(w) ? Sim.WALL.deep : 2) * TILE : TILE * 2 + GATE_RISE + galleryRise(w);
+  return frame === 5 ? (galleryRise(w) ? Sim.WALL.deep : 2) * TILE : TILE * 2 + GATE_RISE + gateEave(w) + galleryRise(w);
 }
 function gatePanel(w, frame, above = false) {
   const key = ['panel', w, frame, above, BATTLE_ART.breachAtlas.height].join();
@@ -2416,7 +2418,7 @@ function gatePanel(w, frame, above = false) {
   } else {
     if (rise) paintGallery(g, atlas, frame, w, rise);
     g.translate(0, rise);
-    paintBreach(g, atlas, frame, w, TILE * 2 + GATE_RISE);
+    paintBreach(g, atlas, frame, w, h - rise);
   }
   gateSprites.set(key, c);
   return c;
@@ -2494,6 +2496,15 @@ function syncGates() {   // 성문 상태가 바뀐 때만 소품을 다시 만�
     const frame = gateFrame(g);
     if (frame === -1) continue;
     const ruin = frame === 5, wide = ruin ? Sim.GATE.fall : 0, n = g.x1 - g.x0 + 1 + wide * 2;
+    if (ruin && BATTLE_ART.rampart?.edges) {
+      const left = g.x0 - wide - 1, right = g.x1 + wide + 1;
+      terrain.objects = terrain.objects.map(o => {
+        if (o.wallIndex == null || o.stair || o.w !== TILE || o.h !== WALL_ART_H) return o;
+        const tx = o.wallIndex % Sim.MW;
+        if (tx !== left && tx !== right) return o;
+        return brokenWallEnd(o, tx === left ? -1 : 1, BATTLE_ART.rampart.edges, TILE);
+      });
+    }
     const h = gateArtHeight(n * TILE, frame), above = ruin && M.fort[2] > 0;
     const base = ruin && h > TILE * 2 ? (M.fort[1] + 1) * TILE : (g.y0 + 2) * TILE;
     for (let k = 0; k < n; k++) {
@@ -2513,14 +2524,15 @@ function drawGateFall({ x, w, base, wings, start }) {
   if (t >= .65 || !BATTLE_ART.breachAtlas) return;
   const rise = galleryRise(w), h = gateArtHeight(w, 4), D = SCENE_DENSITY;
   ctx.save();
-  ctx.beginPath(); ctx.rect(x - TILE * 3, base - 168, w + TILE * 6, Math.max(base, ...wings.map(o => o.base)) - base + 168); ctx.clip();
+  const top = Math.min(base - h, ...wings.map(o => o.y)) - 6;
+  ctx.beginPath(); ctx.rect(x - TILE * 3, top, w + TILE * 6, Math.max(base, ...wings.map(o => o.base)) - top); ctx.clip();
   ctx.imageSmoothingEnabled = false;
   for (const o of wings) {
     const sign = o.x + o.w / 2 < x + w / 2 ? -1 : 1;
     const tower = o.w !== TILE;
     // Break the flanks along the mortar joints. The heavy base gives way
     // before the watch room, with a separate trajectory for the roof.
-    const rows = tower ? (o.h > 120 ? [0, 28, 55, 74, 104, 132, o.h] : [0, 31, 62, 90, o.h]) : [0, 18, 36, 54, 72, 96, 122, o.h].filter((y, i, a) => !i || y > a[i - 1] && y <= o.h);
+    const rows = tower ? (o.h > 120 ? [0, 28, 57, 86, 118, 146, o.h] : [0, 31, 62, 90, o.h]) : [0, 18, 36, 54, 72, 96, 122, o.h].filter((y, i, a) => !i || y > a[i - 1] && y <= o.h);
     for (let i = rows.length - 2; i >= 0; i--) {
       const y = rows[i], h = rows[i + 1] - y;
       const delay = (tower ? .19 : .25) - y * .001 + (sign > 0 ? .03 : 0);
@@ -2548,10 +2560,10 @@ function drawGateFall({ x, w, base, wings, start }) {
       ctx.restore();
     };
     const post = Math.round(w * .21);
-    const lintel = rise + 38;
+    const lintel = rise + Math.round((h - rise) * 38 / 104);
     piece(0, lintel, post, h - lintel, .18, .32, .4, 21);
     piece(post, lintel, half - post, h - lintel, .065, .28, -.62, 19);
-    piece(0, rise, half, 38, .1, .41, -.36, 7);
+    piece(0, rise, half, lintel - rise, .1, .41, -.36, 7);
     if (rise) {
       const ridge = Math.round(rise * .48);
       piece(0, ridge, half, rise - ridge, .115, .37, -.56, 14);
@@ -2604,7 +2616,7 @@ function drawGateBars(occupied) {   // 닫힌 성문의 이름과 남은 내구
   const gates = S.map.gateList || [];
   for (const [i,g] of gates.entries()) if (g.hp > 0) {
     const x = (g.x0 + g.x1 + 1) / 2 * TILE;
-    const roof = g.y0 * TILE - GATE_RISE - galleryRise((g.x1 - g.x0 + 1) * TILE) - 19;   // 지붕 위 → 문 위쪽 → 더 위: 병사와 이름을 가리지 않는 첫 자리
+    const roof = (g.y0 + 2) * TILE - gateArtHeight((g.x1 - g.x0 + 1) * TILE, 0) - 21;   // 지붕 위 → 문 위쪽 → 더 위: 병사와 이름을 가리지 않는 첫 자리
     const y = [roof, g.y0 * TILE - 4, roof - 34, roof - 68].find(y => !occupied.some(p => Math.abs(p.x-x)<p.rx+49 && Math.abs(p.y-y-4)<p.ry+17)) ?? roof;
     ctx.fillStyle = '#20181bea'; ctx.fillRect(x-49,y-12,98,33);
     ctx.fillStyle = COLORS.goldTrim; ctx.fillRect(x-49,y-12,98,1);
@@ -2645,13 +2657,14 @@ function drawWorld() {
   for (const m of terrain.gateMotion || []) m.blocked = false;
   for(const o of props){
     let lo=0, hi=byY.length, blocked=false;
+    const side=o.brokenEnd||0, mid=o.x+o.w*(2+side)/4, reach=o.w*(side?.225:.45);   // 무너진 단면은 서 있는 벽 한 칸만 병사를 가린다 (잔해 쪽은 아님)
     while(lo<hi){
-      const mid=(lo+hi)>>1;
-      if(byY[mid].sort<=o.y+6)lo=mid+1;else hi=mid;
+      const m=(lo+hi)>>1;
+      if(byY[m].sort<=o.y+6)lo=m+1;else hi=m;
     }
     for(let i=lo;i<byY.length && byY[i].sort<o.sort;i++){
       const info=byY[i];
-      if(o.stair||lift.has(info.u)||Math.abs(info.x-o.x-o.w/2)>=o.w*.45)continue;
+      if(o.stair||lift.has(info.u)||Math.abs(info.x-mid)>=reach)continue;
       blocked=true;
       if(info.mine||focus.has(info.u))hidden.add(info);
     }
@@ -3300,7 +3313,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.510', 24, 30, 16, COLORS.silver2);
+  label('v0.1.511', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';

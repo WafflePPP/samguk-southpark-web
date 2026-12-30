@@ -466,7 +466,7 @@ function loadBattleArt(defer=false) {
   const manifest=(folder,version)=>fetch('src/assets/'+folder+'/layout.json?v='+version+'&try='+attempt).then(r=>{if(!r.ok)throw new Error(folder+' 아트 목록 로드 실패');return r.json();});
   Promise.all(['fangtian-halberd.png','green-dragon-blade.png','serpent-spear.png'].map(name=>fetchImage('src/assets/interface-v428/'+name,428))).then(images=>{if(attempt===BATTLE_ART.attempt)BATTLE_ART.titleWeapons=images;},()=>{});   // 로비 배경 실패가 전투 아트 로드를 막지 않는다.
   const base=fetchImage('src/assets/landscape-v450/terrain.png',450);
-  const rampart=fetchImage('src/assets/landscape-v450/rampart.png',1).catch(()=>null);
+  const rampart=fetchImage('src/assets/landscape-v450/rampart.png',2).catch(()=>null);
   const gate=fetchImage('src/assets/landscape-v450/breach.png',2)
     .catch(()=>fetchImage('src/assets/landscape-v450/han-gate.png',1)).catch(()=>null);
   // 예전 파일 구성만 있는 설치본에서는 해당 버전의 시트 세트를 통째로 사용한다.
@@ -579,6 +579,7 @@ function loadBattleArt(defer=false) {
     if(fort){
       const cut=(x,y,w,h)=>extractBattleSprite(fort,{x,y,w,h,clean:true});
       BATTLE_ART.rampart={wall:Array.from({length:5},(_,i)=>cut(i*64,0,64,180)),
+        edges:fort.width===752?Array.from({length:3},(_,i)=>cut(512+i*80,0,80,448)):null,
         tower:cut(320,0,144,240),paving:cut(2,242,252,252),crag:cut(256,240,256,120),bare:cut(256,368,176,120)};
     }
     BATTLE_ART.gateAtlas=gateAtlas;
@@ -1003,7 +1004,7 @@ function battleGlaze(theme,w,h){   // 전장 위에 덮는 옅은 공기색 + �
 // Matching the four-row walk: a timber gallery over the door and an extra
 // lookout level on each flank. Keep the old silhouette for the fallback atlas.
 function galleryRise(w) {
-  return BATTLE_ART.breachAtlas?.height === 1468 ? Math.min(58, 22 + Math.round(w / 8)) : 0;
+  return BATTLE_ART.breachAtlas?.height === 1468 ? Math.min(64, 32 + Math.round(w / 8)) : 0;
 }
 function paintGallery(g, atlas, frame, w, rise) {
   const y = 1168 + (frame < 2 ? 0 : frame === 2 ? 100 : 200);
@@ -1011,6 +1012,22 @@ function paintGallery(g, atlas, frame, w, rise) {
   const flank = w / 2 - inset - center;
   g.imageSmoothingEnabled = false;
   const slice = (sx, sw, x, width) => g.drawImage(atlas,sx,y,sw,100,x,0,width,rise+8);
+  // The projecting side bays are supported even on the wider passes.
+  for (const side of [0,1]) {
+    g.save();
+    if (side) { g.translate(w,0); g.scale(-1,1); }
+    const top = Math.round(rise*.42);
+    g.fillStyle='#331f23'; g.fillRect(0,top,inset+18,rise-top+14);
+    for (let i=0;i<3;i++){
+      const row=top+i*Math.round((rise-top)/3);
+      g.fillStyle='#623329'; g.fillRect(0,row+1,inset+15,4);
+      g.fillStyle='#9c5536'; g.fillRect(0,row+1,inset+15,1);
+    }
+    g.fillStyle='#27181a'; g.fillRect(inset-3,top,7,rise-top+10);
+    g.fillStyle='#722b20'; g.fillRect(inset-2,top,4,rise-top+9);
+    g.fillStyle='#a65734'; g.fillRect(inset-2,top,1,rise-top+9);
+    g.restore();
+  }
   slice(0,174,inset,flank);
   slice(174,52,w/2-center,center*2);
   slice(226,174,w/2+center,flank);
@@ -1018,14 +1035,59 @@ function paintGallery(g, atlas, frame, w, rise) {
 
 function raisedWatchtower(tower) {
   const c = document.createElement('canvas');
-  c.width = 144; c.height = 324;
+  c.width = 144; c.height = 352;
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   // Lower storey sits on the existing battered stone footing.
-  g.drawImage(tower,0,84);
-  g.drawImage(tower,20,58,104,66,24,48,96,66);
-  g.drawImage(tower,0,0,144,120,6,0,132,110);
+  g.drawImage(tower,0,112);
+  g.drawImage(tower,20,58,104,66,24,54,96,88);
+  g.drawImage(tower,0,0,144,120,6,0,132,114);
   return c;
+}
+
+// Preserve the last walkable column. The broken mortar and its shadow
+// project over the existing rubble, never into the central road.
+function brokenWallEnd(wall, side, edges, tile) {
+  const D=SCENE_DENSITY, h=wall.h, c=document.createElement('canvas');
+  c.width=tile*2*D; c.height=h*D;
+  const g=c.getContext('2d');
+  g.scale(D,D); g.imageSmoothingEnabled=false;
+  const left=side<0;
+  g.drawImage(wall.image,left?0:tile,0,tile,h);
+  if(!left){g.translate(tile*2,0);g.scale(-1,1);}
+  const face=edges[left?0:1];
+  // Take bites out of the rear parapet and front courses at different joints.
+  const cuts=left?[8,15,11,9,10,17,14,11,5,3,10,15,20,16,7,4]:[16,19,15,9,5,11,15,9,8,13,18,11,8,6,12,9];
+  const profile=i=>Math.min(15,Math.max(0,i));
+  // Cut away the actual parapet, then run the exposed core down towards
+  // the road. No vertical magenta-keyed sprite border remains on the paving.
+  for(let y=0;y<h;y+=2){
+    const row=profile(Math.floor(y/10));
+    const cut=cuts[row], step=cuts[profile(row+1)];
+    const x=tile-cut+Math.round((cut-step)*(y%10)/10);
+    g.clearRect(x,y,2*tile-x,2);
+    if(y<8)continue;
+    const offset=Math.floor((y-8)*442/(h-8));
+    const shadow=8+Math.round(8*Math.sin(y*.11));
+    g.fillStyle='#291a216a';g.fillRect(x,y,23+shadow,2);
+    g.fillStyle='#25191c55';g.fillRect(x,y,21+Math.floor(shadow/2),2);
+    g.drawImage(face,36,offset,44,6,x+3,y,27,2);
+    g.globalCompositeOperation='source-atop';
+    g.fillStyle='#321e2699';g.fillRect(x+3,y,27,2);
+    g.globalCompositeOperation='source-over';
+    const lip=y>h-51?34:16+row%3*4;
+    const overlap=y>h-51?2:6;
+    g.drawImage(face,lip,offset,80-lip,6,x-overlap,y,Math.round((80-lip)*.51),2);
+  }
+  // Fallen bosses and roof fragments rest at different levels on the two banks.
+  for(let i=0;i<4;i++){
+    g.save();
+    g.translate(tile+6+(i%2)*9,28+32*i+(left?5:-5));
+    g.rotate((i%2?.34:-.22)*(left?1:-1));
+    g.drawImage(face,38,58+i*65,42,53,-8,-9,17,21);
+    g.restore();
+  }
+  return {...wall, image:c, x:wall.x-(left?0:tile), w:tile*2, brokenEnd:side};
 }
 
 // Scatter dislodged coping and tile fragments along the full depth of
@@ -1210,8 +1272,8 @@ function wallSprite(tall,open,haze,TILE){
 // 명세 141: 한 칸 너비의 성벽 띠. 원화의 뒤·앞 성가퀴 사이를 넓은 윗길로 채우고, 계단이 닿는 쪽(open)은 성가퀴를 비운다.
 // Compose once per stone variant. A breach then removes the strips with the wall.
 const WALL_ART_H=154, STAIR_ART={up:46,down:106};   // up: 성벽 뒤(위쪽)로 난 계단 · down: 앞(아래쪽)으로 난 계단
-function deepWall(fort,column,open,insideAbove,T,cache,pier){
-  const key='wall:'+[column,open,insideAbove,pier];
+function deepWall(fort,column,open,insideAbove,T,cache,pier,shoulder){
+  const key='wall:'+[column,open,insideAbove,pier,shoulder];
   if(cache.has(key))return cache.get(key);
   const c=document.createElement('canvas'),D=SCENE_DENSITY,H=WALL_ART_H,image=fort.wall[column];
   c.width=T*D;c.height=H*D;
@@ -1238,6 +1300,22 @@ function deepWall(fort,column,open,insideAbove,T,cache,pier){
   if(open&&!insideAbove){
     g.drawImage(fort.paving,2+column*32,100,64,40,0,H-62,T,20);
     box(0,H-62,T,20,'#85523833');
+  }
+  if(shoulder && fort.edges){
+    g.save();
+    if(shoulder>0){g.translate(T,0);g.scale(-1,1);}
+    // Return from the parapet into the lookout. Stone coping overhangs
+    // the masonry, with a narrow contact shadow below the timber gallery.
+    for(let k=0;k<6;k++)box(T-22+3*k,17,3,H-64,'rgba(40,24,25,'+(.06+.065*k)+')');
+    g.drawImage(fort.edges[2],T-27,12,25,H-58);
+    box(T-16,H-46,16,46,'#29182044');
+    g.drawImage(image,10,96,38,84,T-19,H-45,19,45);
+    for(let j=0;j<6;j++){
+      const row=H-44+j*7, x=T-16-Math.floor(j/2);
+      box(x,row,5,7,'#573d37');box(x+1,row+1,4,5,'#ab8666');
+      box(x+1,row+1,4,1,'#ccaa80');
+    }
+    g.restore();
   }
   if(pier){
     // A quoin at each corner continues below the rear-facing gatehouse.
@@ -1476,7 +1554,8 @@ function buildTerrain(map,MW,MH,TILE,theme='riverside') {
       if(map.walls.has(index-MW))continue;
       const base=(map.fort[1]+1)*TILE,sort=base-TILE*.6,insideAbove=map.fort[2]>0,h=WALL_ART_H;
       const step=x=>x>=0&&x<MW&&map.stairs.has((insideAbove?map.fort[0]-1:map.fort[1]+1)*MW+x),open=step(tx);
-      c.objects.push({image:deepWall(fort,tx%5,open,insideAbove,TILE,sprites,!insideAbove&&wall===2),wallIndex:index,x:tx*TILE,y:base-h,w:TILE,h,base,sort,alpha:1});
+      const shoulder=map.gateList.some(g=>tx===g.x0-2)?-1:map.gateList.some(g=>tx===g.x1+2)?1:0;
+      c.objects.push({image:deepWall(fort,tx%5,open,insideAbove,TILE,sprites,!insideAbove&&wall===2,shoulder),wallIndex:index,x:tx*TILE,y:base-h,w:TILE,h,base,sort,alpha:1});
       if(open){   // 위쪽 계단은 병사 발밑에, 아래쪽 계단은 성벽 바로 앞에 그린다
         const left=!step(tx-1),right=!step(tx+1),image=stairStrip(fort,tx%5,left&&right?2:left?-1:right?1:0,insideAbove,TILE,sprites),sh=insideAbove?STAIR_ART.up:STAIR_ART.down;
         const y=insideAbove?map.fort[0]*TILE-2*TILE-2:base-42;
