@@ -2349,9 +2349,9 @@ const battleArtOk = () => {
 const stText = u => u.captured ? '포박' : u.wound ? '부상' : u.dead ? '전사' : u.fled ? '도주' : u.out ? '철수' : u === u.army.ctrl && u.team === 'player' && (!S.auto || u.manual) ? '조작' : (ORDER_NAME[u.order.type] || '자유');
 const mpText = (u, full) => !u.maxMp ? '—' : u.maxMp >= 999 ? '무한' : full ? `${Math.floor(u.mp)}/${u.maxMp}` : Math.floor(u.mp);   // 법사·책사 장수의 기력 999 는 사실상 무한이라 숫자 대신 '무한'
 const hpCol = (p, current = COLORS.ally) => p > 0.3 ? current : p > 0.1 ? '#999999' : COLORS.danger;
-function actionInfo(u) {   // 현재 Space/행동 버튼이 쓰는 것: 선택한 스킬(마법·축복) > 특수기 > 화살
-  const k = Sim.skills(u)[u.spellSel], spell = k && k !== 'bless' ? SPELL[k] : null;
-  const special = k === 'bless' ? SPECIAL.bless : !k && u.special ? SPECIAL[u.special] : null;
+function actionInfo(u) {   // 현재 Space/행동 버튼이 쓰는 것: 선택한 스킬(마법·축복·계책) > 특수기 > 화살
+  const k = Sim.skills(u)[u.spellSel], spell = k && SPELL[k];
+  const special = !spell && u.special ? Sim.specialOf(u) : null;
   const name = spell ? spell.name : special ? special.name : u.range > 0 ? '화살' : '공격';
   const cd = spell ? Math.max(u.cdT, S.lock.player) : special ? u.spT : u.range > 0 ? u.cdT : 0;
   return { name, cd: Math.max(0, cd), ready: cd <= 0 && (!spell || u.mp >= spell.mp) };
@@ -2388,7 +2388,7 @@ function unitLabelRank(info) {
 function drawUnitStatus({u,x,y,head,top,ally,mine,other},occupied,minNamePx) {
   const w = u.r * 2.4;
   if(ally || u.hp < u.maxHp || u.isLeader){
-    const mp=u.maxMp && ally, skill=u.special && Sim.SPECIAL[u.special], bx=x-w/2;
+    const mp=u.maxMp && ally, skill=u.special && Sim.specialOf(u), bx=x-w/2;
     bar(bx,top,w,4,u.hp/u.maxHp,u.dying?'#ff884b':hpCol(u.hp/u.maxHp,ally?COLORS.ally:COLORS.danger));
     if(u.dying){
       ctx.fillStyle='#54211a';ctx.fillRect(bx-6,top-2,5,9);
@@ -2783,7 +2783,7 @@ function drawSpellPanel() {
   const x = LEFT_W + 8, y = TB_H + 8, locked = S.lock.player > 0;
   panel(x, y, 210, 30 + sk.length * 28, locked ? COLORS.danger : COLORS.gold, 2);
   label(locked ? `술법 잠금 ${Math.ceil(S.lock.player)}초` : `${u.name} 술법 (Space)`, x + 8, y + 15, 16, locked ? COLORS.danger : COLORS.gold);
-  sk.forEach((k, i) => { const q = skillInfo(u, k), ok = k === 'bless' ? q.ok : u.mp >= q.mp && !locked; label(k === 'bless' ? `${i + 1} ${q.name}  ${q.cd > 0 ? Math.ceil(q.cd) + '초' : '—'}` : `${i + 1} ${q.name}  기력 ${q.mp}`, x + 8, y + 44 + i * 28, 16, u.spellSel === i ? COLORS.gold : ok ? COLORS.silver : COLORS.dim); if (u.spellSel === i) label('◀', x + 196, y + 44 + i * 28, 16, COLORS.gold, 'right'); btns.push({ id: 'spell:' + i, x, y: y + 30 + i * 28, w: 210, h: 28 }); });
+  sk.forEach((k, i) => { const q = skillInfo(u, k), ok = SPECIAL[k] ? q.ok : u.mp >= q.mp && !locked; label(SPECIAL[k] ? `${i + 1} ${q.name}  ${q.cd > 0 ? Math.ceil(q.cd) + '초' : '—'}` : `${i + 1} ${q.name}  기력 ${q.mp}`, x + 8, y + 44 + i * 28, 16, u.spellSel === i ? COLORS.gold : ok ? COLORS.silver : COLORS.dim); if (u.spellSel === i) label('◀', x + 196, y + 44 + i * 28, 16, COLORS.gold, 'right'); btns.push({ id: 'spell:' + i, x, y: y + 30 + i * 28, w: 210, h: 28 }); });
 }
 // 조이스틱과 원형 행동 버튼은 동일한 도트 다각형을 쓴다.
 function dialPath(cx,cy,r) {
@@ -2901,17 +2901,17 @@ function roundBtn(id, cx, cy, r, title, sub, col, on) {
   dialPath(cx,cy,r); ctx.fillStyle=on?UI_STYLE.selected:UI_STYLE.glass; ctx.fill();
   ctx.strokeStyle=col;ctx.lineWidth=3;ctx.stroke();
   dialPath(cx,cy,r-5);ctx.strokeStyle=UI_STYLE.bevelLight;ctx.lineWidth=2;ctx.stroke();
-  label(title, cx, cy - (sub ? 12 : 0), r > 60 ? 22 : 17, COLORS.silver, 'center'); if (sub) label(sub, cx, cy + 16, r > 60 ? 22 : 15, col, 'center');
+  label(title, cx, cy - (sub ? 12 : 0), r > 60 ? 22 : 17, COLORS.silver, 'center', r * 1.8); if (sub) label(sub, cx, cy + 16, r > 60 ? 22 : 15, col, 'center');
   btns.push({ id, x: cx - r, y: cy - r, w: 2 * r, h: 2 * r, cx, cy, r });
 }
-const skillInfo = (u, k) => k === 'bless' ? { name: SPECIAL.bless.name, short: SPECIAL.bless.name, mp: 0, cd: Math.max(0, u.spT), locked: false, ok: u.spT <= 0 } : { name: SPELL[k].name, short: SPELL[k].short || SPELL[k].name, mp: SPELL[k].mp, cd: Math.max(0, u.cdT), locked: S.lock.player > 0, ok: u.mp >= SPELL[k].mp && u.cdT <= 0 && !(S.lock.player > 0) };   // 마법·축복 한 줄 요약(PC 패널·모바일 스킬 버튼 공용)
-const skillPos = i => [960 + i % 2 * 100, 318 + Math.floor(i / 2) * 96];
+const skillInfo = (u, k) => SPECIAL[k] ? { name: Sim.specialOf(u).name, short: Sim.specialOf(u).name, mp: 0, cd: Math.max(0, u.spT), locked: false, ok: u.spT <= 0 } : { name: SPELL[k].name, short: SPELL[k].short || SPELL[k].name, mp: SPELL[k].mp, cd: Math.max(0, u.cdT), locked: S.lock.player > 0, ok: u.mp >= SPELL[k].mp && u.cdT <= 0 && !(S.lock.player > 0) };   // 마법·축복 한 줄 요약(PC 패널·모바일 스킬 버튼 공용)
+const skillPos = i => [960 + i % 2 * 100, 288 + Math.floor(i / 2) * 96];
 function drawActionsMobile() {   // 오른쪽 행동 영역: 행동 버튼 + (마법·축복 2개 이상이면) 스킬 버튼 줄
   const u = ctrlOf(); if (!u) return;
   const primary = actionInfo(u), sk = Sim.skills(u);
   roundBtn('m:act', 1196, 500, 68, primary.name, cooldownText(primary), primary.ready ? COLORS.gold : COLORS.silver2, primary.ready);
   if (sk.length > 1) sk.forEach((k, i) => {
-    const q = skillInfo(u, k), sel = u.spellSel === i, bless = k === 'bless', short = u.mp < q.mp;
+    const q = skillInfo(u, k), sel = u.spellSel === i, bless = !!SPECIAL[k], short = u.mp < q.mp;
     const sub = q.locked ? '잠금' : q.cd > 0 ? q.cd.toFixed(1) : bless ? '준비' : short ? '부족' : '기력 ' + q.mp;
     const [x, y] = skillPos(i); roundBtn('m:skill:' + i, x, y, 44, q.short, sub, sel ? COLORS.gold : q.locked ? COLORS.danger : q.ok ? COLORS.silver : COLORS.silver2, sel);
   });
@@ -3195,7 +3195,7 @@ function drawTutorial() {
     HAMMER_TIP, TACTIC_TIP
   ] : [
     ['이동과 카메라', '숫자패드 또는 WASD·QEZC로 8방향 이동합니다.', '[ · ] 키나 상단의 카메라 거리로 화면을 조정합니다.'],
-    ['공격과 기술', 'Space로 특수기·술법을 사용합니다.', '1~5 키로 술법을 고릅니다. 보조키의 가운데 버튼으로도 사용할 수 있습니다.'],
+    ['공격과 기술', 'Space로 특수기·술법을 사용합니다.', '1~6 키로 술법과 계책을 고릅니다. 보조키의 가운데 버튼으로도 사용할 수 있습니다.'],
     ['부대 지휘', '자유·자동은 진형을 지키며 싸우고, 돌격(F)은 쐐기가 아니면 진형을 풀고 난전합니다.', '후퇴한 병력은 해당 전투에 다시 돌아올 수 없습니다.'],
     ['전투 정보', '하단 상태창과 왼쪽 능력치 창에서 병력을 확인합니다.', '상단에서 자동·거리·속도를 조정하고 Esc로 시스템을 엽니다.'],
     ['병종 상성', matchupChain(), MU_RULE + ' · 정보창 ▲강 ▼약'],
@@ -3351,7 +3351,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.513', 24, 30, 16, COLORS.silver2);
+  label('v0.1.514', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -4544,8 +4544,8 @@ function drawHeroInfo() {   // 장수 상세의 오른쪽 칸: 왼쪽에서 고�
   label(hero ? '병종 성장' : '특수기·주문', x, yy + 15, 18, COLORS.gold); yy += 40;
   if (hero) Sim.growTree(key).forEach((f, i) => { const m = Sim.MILESTONES[i], on = lv >= Sim.GROW_LV[i]; line(`${on ? '✔' : '·'} ${i + 1}차 ${f.name} (Lv${Sim.GROW_LV[i]}): ${Sim.growDesc(key, i).join(' · ')} · ${m.text(key)}`, on ? COLORS.silver : COLORS.silver2); });   // 레벨 보너스(명세 82)와 병종 성장은 같은 레벨에 오르므로 한 줄에 적는다
   if (unit.movingShot) line('기마궁술: 이동 중에도 원거리 공격 가능.');
-  yy += 4; line(`특수기: ${unit.special ? `${SPECIAL[unit.special]?.name} — ${SPECIAL_EFFECT[unit.special] || '고유 행동'}` : '없음'}`, COLORS.goldSel);
-  line(`주문: ${unit.spells?.length ? unit.spells.map(s => SPELL[s]?.name).filter(Boolean).join(' · ') : '없음'}`, COLORS.goldSel);
+  yy += 4; const art = Sim.ARTS[key]; line(art ? `고유 기술: ${art.name} (${art.cd}초) — ${Sim.artDesc(key)}` : `특수기: ${unit.special ? `${SPECIAL[unit.special]?.name} — ${SPECIAL_EFFECT[unit.special] || '고유 행동'}` : '없음'}`, COLORS.goldSel);
+  if (!art || unit.spells?.length) line(`주문: ${unit.spells?.length ? unit.spells.map(s => SPELL[s]?.name).filter(Boolean).join(' · ') : '없음'}`, COLORS.goldSel);
   if (!mobile) label(STAT_NOTE, x, bottom - 12, 11, COLORS.silver2);
 }
 // ── 군단 편성 (명세 107·109): 첫 화면·교환·장수 상세·장비가 모두 왼쪽에 같은 군단 칸(corpsPanel)을 쓴다 ──
@@ -5160,7 +5160,7 @@ addEventListener('keydown', e => {
   if (S.over) { if (e.key === 'ArrowRight') repTurn(1); else if (e.key === 'ArrowLeft') repTurn(-1); else if (e.key === 'Tab') { e.preventDefault(); repToggle(); } else if (e.key.toLowerCase() === 'r' && T - overAt > 1) finishBattle(); return; }
   if (e.code in DIRS) { if (selectMode) confirmSelect(); dirStack = dirStack.filter(c => c !== e.code); dirStack.push(e.code); e.preventDefault(); return; }   // 방향 입력 (NumLock 상태와 무관하게 code 로 판별)
   keys[e.key] = true;
-  const kc = e.shiftKey ? ({ BracketLeft: '[', BracketRight: ']' }[e.code] || (/^Digit[1-5]$/.test(e.code) ? e.code.slice(5) : null)) : null;   // Shift 가속 중에도 [ ] 거리·1~5 마법 선택
+  const kc = e.shiftKey ? ({ BracketLeft: '[', BracketRight: ']' }[e.code] || (/^Digit[1-6]$/.test(e.code) ? e.code.slice(5) : null)) : null;   // Shift 가속 중에도 [ ] 거리·1~6 술법·계책 선택
   const k = kc || (e.key.length === 1 ? e.key.toLowerCase() : e.key);
   if (selectMode && k === 'Enter') { confirmSelect(); return; }   // 선택 확정 → 전투 재개
   if (selectMode && k === ' ') { const cast = !selTarget; confirmSelect(); if (cast) act(); return; }   // 아군 선택 중 Space 는 확정과 행동을 함께 실행
@@ -5177,7 +5177,7 @@ addEventListener('keydown', e => {
   else if (k === 'f') useCommand('charge'); else if (k === 'v') useCommand('stop'); else if (k === 'r') useCommand('retreat'); else if (k === 'b') useCommand('idle');
   else if (k === 't') useCommand('auto'); else if (k === 'p') paused = !paused; else if (k === 'g') formOpen = true;
   else if (k === 'x') useCommand('switch'); else if (k === 'l') { const L = army().leader; if (L && alive(L) && L !== ctrlOf()) pick(L); }   // 명세 97 §8·§9: X 병종 전환 · L 군단장 조작 복귀 (원작 R, 우리 R 은 후퇴)
-  else if (k >= '1' && k <= '5') { const u = ctrlOf(); if (u) Sim.selectSpell(u, +k - 1); }
+  else if (k >= '1' && k <= '6') { const u = ctrlOf(); if (u) Sim.selectSpell(u, +k - 1); }
 });
 cv.addEventListener('wheel', e => { if (!mapFree()) return; e.preventDefault(); if (e.shiftKey) mcam.x += e.deltaY || e.deltaX; else { mcam.y += e.deltaY; mcam.x += e.deltaX; } clampMcam(); }, { passive: false });   // 지도 휠: 세로 이동, Shift+휠: 가로 이동
 addEventListener('keyup', e => { mapKeys.delete(e.key); dirStack = dirStack.filter(c => c !== e.code); keys[e.key] = false; });
