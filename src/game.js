@@ -3361,7 +3361,7 @@ function drawTutorial() {
 }
 const leaderYieldLine = () => S?.stats?.leaderSurrender ? `지휘관이 투항한 적 군단 ${S.stats.leaderSurrender}개` : null;   // 명세 66 E: 전투 중에는 알리지 않는다
 // 전투가 끝난 때의 상태 (명세 149). 순서가 곧 표시 순서다
-const FATES = { 전사: COLORS.danger, 포박: '#c9a0ff', 부상: '#ffb45a', 투항: COLORS.ally, 도주: COLORS.silver2, 후퇴: COLORS.silver2, 대기: COLORS.silver2, 생존: COLORS.heal };
+const FATES = { 전사: COLORS.danger, 포박: '#c9a0ff', 부상: '#ffb45a', 투항: COLORS.ally, 도주: COLORS.silver2, 후퇴: COLORS.silver2, 생존: COLORS.heal, 대기: COLORS.silver2 };
 const fateOf = u => u.team !== u.originTeam ? '투항' : u.dead ? (u.captured ? '포박' : u.wound ? '부상' : '전사') : u.fled ? '도주' : u.out ? (['support', 'reserve'].includes(u.army.state) ? '대기' : '후퇴') : '생존';
 function battleFates(side) {
   const order = Object.keys(FATES), all = S.units.filter(u => u.originTeam === side), tally = l => order.map(f => [f, l.filter(u => fateOf(u) === f).length]).filter(x => x[1]);
@@ -3516,7 +3516,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.518', 24, 30, 16, COLORS.silver2);
+  label('v0.1.519', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
