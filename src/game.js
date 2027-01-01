@@ -740,7 +740,7 @@ function feedBattle() {   // 명세 121: 전투를 시작할 때 부대마다 �
 }
 function startBattle(stage) {
   if (stratPractice) return false;   // 전략 실습에서는 어떤 경로로도 전투가 열리지 않는다 (명세 76)
-  repSide = 'player'; repPage = 0;
+  repLog = false; repSide = 'player'; repPage = 0;
   if (!combatReadyCorps(roster[campaign.corps])) { state = 'map'; campaign.battle = null; campaign.notice = namedRosterUnit(roster[campaign.corps].units[0]) ? '장수가 모두 부상을 입어 출전할 수 없습니다.' : '군단 편성에서 1번 칸에 이름 있는 군단장을 배치해야 출전할 수 있습니다.'; saveCampaign(); return false; }
   const st0 = stage || campaign.battle, gi = st0 && guestInfo(st0), hostIds = campaign.invasion && st0 && st0.owner === 'enemy' && relationOf(dipOf(st0)).status === 'ally' ? gi.allies.filter(f => forceFaction(f) === st0.faction).map(f => f.id) : [];
   if (!allyHelpIds) { const guests = gi ? gi.allies.filter(f => !hostIds.includes(f.id)) : []; if (guests.length) { allyChoice = { stage: st0, ids: guests.map(f => f.id) }; return false; } }   // 동맹 도시의 주둔군은 자동 방어하고, 다른 동맹 원군만 돕기·퇴각을 고른다
@@ -793,7 +793,7 @@ function tutorialEnemies(players) {   // 일반 병사만 2개 부대, 전투력
 function startTutorialBattle(retry = false, seed = (Date.now() % 100000) + 1) {   // startBattle·finishBattle·applyBattleResults 를 거치지 않는다: campaign.battle=null, 저장 없음
   if (!retry || !tutorialBattle) tutorialBattle = { snap: JSON.stringify(roster), tries: 0 };
   Object.assign(tutorialBattle, { tries: tutorialBattle.tries + 1, step: 0, flags: {}, origin: {}, released: false, stepT: T, advT: T });
-  repSide = 'player'; repPage = 0;
+  repLog = false; repSide = 'player'; repPage = 0;
   const players = rosterArmies().filter(a => !a.support);   // 활성 군단(roster[0]) 만 — rosterArmies 는 battle=null 이면 다른 군단을 지원군으로 넣는다
   S = Sim.createBattle(seed, { armies: players.concat(tutorialEnemies(players)), mapSeed: 7, theme: 'plains', wideRiver: false, routChance: 0, tactics: 0, retreatScale: 0, surrenderSlots: 0 }); terrain = buildTerrain(S.map, Sim.MW, Sim.MH, TILE, S.theme);
   campaign.battle = null; campaign.invasion = false; capturedOnWin = false;
@@ -3135,7 +3135,7 @@ const STRAT_TUT = [
   ['들판과 포위', ['군단은 도시 사이의 들판·나루·고개·산길을 꼭 거쳐 갑니다.', '거기서 적을 만나면 싸우거나 물러납니다. 져도 도시는 남습니다.', `적 도시에 도착하면 공격이나 포위(군단당 군량 −${SIEGE.cost})를 고릅니다.`, '포위당하면 포위군이 선 들판을 공격해야 드나들 수 있습니다.'], [], []],
   ['외교', ['외교 버튼을 누르고 지도에서 상대 세력의 도시를 선택합니다.', '휴전·동맹·전쟁 중에서 고르고 성공 확률이 표시됩니다.', '거절당하면 그 세력과 3턴간 쿨다운이 있습니다.', '중립 세력의 도시에 들어가면 전쟁이 시작됩니다.'], [[1135, 338, 100, 36]], [[1141, 214, 121, 86]]],
   ['군량', ['군량 칩: 보유량/창고 용량. 창고가 차면 넘친 만큼 버려집니다.', '유지비·이동·전투에 듭니다. 전투 때 모자라면 피로가 오릅니다.', '이동하지 않고 아군 도시에 머문 군단은 병력이 보충됩니다.', '군량 0 이면 기근: 보충 중단, 2턴째부터 병사가 탈영합니다.'], [[1025, 220, 210, 44]], [[1012, 120, 250, 86]]],
-  ['전투와 포로', ['적 도시에 도착하면 공성전입니다. 닫힌 성문을 부수고 들어갑니다.', '이름 있는 장수는 체력 0 이 되면 전사하거나 포박됩니다.', '포박한 적 장수는 전투 뒤 처형·포로·투항을 고릅니다.', '일반 병사의 전사·투항은 결과 화면에서 정리됩니다.'], [], []],
+  ['전투와 포로', ['적 도시에 도착하면 공성전입니다. 닫힌 성문을 부수고 들어갑니다.', '이름 있는 장수는 체력 0 이 되면 전사·부상·포박 중 하나가 됩니다.', '포박한 적 장수는 전투 뒤 처형·포로·투항을 고릅니다.', '결과 화면에 장수와 병사의 상태가, 전투 기록에 피해량이 나옵니다.'], [], []],
   ['저장과 편성', ['저장·로드는 전략 화면에서만 할 수 있습니다.', ['배치는 군사 → 군단 편성, 상세는 세력 장수 버튼에서 봅니다.', '배치는 군사 → 군단 편성, 상세는 세력 현황 → 세력 장수에서 봅니다.'], '턴이 끝나면 턴 요약이 나오고 정찰로 도시를 살핍니다.', ['이 안내는 오른쪽 위 제목줄의 도움말 버튼으로 다시 봅니다.', '이 안내는 왼쪽 아래의 도움말 버튼으로 다시 봅니다.']], [[1025, 504, 210, 36], [1180, 26, 66, 30], [870, 604, 120, 32]], [[1012, 502, 250, 86], [10, 630, 86, 86], [104, 630, 160, 86]]],
   ['임면과 계략', ['임면 → 관직: 자리를 맡깁니다. 도시가 늘면 자리가 열립니다.', `임면 → 등용: 재야는 군량 ${RECRUIT.cost}, 포로는 턴마다 한 번 권합니다.`, '임면 → 추방: 장수를 내보냅니다. 재야가 되고 장비는 돌려받습니다.', '계략: 군량을 내고 턴마다 한 번 적을 흔듭니다.'], [[1025, 442, 100, 36], [1135, 442, 100, 36]], [[1012, 402, 121, 86], [1141, 402, 121, 86]]],
   ['병종 상성', [matchupChain() + '.', MU_RULE + '.', '장수 상세와 전투 정보창에 ▲강한 상대 ▼약한 상대로 나옵니다.', `장수는 Lv${Sim.GROW_LV.join('·')}에 병종이 한 단계씩 자랍니다 (군사 → 성장).`], [], []],
@@ -3359,28 +3359,24 @@ function drawTutorial() {
   if (!tutorialBattle) button('tut:skip', x + w / 2 - 80, ty, 160, tb(46), '건너뛰기', false, 18);   // 연습 전투 안내는 건너뛰기 없음 (쪽 넘김만)
   button('tut:next', x + w - 196, ty, 160, tb(46), tutorialStep === TUT_LAST ? '전투 시작' : '다음', true, 18);
 }
-function soldierTallyLine() {   // 일반 병사의 전사·투항은 전투 중 팝업 없이 결과 화면에서 한 줄로 정리한다
-  if (!S) return null; const st = S.stats || {}, lost = st.soldierLost || 0, killed = st.soldierKilled || 0, sur = st.surrendered || 0;
-  if (!lost && !killed && !sur) return null;
-  return `일반 병사 — 아군 전사 ${lost} · 적 전사 ${killed} · 적 투항 ${sur}`;
-}
 const leaderYieldLine = () => S?.stats?.leaderSurrender ? `지휘관이 투항한 적 군단 ${S.stats.leaderSurrender}개` : null;   // 명세 66 E: 전투 중에는 알리지 않는다
-function heroFateLines() {   // 전투 직후 인게임 결과 화면에 표시하는 아군 장수의 전사·포박
-  if (!S) return [];
-  const mine = S.units.filter(u => u.dead && u.originTeam === 'player' && namedRosterUnit(u.key)), list = (a) => a.length > 6 ? a.slice(0, 6).join(', ') + ` 외 ${a.length - 6}명` : a.join(', ');
-  const fell = mine.filter(u => !u.captured && !u.wound).map(u => Sim.U[u.key].name), hurt = mine.filter(u => u.wound).map(u => `${Sim.U[u.key].name}(${u.wound}턴)`), held = mine.filter(u => u.captured).map(u => Sim.U[u.key].name), out = [];
-  if (fell.length) out.push('아군 전사: ' + list(fell)); if (hurt.length) out.push('아군 부상: ' + list(hurt)); if (held.length) out.push('아군 포박: ' + list(held));
-  return out;
+// 전투가 끝난 때의 상태 (명세 149). 순서가 곧 표시 순서다
+const FATES = { 전사: COLORS.danger, 포박: '#c9a0ff', 부상: '#ffb45a', 투항: COLORS.ally, 도주: COLORS.silver2, 후퇴: COLORS.silver2, 대기: COLORS.silver2, 생존: COLORS.heal };
+const fateOf = u => u.team !== u.originTeam ? '투항' : u.dead ? (u.captured ? '포박' : u.wound ? '부상' : '전사') : u.fled ? '도주' : u.out ? (['support', 'reserve'].includes(u.army.state) ? '대기' : '후퇴') : '생존';
+function battleFates(side) {
+  const order = Object.keys(FATES), all = S.units.filter(u => u.originTeam === side), tally = l => order.map(f => [f, l.filter(u => fateOf(u) === f).length]).filter(x => x[1]);
+  const heroes = all.filter(u => u.named).sort((a, b) => order.indexOf(fateOf(a)) - order.indexOf(fateOf(b))), troops = all.filter(u => !u.named);
+  return { heroes, heroTally: tally(heroes), troops: troops.length, troopTally: tally(troops) };
 }
 // 전투 기여 표(결과 화면): 이름 있는 장수는 한 명씩, 일반 병사는 병종별로 합산. 집계 정의는 sim.js `rp`.
-let repSide = 'player', repPage = 0;
+let repLog = false, repSide = 'player', repPage = 0, repPages = 1;   // repLog: 전투 기록(피해량 표)을 보는 중
 const repZero = () => ({ d: 0, t: 0, h: 0, s: 0 });
 function battleReport(side) {
   const rows = [], gen = {}, sum = repZero(); let foe = 0;
   for (const u of S.units) {
     if (u.team !== side) continue;
     const r = u.rep || repZero(), live = !u.dead && !u.fled && !u.out;
-    if (u.named) rows.push({ name: u.name, role: CATEGORY_NAME[u.category] || '', alive: live, mark: u.dead ? (u.captured ? ' 포박' : u.wound ? ' 부상' : ' ✝') : u.fled ? ' 도주' : ' 후퇴', n: 1, ...r });
+    if (u.named) rows.push({ name: u.name, role: CATEGORY_NAME[u.category] || '', alive: live, mark: ' ' + fateOf(u).replace('전사', '✝'), n: 1, ...r });
     else { const g = gen[u.key] || (gen[u.key] = { name: Sim.U[u.key].name, role: '병사', alive: 0, n: 0, ...repZero() }); g.n++; if (live) g.alive++; for (const k in r) g[k] += r[k]; }
   }
   if (side === 'enemy' && S.stats.foeRep) foe = S.stats.foeRep;   // 투항 전 분량
@@ -3391,10 +3387,10 @@ function battleReport(side) {
   return { rows: all, sum };
 }
 const repPerPage = () => mb(8, 5);
-function repTurn(d) { if (!S || !S.over) return; const n = Math.max(1, Math.ceil(battleReport(repSide).rows.length / repPerPage())); repPage = (repPage + d + n) % n; }
+function repTurn(d) { if (S && S.over) repPage = (repPage + d + repPages) % repPages; }
 function repToggle() { repSide = repSide === 'player' ? 'enemy' : 'player'; repPage = 0; }
 function drawBattleReport(y0) {
-  const { rows, sum } = battleReport(repSide), per = repPerPage(), pages = Math.max(1, Math.ceil(rows.length / per)), rh = mb(28, 32), n = v => String(Math.round(v)), fs = 18;
+  const { rows, sum } = battleReport(repSide), per = repPerPage(), pages = repPages = Math.max(1, Math.ceil(rows.length / per)), rh = mb(28, 32), n = v => String(Math.round(v)), fs = 18;
   if (repPage >= pages) repPage = 0;
   const X = mb({ name: 150, d: 640, t: 780, h: 920, s: 1060 }, { name: 120, d: 700, t: 870, h: 1040, s: 0 });
   const head = repSide === 'player' ? '아군' : '적군';
@@ -3409,19 +3405,40 @@ function drawBattleReport(y0) {
   });
   const yt = y0 + rh * (Math.min(per, rows.length - repPage * per) + 1);   // 마지막 쪽은 행이 적으면 합계를 끌어올린다
   label('합계', X.name, yt, fs, COLORS.gold); label(n(sum.d), X.d, yt, fs, COLORS.gold, 'right'); label(n(sum.t), X.t, yt, fs, COLORS.gold, 'right'); label(n(sum.h), X.h, yt, fs, COLORS.gold, 'right'); if (X.s) label(n(sum.s), X.s, yt, fs, COLORS.gold, 'right');
-  const by = VH - tb(50) - 8, bw = 220, bx = VW / 2 - 460;
-  if (pages > 1) { button('rep:prev', bx, by, bw, tb(50), '이전 쪽', false, 20); button('rep:next', bx + 480, by, bw, tb(50), '다음 쪽', false, 20); } button('rep:side', bx + 240, by, bw, tb(50), repSide === 'player' ? '적군 보기' : '아군 보기', false, 20); button('rep:done', bx + 720, by, bw, tb(50), tutorialBattle && S.over === 'lose' ? '다시 도전' : '전략 화면으로', true, 20);   // 1쪽이면 무의미한 이전·다음은 숨긴다
+}
+function drawBattleStatus(y0) {   // 전투 결과 본문: 양쪽 장수·병사가 어떻게 되었는지 (명세 149)
+  const sides = ['player', 'enemy'].map(battleFates), bot = VH - tb(50) - 18, rh = 72, per = 2 * Math.max(1, Math.floor((bot - y0 - 96) / rh));
+  repPages = Math.max(1, ...sides.map(s => Math.ceil(s.heroes.length / per))); if (repPage >= repPages) repPage = 0;
+  sides.forEach((s, i) => {
+    const x = 30 + i * 620, col = i ? COLORS.danger : COLORS.ally, fs = 17;
+    panel(x, y0, 600, bot - y0, col, 2, UI_STYLE.panel);
+    [[`${i ? '적군' : '아군'} 장수 ${s.heroes.length}명`, s.heroTally], [`${i ? '적군' : '아군'} 병사 ${s.troops}명`, s.troopTally]].forEach(([head, tally], j) => {
+      const y = y0 + 26 + j * 34; label(head, x + 16, y, fs, COLORS.gold); let tx = x + 16 + textPx('아군 장수 000명  ', fs * FS);
+      for (const [f, n] of tally) { const t = f + ' ' + n; label(t, tx, y, fs, FATES[f]); tx += textPx(t, fs * FS) + 14; }
+    });
+    s.heroes.slice(repPage * per, repPage * per + per).forEach((u, k) => {
+      const cx = x + 12 + k % 2 * 292, cy = y0 + 84 + (k >> 1) * rh, f = fateOf(u);
+      ctx.fillStyle = UI_STYLE.button; ctx.fillRect(cx, cy, 284, rh - 6); ctx.fillStyle = FATES[f]; ctx.fillRect(cx, cy, 5, rh - 6);
+      drawUnitIcon(u.key, cx + 10, cy + 3, 58, 60, i ? 'enemy' : 'player');
+      label(u.name, cx + 78, cy + 20, 18, COLORS.silver, 'left', 196); label(f === '부상' ? `부상 · ${Sim.WOUND.name[u.wound]} ${u.wound}턴` : f, cx + 78, cy + 47, 17, FATES[f], 'left', 196);
+    });
+  });
 }
 
 function drawOverlay(title, lines, col) {
   const result = !!(S && S.over);   // 승패 화면은 제목 문자열이 아니라 S.over 로 판정 (연습 전투는 '훈 련 완 료')
-  if (result) lines = [...lines.slice(0,-1), soldierTallyLine(), leaderYieldLine(), ...heroFateLines(), lines[lines.length-1]].filter(Boolean);
+  if (result && repLog) lines = [`전투 기록 · ${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 도주 ${S.stats.fled} · 손실 ${S.stats.lost}`];
+  else if (result) lines = [...lines.slice(0, -1), leaderYieldLine(), !S.overWhy && !tutorialBattle && S.units.some(u => u.wound && u.dead && u.team === (S.over === 'win' ? 'enemy' : 'player')) ? '격파된 군단의 부상 장수는 전투 뒤 포박될 수 있습니다' : null, lines[lines.length - 1]].filter(Boolean);
   ctx.fillStyle = result ? UI_STYLE.panel : UI_STYLE.scrim; ctx.fillRect(0, 0, VW, VH);
   if (!result) { label(title, VW / 2, 230, 96, col, 'center'); lines.forEach((s, i) => label(s, VW / 2, 330 + i * 38, 22, COLORS.silver, 'center')); return; }
   { const leaders = ['player', 'enemy'].map(team => S.units.find(u => u.team === team && u.isLeader && Sim.U[u.key])?.key); if (leaders[0]) drawUnitIcon(leaders[0], 40, 14, 88, 104, 'player'); if (leaders[1]) drawUnitIcon(leaders[1], VW - 128, 14, 88, 104, 'enemy'); }
   label(title, VW / 2, 44, 60, col, 'center'); const ly = mb(28, 30);
   lines.forEach((s, i) => label(s, VW / 2, 96 + i * ly, mb(18, 20), i === lines.length - 1 ? COLORS.gold : COLORS.silver, 'center', VW - 40));
-  drawBattleReport(Math.max(96 + lines.length * ly + 22, 200));
+  if (repLog) drawBattleReport(200); else drawBattleStatus(96 + lines.length * ly - 6);
+  const by = VH - tb(50) - 8, at = i => 50 + i * 240, go = (id, i, t, on = false) => button(id, at(i), by, 220, tb(50), t, on, 20);
+  go('rep:log', 0, repLog ? '결과 보기' : '전투 기록'); if (repPages > 1) { go('rep:prev', 1, '이전 쪽'); go('rep:next', 3, '다음 쪽'); }   // 1쪽이면 무의미한 이전·다음은 숨긴다
+  if (repLog) go('rep:side', 2, repSide === 'player' ? '적군 보기' : '아군 보기'); else if (repPages > 1) label(`${repPage + 1}/${repPages}쪽`, at(2) + 110, by + tb(50) / 2, 20, COLORS.silver, 'center');
+  go('rep:done', 4, tutorialBattle && S.over === 'lose' ? '다시 도전' : '전략 화면으로', true);
 }
 function advanceBattleEvent() {
   const e = S.events[0];
@@ -3499,7 +3516,7 @@ function drawTitle() {
   const gold = ctx.createLinearGradient(0, titleY - 52, 0, titleY + 52);
   gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.55, '#efcf83'); gold.addColorStop(1, '#b5844c');
   ctx.fillStyle = gold; ctx.fillText('삼국', VW / 2, titleY); ctx.restore();
-  label('v0.1.517', 24, 30, 16, COLORS.silver2);
+  label('v0.1.518', 24, 30, 16, COLORS.silver2);
   const py=mb(215,198),ph=mb(280,306);panel(342,py,596,ph,COLORS.goldTrim,2,UI_STYLE.panel);
   ctx.strokeStyle = '#554b39'; ctx.lineWidth = 1; ctx.strokeRect(347,py+5,586,ph-10);
   const by=py+110,bh=tb(68),status=titleSaveStatus(),saved=status==='saved';
@@ -4834,9 +4851,9 @@ function drawScene() {
   if (menuOpen) drawMenu();
   if (supportOpen) drawSupport();
   if (formOpen) drawFormation();
-  if (tutorialBattle && S.over) { const sec = Math.round(S.t); drawOverlay(S.over === 'win' ? '훈 련 완 료' : '패 배', [S.over === 'win' ? '연습 전투입니다. 기록·경험치·전리품은 반영되지 않습니다.' : '같은 편성으로 다시 도전할 수 있습니다. (연습이라 기록은 반영되지 않습니다)', `${sec}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost}`, S.over === 'win' ? '아래 [전략 화면으로] 버튼 (R 키)' : '아래 [다시 도전] 버튼 (R 키)'], S.over === 'win' ? COLORS.gold : COLORS.danger); }
-  else if (S.over === 'win') drawOverlay('승 리', [`${!campaign.battle ? '적 군단을 모두 물리쳤다!' : isField(campaign.battle) ? campaign.battle.name + '에서 이겼다!' : campaign.invasion || isAllyCity(campaign.battle) ? campaign.battle.name + ' 방어에 성공했다!' : eulReul(campaign.battle.name) + ' 점령했다!'}`, `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 도주 ${S.stats.fled} · 전사 ${S.stats.lost} · 레벨업 ${S.stats.levelups}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.gold);
-  else if (S.over === 'lose') drawOverlay('패 배', [S.overWhy === 'retreat' ? '전군이 후퇴하여 전투에서 패배했다…' : S.overWhy === 'timeout' ? '시간이 다 되어 군을 물렸다…' : '출전 병력이 전투를 계속할 수 없다…', `${Math.round(S.t)}초 · 격파 ${S.stats.kills} · 전사 ${S.stats.lost} · 진 전투라 경험치는 절반`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.danger);
+  if (tutorialBattle && S.over) { const sec = Math.round(S.t); drawOverlay(S.over === 'win' ? '훈 련 완 료' : '패 배', [S.over === 'win' ? '연습 전투입니다. 기록·경험치·전리품은 반영되지 않습니다.' : '같은 편성으로 다시 도전할 수 있습니다. (연습이라 기록은 반영되지 않습니다)', `${sec}초`, S.over === 'win' ? '아래 [전략 화면으로] 버튼 (R 키)' : '아래 [다시 도전] 버튼 (R 키)'], S.over === 'win' ? COLORS.gold : COLORS.danger); }
+  else if (S.over === 'win') drawOverlay('승 리', [`${!campaign.battle ? '적 군단을 모두 물리쳤다!' : isField(campaign.battle) ? campaign.battle.name + '에서 이겼다!' : campaign.invasion || isAllyCity(campaign.battle) ? campaign.battle.name + ' 방어에 성공했다!' : eulReul(campaign.battle.name) + ' 점령했다!'}`, `${Math.round(S.t)}초 · 레벨업 ${S.stats.levelups}`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.gold);
+  else if (S.over === 'lose') drawOverlay('패 배', [S.overWhy === 'retreat' ? '전군이 후퇴하여 전투에서 패배했다…' : S.overWhy === 'timeout' ? '시간이 다 되어 군을 물렸다…' : '출전 병력이 전투를 계속할 수 없다…', `${Math.round(S.t)}초 · 진 전투라 경험치는 절반`, '아래 [전략 화면으로] 버튼 (R 키)'], COLORS.danger);
   else if (paused && !menuOpen) drawOverlay('일시정지', [mobile ? '화면을 탭하면 계속' : 'P 로 계속'], COLORS.silver);
 }
 
@@ -5228,7 +5245,7 @@ cv.addEventListener('pointerdown', e => {
   if (state === 'map' || state === 'roster') { if (saveSlotMode) { if (b && b.id.startsWith('save-slot:')) uiClick(b.id); return; } const response = campaign.pendingEncounter; if (state !== 'map' || (warnMove ? b && b.id.startsWith('campaign:warn:') : allyChoice ? b && b.id.startsWith('campaign:ally:') : diplomacyResult ? b && (b.id === 'campaign:diplomacy:ok' || b.id === 'campaign:diplomacy:all') : response ? b && (b.id.startsWith('campaign:response:') || b.id.startsWith('campaign:intel:')) : campaign.movement.length ? b && b.id.startsWith('campaign:movement:') : diplomacyView ? b && (b.id.startsWith('campaign:diplomacy:') || b.id.startsWith('campaign:relations')) : heroView ? b && b.id.startsWith('campaign:heroes:') : econView ? b && b.id === 'campaign:econ:close' : scoutView ? b && (b.id.startsWith('campaign:scout:') || b.id.startsWith('campaign:relations')) : factionStatusOpen ? b && (b.id.startsWith('campaign:factions') || b.id.startsWith('campaign:relations') || b.id === 'campaign:heroes') : !moveSelectOpen || b && (b.id.startsWith('campaign:move:') || b.id.startsWith('campaign:army:')))) { if (b) { if (mobile && b.id.startsWith('stage:')) { if (!mapDrag && p.x < MAP_VW) mapTap = { id: b.id, pid: e.pointerId, x: p.x, y: p.y, cx: mcam.x, cy: mcam.y }; } else uiClick(b.id); } } return; }   // 모바일 도시는 손을 뗄 때 선택(끌면 지도 이동) — 명세 78 M3
   if (tutorialStep >= 0) { if (b && b.id.startsWith('tut:')) uiClick(b.id); return; }
   if (S.events.length) { advanceBattleEvent(); return; }
-  if (S.over) { if (b && b.id.startsWith('rep:')) { if (b.id === 'rep:side') repToggle(); else if (b.id === 'rep:done') { if (T - overAt > 0.5) finishBattle(); } else repTurn(b.id === 'rep:next' ? 1 : -1); } return; }   // 빈 곳 탭은 아무 일도 없다
+  if (S.over) { if (b && b.id.startsWith('rep:')) { if (b.id === 'rep:log') { repLog = !repLog; repPage = 0; } else if (b.id === 'rep:side') repToggle(); else if (b.id === 'rep:done') { if (T - overAt > 0.5) finishBattle(); } else repTurn(b.id === 'rep:next' ? 1 : -1); } return; }   // 빈 곳 탭은 아무 일도 없다
   if (paused && !menuOpen) { paused = false; return; }   // 일시정지(앱 전환 등)는 화면을 탭하면 계속
   if (menuOpen) { if (b && /^m:(?!act$|skill:)/.test(b.id)) uiClick(b.id); return; }
   if (formOpen) { if (b && /^form:(close$|\d+:)/.test(b.id)) uiClick(b.id); return; }
@@ -5307,7 +5324,7 @@ addEventListener('keydown', e => {
   if (state === 'roster') { if (e.code === 'Escape') { if (rosterPick) { rosterPick = null; campaign.notice = '선택을 취소했습니다.'; } else uiClick('roster:back'); } return; }
   if (tutorialStep >= 0) { if (e.key === 'Escape') { if (!tutorialBattle) finishTutorial(); } else if (e.key === 'ArrowLeft') tutorialStep = Math.max(0, tutorialStep - 1); else if (['Enter', ' ', 'ArrowRight'].includes(e.key)) tutorialStep >= TUT_LAST ? finishTutorial() : tutorialStep++; return; }
   if (S.events.length) { if (['Enter', ' ', 'Escape'].includes(e.key)) advanceBattleEvent(); return; }
-  if (S.over) { if (e.key === 'ArrowRight') repTurn(1); else if (e.key === 'ArrowLeft') repTurn(-1); else if (e.key === 'Tab') { e.preventDefault(); repToggle(); } else if (e.key.toLowerCase() === 'r' && T - overAt > 1) finishBattle(); return; }
+  if (S.over) { if (e.key === 'ArrowRight') repTurn(1); else if (e.key === 'ArrowLeft') repTurn(-1); else if (e.key === 'Tab') { e.preventDefault(); if (repLog) repToggle(); else { repLog = true; repPage = 0; } } else if (e.key === 'Escape') { repLog = false; repPage = 0; } else if (e.key.toLowerCase() === 'r' && T - overAt > 1) finishBattle(); return; }
   if (e.code in DIRS) { if (selectMode) confirmSelect(); dirStack = dirStack.filter(c => c !== e.code); dirStack.push(e.code); e.preventDefault(); return; }   // 방향 입력 (NumLock 상태와 무관하게 code 로 판별)
   keys[e.key] = true;
   const kc = e.shiftKey ? ({ BracketLeft: '[', BracketRight: ']' }[e.code] || (/^Digit[1-6]$/.test(e.code) ? e.code.slice(5) : null)) : null;   // Shift 가속 중에도 [ ] 거리·1~6 술법·계책 선택
