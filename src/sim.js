@@ -407,7 +407,7 @@ function artDesc(key) {   // 고유 기술 설명 (장수 상세). 수치는 위
   if (A.dmg) L.push(`적이 모인 곳에 술법 피해${A.ticks ? ' ' + A.ticks + '번' : ''}`);
   if (A.turn) L.push('붙어 있는 적끼리 서로 친다');
   if (A.end) L.push(A.end.line ? `멈춘 뒤 정면 ${A.end.line.length}칸 찌르기 ${cells(A.end.line)}` : A.end.sweep ? `멈춘 뒤 앞 5칸 베기 ×${A.end.sweep}` : A.end.mul ? `멈춘 뒤 주변 베기 ×${A.end.mul}` : '주변 적까지 위압');
-  if (A.storm) L.push(`${A.storm}초 동안 막아선 적을 뚫고 지나가며 공격 · 그동안 ${A.gap}초마다 다시 돌진`);
+  if (A.storm) L.push(`${A.storm}초 동안 막아선 적을 치며 뚫고, 가장 먼 적 뒤에서 멈춤 · 그동안 ${A.gap}초마다 다시 돌진`);
   if (A.chain) L.push('곧바로 한 번 더 돌진');
   if (A.arrows) L.push(A.sure ? `가까운 적들에게 조준 화살 ${A.arrows.n}발 · 막거나 피할 수 없고 멀어도 약해지지 않음` : `이어서 ${A.arrows.step > 0.5 ? '사방' : '정면'}으로 화살 ${A.arrows.n}발`);
   if (A.duel) L.push(`장수에게 위력 ${pc(A.duel)}`);
@@ -1094,6 +1094,7 @@ function useSpecial(S, u, x, y) {
     if ((!dx && !dy) || u.mv) return false;
     while (q.length < (art && art.len || 6)) { const nx = cx + dx, ny = cy + dy; if (!okTile(S, nx, ny) || S.map[ti(nx, ny)] === FOREST || !diagOk(S, cx, cy, dx, dy)) break; const o = S.units[S.occ[ti(nx, ny)] - 1]; if (o && (!titled && !storm || !live(o) || o.team === u.team)) break; q.push({ tx: nx, ty: ny }); cx = nx; cy = ny; }
     if (!q.length) return false;
+    if (storm) { const far = q.findLastIndex(c => foeAt(S, u, c.tx, c.ty)); if (far >= 0) q.length = Math.min(q.length, far + 2); }   // 가장 먼 적의 바로 뒤에서 멈춰 주변을 벤다. 적이 없으면 끝까지 달린다 (명세 146)
     u.dashQ = q; u.dashDir = [dx, dy]; u.dashMoved = 0; u.dashPushes = 0; u.pushDash = titled; u.pierce = storm; u.dashHit = titled || storm ? new Set() : null; ring(S, u.x, u.y, 30, '#7fd0ff', 0.3);
   }
   else if (THRUST_MUL[u.special] || u.special === 'sweep') {   // 격자 특수기: 8방향 정면 직선 관통(thrust/pike) · 전방 180° 5칸(sweep). 아군은 칸만 차지하고 피해 없음
